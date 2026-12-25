@@ -204,3 +204,18 @@ test('hums that only just show are found in the middle and the treble too', () =
   for (const f of tones) assert.ok(hums.some((h) => Math.abs(h.f / f - 1) < 0.005), f + ' Hz missing in ' + hums.map((h) => h.f.toFixed(1)));
   assert.ok(findHums(takeOf(25, () => 0.001 * noise())).length <= 1);
 });
+
+test('the mark of a peak glides to its new place, and stays the same mark', () => {
+  const s = new Steady(), at = (f) => [{ kind: 'peak', f, db: -40, gain: 6, q: 2, sure: 1, rank: 9, strong: true }];
+  for (let i = 0; i < 4; i++) s.update(at(1000));
+  let before = s.list[0].f, step = 0;
+  for (let i = 0; i < 600; i++) {
+    if (i % 30 === 0) s.update(at(1100));
+    s.fade(1 / 60);
+    step = Math.max(step, s.list[0].f - before);
+    before = s.list[0].f;
+  }
+  assert.equal(s.list.length, 1);
+  assert.ok(step < 1, 'jumped by ' + step + ' Hz');
+  assert.ok(Math.abs(before - 1100) < 5, 'ended at ' + before);
+});

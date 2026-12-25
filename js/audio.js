@@ -20,18 +20,29 @@ export async function audioContext(rate) {
 }
 export const currentContext = () => ctx;
 
+// Lets go of the audio context, so that the next use makes a new one.
+async function dropContext() {
+  const old = ctx;
+  ctx = null;
+  if (old) await Promise.race([old.close().catch(() => { /* already closed */ }), new Promise((r) => setTimeout(r, 500))]);
+}
+
 export class Microphone {
   constructor(onSamples, onEnd) {
     this.onSamples = onSamples;
     this.onEnd = onEnd;
     this.stream = null;
+    this.turn = 0;
   }
 
-  async start(deviceId, rate) {
+  // anew: with a new audio context too, for when the old one has stalled.
+  async start(deviceId, rate, anew) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error(window.isSecureContext === false ? t('The microphone only works on a secure (https) page.') : t('This browser gives no access to the microphone.'));
     }
     this.stop();
+    const turn = ++this.turn;
+    if (anew) await dropContext();
     // Ask for the bare signal: call processing treats steady tones as noise.
     const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, voiceIsolation: false, channelCount: { ideal: 1 } };
     if (rate) audio.sampleRate = { ideal: rate };
@@ -42,6 +53,8 @@ export class Microphone {
       delete audio.deviceId; // the chosen microphone is gone: take the default one
       stream = await navigator.mediaDevices.getUserMedia({ audio: audio });
     }
+    // Asked again meanwhile: this answer came too late.
+    if (turn !== this.turn) { stream.getTracks().forEach((t) => t.stop()); throw new Error('late'); }
     this.stream = stream;
     let c = await audioContext(rate || 0);
     try { this.source = c.createMediaStreamSource(stream); } catch (e) {

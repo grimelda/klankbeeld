@@ -295,20 +295,25 @@ export function findShape(average, hums) {
   return out.sort((a, b) => b.rank - a.rank).slice(0, 16);
 }
 
-/* Keeps labels calm: they fade in once confirmed, drift gently, and fade out. */
+/*
+ * Keeps labels calm: they fade in once confirmed, glide slowly to where they are found, and
+ * fade out. `goal` holds what was found last, the item itself what is shown.
+ */
+const GLIDE = ['f', 'db', 'gain', 'q', 'sure'];
+let serial = 0;
 export class Steady {
   constructor() { this.list = []; }
 
   update(found) {
     this.list.forEach((x) => { x.seen = false; });
     found.forEach((f) => {
-      const near = f.kind === 'hum' ? 0.012 : 0.09;
-      const old = this.list.find((x) => !x.seen && x.kind === f.kind && Math.abs(Math.log2(x.f / f.f)) < near);
-      if (!old) { this.list.push(Object.assign({ seen: true, times: 1, alpha: 0 }, f)); return; }
+      const near = f.kind === 'hum' ? 0.012 : 0.22, off = (x) => Math.abs(Math.log2(x.goal.f / f.f));
+      const old = this.list.filter((x) => !x.seen && x.kind === f.kind && off(x) < near).sort((a, b) => off(a) - off(b))[0];
+      if (!old) { this.list.push(Object.assign({ id: ++serial, seen: true, times: 1, alpha: 0, goal: Object.assign({}, f) }, f)); return; }
       old.seen = true;
       old.times++;
-      const ease = 0.3;
-      ['f', 'db', 'gain', 'q', 'sure', 'rank'].forEach((k) => { if (f[k] !== undefined) old[k] += (f[k] - old[k]) * ease; });
+      GLIDE.forEach((k) => { if (f[k] !== undefined) old.goal[k] += (f[k] - old.goal[k]) * 0.3; });
+      old.rank = old.goal.rank;
       old.strong = f.strong;
     });
     this.list.forEach((x) => { if (!x.seen) x.times = Math.min(3, x.times) - 1; });
@@ -319,7 +324,7 @@ export class Steady {
   // Never more shapes than an equalizer has bands, and a few even when none is clear.
   // One that is shown stays, unless another is clearly better.
   choose(min, max) {
-    const shapes = this.list.filter((x) => x.kind !== 'hum' && x.times >= 3), worth = (x) => x.rank * (x.shown ? 1.35 : 1);
+    const shapes = this.list.filter((x) => x.kind !== 'hum' && x.times >= 3), worth = (x) => x.rank * (x.shown ? 1.8 : 1);
     shapes.sort((a, b) => (b.strong || b.shown) - (a.strong || a.shown) || worth(b) - worth(a));
     const clear = shapes.filter((x) => x.strong).length, count = Math.min(max, Math.max(min, clear));
     this.list.forEach((x) => { if (x.kind !== 'hum') x.shown = false; });
@@ -327,6 +332,8 @@ export class Steady {
   }
 
   fade(dt) {
-    this.list.forEach((x) => { const to = x.kind !== 'hum' ? (x.shown ? 1 : 0) : x.times >= 3 ? 1 : x.times <= 0 ? 0 : x.alpha; x.alpha += Math.sign(to - x.alpha) * Math.min(Math.abs(to - x.alpha), dt / 0.7); });
+    this.list.forEach((x) => { const to = x.kind !== 'hum' ? (x.shown ? 1 : 0) : x.times >= 3 ? 1 : x.times <= 0 ? 0 : x.alpha; x.alpha += Math.sign(to - x.alpha) * Math.min(Math.abs(to - x.alpha), dt / 1.2); });
+    const part = 1 - Math.exp(-dt / 1.5);
+    this.list.forEach((x) => { GLIDE.forEach((k) => { if (x.goal[k] !== undefined) x[k] += (x.goal[k] - x[k]) * part; }); });
   }
 }

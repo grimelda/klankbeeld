@@ -7,7 +7,7 @@ export const NL = {
   // index.html
   'Sound in and out': 'Geluid in en uit', 'Colours': 'Kleuren', 'Colours (C)': 'Kleuren (C)', 'Settings': 'Instellingen', 'Settings (M)': 'Instellingen (M)',
   'Spectrum and waterfall of the sound': 'Spectrum en waterval van het geluid',
-  'Raw, or with an average on top': 'Ruw, of met een gemiddelde erbovenop',
+ 
   'Reset highest': 'Hoogste wissen',
   'Level range: drag, or use the arrow keys': 'Niveaubereik: sleep, of gebruik de pijltjestoetsen',
   'Drag to move or stretch. Double-click to reset': 'Sleep om te schuiven of te rekken. Dubbelklik om te herstellen',
@@ -19,9 +19,9 @@ export const NL = {
   'Live': 'Live', 'Show only the waterfall': 'Toon alleen de waterval', 'Only the waterfall (H)': 'Alleen de waterval (H)',
   'What stays: tap to show or hide steady tones, peaks and troughs, hold for the list': 'Wat blijft: tik om vaste tonen, pieken en dalen te tonen of te verbergen, houd vast voor de lijst',
   'Tap to close': 'Tik om te sluiten', 'Open the tuner?': 'Stemapparaat openen?',
-  'Bookmark: tap to start, tap again to end': 'Bladwijzer: tik om te beginnen, tik nog eens om te stoppen', 'Tap for more': 'Tik voor meer', 'Back to live': 'Terug naar live',
+  'Bookmark: tap to start, tap again to end': 'Bladwijzer: tik om te beginnen, tik nog eens om te stoppen', 'Back to live': 'Terug naar live',
   'Note names on the waterfall': 'Nootnamen op de waterval', 'No note names on the waterfall': 'Geen nootnamen op de waterval',
-  'Note names on the graph': 'Nootnamen op de grafiek', 'Hertz and note names on the graph': 'Hertz en nootnamen op de grafiek', 'Only hertz on the graph': 'Alleen hertz op de grafiek',
+ 
   'Tuner on. Play or sing a note.': 'Stemapparaat aan. Speel of zing een noot.',
   'Save {0}': '{0} bewaren', 'New version: tap to load': 'Nieuwe versie: tik om te laden', 'Version {0}': 'Versie {0}',
   'Save this sound': 'Dit geluid bewaren', 'Pinned sections': 'Vastgezette stukken', 'Play': 'Afspelen', 'Pause': 'Pauze', 'Position': 'Positie',
@@ -37,7 +37,7 @@ export const NL = {
   'The microphone could not start: {0}': 'De microfoon kon niet starten: {0}',
   'The analysis stopped. Reload the page to continue.': 'De analyse is gestopt. Herlaad de pagina om verder te gaan.',
   'The analysis stopped': 'De analyse is gestopt',
-  'Drag the axes to move and stretch them. Click the waterfall to start a bookmark, double-click to end it, or drag.': 'Sleep de assen om ze te schuiven en te rekken. Klik op de waterval om een bladwijzer te beginnen, dubbelklik om hem te stoppen, of sleep.',
+ 
   'This device cannot keep up. Try a longer transform interval in the settings.': 'Dit apparaat kan het niet bijhouden. Probeer een langer interval in de instellingen.',
   'This file is too large to open here (400 MB at most)': 'Dit bestand is te groot om hier te openen (hooguit 400 MB)',
   'Opening {0}…': '{0} openen…', 'it contains no sound': 'er zit geen geluid in', 'unknown sound format': 'onbekend geluidsformaat',
@@ -60,9 +60,17 @@ export const NL = {
   'Play {0}': '{0} afspelen', 'Unpin {0}': '{0} losmaken', 'Open {0}': '{0} openen',
   'Bookmarks in this file': 'Bladwijzers in dit bestand', '{0} to {1}': '{0} tot {1}', 'Recording {0}': 'Opname {0}',
   ', saved': ', bewaard', ', not saved yet': ', nog niet bewaard', 'Remove': 'Verwijderen', 'Recordings': 'Opnames', 'Bookmarks': 'Bladwijzers',
-  'Recordings and bookmarks of this visit appear here. To bookmark a stretch of sound, click the waterfall where it starts and double-click where it ends, or drag over it. By touch, hold first and then drag.': 'Hier verschijnen de opnames en bladwijzers van dit bezoek. Klik op de waterval waar een bladwijzer begint en dubbelklik waar hij stopt, of sleep eroverheen. Houd bij aanraken eerst vast en sleep dan.',
-  'Tap a recording to open it again, or a bookmark to hear it. What you do not save disappears when you close the page.': 'Tik op een opname om hem weer te openen, of op een bladwijzer om hem te horen. Wat je niet bewaart, verdwijnt als je de pagina sluit.',
+ 
+ 
   'Not saved yet. Tap again to remove it for good.': 'Nog niet bewaard. Tik nog eens om het voorgoed te verwijderen.',
+  'Drag the axes to move and stretch them. Press and hold the waterfall to start a bookmark.': 'Sleep de assen om ze te schuiven en te rekken. Houd de waterval ingedrukt om een bladwijzer te beginnen.',
+  'Press and hold to start a bookmark': 'Houd ingedrukt om een bladwijzer te beginnen', 'Bookmark #{0}': 'Bladwijzer #{0}', 'End this bookmark': 'Stop deze bladwijzer',
+  'Bookmark #{0} is running. Press and hold again to end it.': 'Bladwijzer #{0} loopt. Houd nog eens ingedrukt om hem te stoppen.', 'Bookmark #{0} is in the Library': 'Bladwijzer #{0} staat in het Archief',
+  'The line in this colour on the graph is its average': 'De lijn in deze kleur op de grafiek is het gemiddelde ervan',
+  'Recordings and bookmarks of this visit appear here. To bookmark a stretch of sound, press and hold the waterfall where it starts. Press and hold again to end it, or drag right away to cover a stretch.': 'Hier verschijnen de opnames en bladwijzers van dit bezoek. Houd de waterval ingedrukt waar een bladwijzer begint. Houd nog eens ingedrukt om hem te stoppen, of sleep meteen om een stuk te kiezen.',
+  'Tap a name to rename or save it. What you do not save disappears when you close the page.': 'Tik op een naam om die te wijzigen of het geluid te bewaren. Wat je niet bewaart, verdwijnt als je de pagina sluit.',
+  'No sound comes in. Another app may be using the microphone.': 'Er komt geen geluid binnen. Misschien gebruikt een andere app de microfoon.',
+  'Press and hold the graph to get here': 'Houd de grafiek ingedrukt om hier te komen',
   // main.js: sound in and out
   'The browser reports that it applies {0}.': 'De browser meldt dat hij dit toepast: {0}.',
   'The browser does not say whether it applies {0}. The check below tells you more.': 'De browser zegt niet of hij dit toepast: {0}. De controle hieronder vertelt je meer.',
@@ -86,7 +94,7 @@ export const NL = {
   'That output cannot be used': 'Die uitgang kan niet worden gebruikt',
   'This browser always uses the output chosen in your system settings.': 'Deze browser gebruikt altijd de uitgang uit je systeeminstellingen.',
   // main.js: the rest
-  'Average {0}': 'Gemiddelde {0}', 'Raw': 'Ruw', 'Difference of two pins': 'Verschil tussen twee stukken', 'Difference with pin': 'Verschil met vastgezet stuk', 'Curves': 'Krommen',
+  'Raw': 'Ruw', 'Difference of two pins': 'Verschil tussen twee stukken', 'Difference with pin': 'Verschil met vastgezet stuk', 'Curves': 'Krommen',
   'Stop recording': 'Stop de opname', 'Listen': 'Luister', 'Frozen': 'Bevroren', 'Nothing to look at yet': 'Er is nog niets te zien',
   'Copying is not allowed here, so it was saved as a file': 'Kopiëren mag hier niet, dus het is als bestand bewaard',
   'Settings copied. Paste them anywhere.': 'Instellingen gekopieerd. Plak ze waar je wilt.', 'Settings loaded': 'Instellingen geladen',
@@ -140,7 +148,7 @@ export const NL = {
   'Where the axis starts. Very low sound needs more decimations to show detail, and many microphones hear little below 20 Hz.': 'Waar de as begint. Heel laag geluid heeft meer decimaties nodig om detail te tonen, en veel microfoons horen weinig onder 20 Hz.',
   'Highest': 'Hoogste', 'This sound reaches {0} kHz': 'Dit geluid reikt tot {0} kHz',
   'Where the axis ends. The sound itself stops at half the sampling rate: 24 kHz for the usual 48 kHz. To see more, choose 96 kHz under Sound in and out, with a microphone that can do it.': 'Waar de as eindigt. Het geluid zelf stopt bij de helft van de samplefrequentie: 24 kHz bij de gewone 48 kHz. Kies voor meer 96 kHz onder Geluid in en uit, met een microfoon die dat kan.',
-  'Averaging': 'Middeling', 'Or tap the chip on the graph': 'Of tik op het knopje in de grafiek',
+  'Averaging': 'Middeling',
   'Lays a calm line over the graph: the average of the last moments. The raw sound stays visible underneath.': 'Legt een rustige lijn over de grafiek: het gemiddelde van de laatste momenten. Het ruwe geluid blijft eronder zichtbaar.',
   'Held levels': 'Vastgehouden niveaus', 'Longer is fainter': 'Langer is vager', 'Ever': 'Altijd',
   'Lines at the loudest level of the last seconds or minutes, from the raw sound. Switch on as many as you like. Ever keeps the highest until you reset it. Looking back is limited by Look back, below.': 'Lijnen op het hardste niveau van de laatste seconden of minuten, uit het ruwe geluid. Zet er zoveel aan als je wilt. Altijd houdt het hoogste vast tot je het wist. Hoe ver dit teruggaat, bepaalt Terugkijken, hieronder.',

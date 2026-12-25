@@ -20,6 +20,7 @@ export function el(tag, props, children) {
 }
 
 const ICONS = {
+  pin: '<path d="M9 4h6l-1 6 3 3.5H7L10 10zM12 13.5V20"/>',
   save: '<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14"/>',
   play: '<path d="M8 5.5v13l11-6.5z"/>', pause: '<path d="M9 6v12M15 6v12"/>', close: '<path d="M7 7l10 10M17 7L7 17"/>',
   mic: '<path d="M12 4a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-5 0v-5A2.5 2.5 0 0 1 12 4z"/><path d="M6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3"/>'
@@ -146,7 +147,9 @@ export function settingsSheet(info, focusId, actions) {
     body.appendChild(el('p', { class: 'intro' }, [t('Klankbeeld is made with love by Silly Sound Systems. Enjoying it?'), ' ', link('https://ko-fi.com/sillysystems', t('Buy us a coffee.')), ' ', link(code, t('Or contribute on GitHub.'))]));
   }
 
-  let target = null;
+  // Each group is a card: its heading, and the rows that belong to it.
+  let target = null, card = null;
+  const group = (head) => { card = el('section', { class: 'card' }, [head]); body.appendChild(card); };
   DEFS.forEach((d) => {
     if (d.group) {
       const head = el('h3', {}, [t(d.group)]);
@@ -155,12 +158,12 @@ export function settingsSheet(info, focusId, actions) {
         updates.push((i) => { load.textContent = i.load === null ? '' : i.load > 0.7 ? t('too much work for this device') : i.load < 0.01 ? t('uses under 1% of one core') : t('uses {0}% of one core', Math.round(i.load * 100)); });
       }
       if (d.group === 'Picture') head.appendChild(button(t('Fit to this sound'), () => { actions.fit(); refresh(); }));
-      body.appendChild(head);
-      if (d.group === 'Input') body.appendChild(actions.input());
+      group(head);
+      if (d.group === 'Input') card.appendChild(actions.input());
       if (d.group === 'Picture') {
         const name = el('small'), pots = el('div', { class: 'pots' }, PALETTES.map((p) => { const pot = el('i'); pot.style.background = wheelOf(p); return el('button', { type: 'button', 'aria-label': t(p.name), title: t(p.name), onclick: () => { change({ palette: p.id }); refresh(); } }, [pot]); }));
         updates.push(() => { name.textContent = t(getPalette(settings.palette).name); Array.from(pots.children).forEach((b, k) => b.setAttribute('aria-pressed', String(PALETTES[k].id === settings.palette))); });
-        body.appendChild(el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('button', { type: 'button', class: 'name', onclick: actions.palettes }, [t('Colours'), name])]), pots]));
+        card.appendChild(el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('button', { type: 'button', class: 'name', onclick: actions.palettes }, [t('Colours'), name])]), pots]));
       }
       return;
     }
@@ -169,7 +172,7 @@ export function settingsSheet(info, focusId, actions) {
     const more = d.more ? el('p', { hidden: true }, [t(d.more)]) : null;
     c.setAttribute('aria-label', t(d.label));
     const name = el(more ? 'button' : 'span', more ? { type: 'button', class: 'name', 'aria-expanded': 'false', onclick: () => { more.hidden = !more.hidden; name.setAttribute('aria-expanded', String(!more.hidden)); } } : { class: 'name' }, [t(d.label), note]);
-    const row = el('div', { class: 'row' }, [el('div', { class: 'line' }, [name, chips ? null : el('span', { class: 'set' }, [value, c])]), chips ? c : null, more]);
+    const row = el('div', { class: 'row' }, [el('div', { class: 'line' }, [name, chips ? c : el('span', { class: 'set' + (d.toggle ? '' : ' slide') }, [value, c])]), more]);
     updates.push((i) => {
       const v = settings[d.id];
       note.textContent = typeof d.note === 'function' ? d.note(settings, i.rate, i.bins) : t(d.note);
@@ -179,10 +182,10 @@ export function settingsSheet(info, focusId, actions) {
       else if (value) { if (c.dataset.busy) return; value.textContent = d.show(v); c.value = v; } else c.checked = v;
     });
     if (d.id === focusId) { target = row; row.className += ' focus'; if (more) more.hidden = false; }
-    body.appendChild(row);
+    card.appendChild(row);
   });
-  body.appendChild(el('h3', {}, [t('Share and reset')]));
-  body.appendChild(el('div', { class: 'choices' }, [button(t('Copy settings'), actions.copy), button(t('Save as file'), actions.save), button(t('Load file'), actions.load), button(t('Reset'), () => { resetAll(); refresh(); toast(t('All settings are back to normal')); })]));
+  group(el('h3', {}, [t('Share and reset')]));
+  card.appendChild(el('div', { class: 'choices' }, [button(t('Copy settings'), actions.copy), button(t('Save as file'), actions.save), button(t('Load file'), actions.load), button(t('Reset'), () => { resetAll(); refresh(); toast(t('All settings are back to normal')); })]));
   body.appendChild(el('p', {}, [appName() + ' ' + VERSION + '. ', t('MP3s are made with LAME.')]));
   refresh();
   const timer = setInterval(refresh, 700);

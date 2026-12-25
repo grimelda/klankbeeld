@@ -1,7 +1,7 @@
 /* Every setting, its explanation, and where it is kept between visits. */
 import { t, PLAY } from './i18n.js';
 
-export const VERSION = '1.9'; // the same as in package.json and sw.js; a test checks it
+export const VERSION = '2.0'; // the same as in package.json and sw.js; a test checks it
 
 const hz = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' Hz';
 const ms = (v) => (v >= 1000 ? (v / 1000).toFixed(1) + ' s' : Math.round(v) + ' ms');
@@ -47,7 +47,7 @@ export const DEFS = [
   { id: 'a4', label: 'A4', def: 440, range: [415, 466, 0.5], show: (v) => v + ' Hz', note: 'Reference pitch' },
 
   { group: 'Graph' },
-  { id: 'graphMs', label: 'Averaging', def: 100, notches: true, options: AVERAGING, note: 'Or tap the chip on the graph',
+  { id: 'graphMs', label: 'Averaging', def: 100, notches: true, options: AVERAGING, note: 'Press and hold the graph to get here',
     more: 'Lays a calm line over the graph: the average of the last moments. The raw sound stays visible underneath.' },
   { id: 'holds', label: 'Held levels', def: '10,30,180,600', many: HOLDS, note: 'Longer is fainter',
     more: 'Lines at the loudest level of the last seconds or minutes, from the raw sound. Switch on as many as you like. Ever keeps the highest until you reset it. Looking back is limited by Look back, below.' },
@@ -94,7 +94,8 @@ const KEY = 'klankbeeld-settings-2';
 // 1.4 or 1.5 was not chosen, and takes the new one, once.
 const BEFORE = [
   [1.5, { brightness: 0, contrast: 1, sharpness: 1, strength: 0.6, span: 20, top: -20, floor: -120, graphSize: 0.3 }],
-  [1.6, { brightness: 15, contrast: 0.75, sharpness: 2.4, low: 20, high: 20000, graphMs: 0, holds: '3,30,180', holdCalm: false, graphNotes: false, window: 'blackman-harris', span: 63.5, palette: 'viridis' }]
+  [1.6, { brightness: 15, contrast: 0.75, sharpness: 2.4, low: 20, high: 20000, graphMs: 0, holds: '3,30,180', holdCalm: false, graphNotes: false, window: 'blackman-harris', span: 63.5, palette: 'viridis' }],
+  [2, { graphNotes: false }] // the button that switched it off is gone
 ];
 const listeners = [];
 const find = (id) => DEFS.find((d) => d.id === id);
@@ -152,12 +153,6 @@ export function exportSettings() {
   const v = {};
   DEFS.forEach((d) => { if (d.id && !d.own) v[d.id] = settings[d.id]; });
   return v;
-}
-
-export function cycle(id) {
-  const o = find(id).options, i = o.findIndex((x) => x[0] === settings[id]), next = o[(i + 1) % o.length];
-  change({ [id]: next[0] });
-  return next[1];
 }
 
 export const needsAnalysis = (ids) => ids.some((id) => (find(id) || {}).analysis);

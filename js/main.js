@@ -1,7 +1,7 @@
 /* Klankbeeld: ties the microphone, the analysis, the picture and the files together. */
 import { t, setLanguage, translatePage } from './i18n.js';
 import { applyEdition } from './edition.js';
-import { VERSION, settings as S, change, onChange, cycle, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS, AVERAGING } from './settings.js';
+import { VERSION, settings as S, change, onChange, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS } from './settings.js';
 import { getPalette, colourAt, css, wheelOf, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
 import { Stage, PIN_COLOURS, centsMark, formatHz, formatDb, shortHz, formatTime, loudness } from './stage.js';
@@ -28,14 +28,21 @@ const player = new Player(() => {
   updateRoute(); updateTransport(); drawStripButtons();
 });
 const testSound = new TestSound(() => { updateRoute(); drawSounds(); });
-const mic = new Microphone(onSamples, () => { toast(t('The microphone was disconnected'), 4000); if (recording) stopRecording(); updateRoute(); });
+const mic = new Microphone(onSamples, () => {
+  if (recording) stopRecording();
+  updateRoute(); updateTransport();
+  // Android takes the microphone away from a page in the background.
+  if (away() || performance.now() - pulse.back < 3000) { pulse.lost = true; return; }
+  toast(t('The microphone was disconnected'), 4000);
+});
 
 const stage = new Stage($('picture'), {
   onLayout: placeControls,
   onHold: () => { if (file && player.what === file) player.stop(); updateLive(); },
   onSeek: () => { if (file) { file.fresh = false; updateTransport(); } },
   onRange: rangeChanged,
-  onMenu: rangeMenu
+  onTap: tapped,
+  onGraphHold: () => openSettings('graphMs')
 });
 
 /* ---------- Listening ---------- */
@@ -49,6 +56,7 @@ async function listen(deviceId) {
     if (file) closeFile();
     player.stop();
     verdict = null; cutoff = false;
+    if (pulse.any) pulse.any = pulse.sound = performance.now();
     const known = mic.info(), name = known ? known.name : '';
     applyGain();
     if (liveTake && liveTake.length > liveTake.eraStart) {
@@ -73,6 +81,60 @@ async function listen(deviceId) {
   starting = false;
   testSound.carryOn();
   updateRoute(); updateTransport(); updateLabels();
+}
+
+/*
+ * Watching over the microphone. After a visit to another app, Chrome on Android can go on
+ * with a stream of pure zeros, or with none at all, while it reports that all is well. A
+ * working microphone always gives some noise. So when nothing comes in, the microphone is
+ * opened again, with a new audio context, and then again at ever longer intervals. What
+ * was heard stays, and a recording goes on.
+ */
+const pulse = { any: 0, sound: 0, back: -1e9, returning: false, lost: false, next: 0, tries: 0 };
+const away = () => document.visibilityState !== 'visible';
+
+// Nothing but zeros from a page in the background, or just back from it, is no sound:
+// it would only roll the picture away.
+function isAbsence(x) {
+  const now = performance.now();
+  pulse.any = now;
+  for (let i = 0; i < x.length; i++) if (x[i] !== 0) { pulse.sound = now; pulse.tries = 0; pulse.lost = false; pulse.returning = away(); return false; }
+  return away() || pulse.returning && now - pulse.back < 15000;
+}
+
+function checkPulse() {
+  const now = performance.now();
+  if (away() || starting || file || !pulse.any || !mic.stream && !pulse.lost) return;
+  const quiet = now - Math.max(pulse.any, pulse.back), silent = now - Math.max(pulse.sound, pulse.back);
+  if (!(pulse.lost || quiet > 1000 || silent > 1500) || now < pulse.next || pulse.tries >= 8) return;
+  pulse.tries++;
+  pulse.next = now + 1500 * Math.pow(1.7, pulse.tries);
+  if (pulse.tries === 3) toast(t('No sound comes in. Another app may be using the microphone.'), 5000);
+  reviveMic();
+}
+setInterval(checkPulse, 300);
+
+async function reviveMic() {
+  starting = true;
+  pulse.lost = false;
+  try {
+    // Sound that is being played keeps its context, at first.
+    const anew = !player.what || pulse.tries > 2;
+    if (anew) player.stop();
+    const rate = await Promise.race([mic.start(S.device, S.rate, anew), new Promise((r, no) => setTimeout(() => no(new Error('no answer')), 6000))]);
+    applyGain();
+    pulse.any = pulse.sound = performance.now();
+    if (!liveTake || rate !== liveTake.rate) {
+      if (recording) stopRecording();
+      if (redoing) { redoing.terminate(); redoing = null; }
+      if (liveTake) startAnalysis(liveTake.goOn(rate, mic.info().name)); else { liveTake = new Take(rate, new Date()); startAnalysis(0); stage.setTake(liveTake, true); }
+    }
+    if (S.sink) setOutput(S.sink).catch(() => {});
+    keepAwake();
+  } catch (e) { if (!mic.stream) pulse.lost = true; }
+  starting = false;
+  testSound.carryOn();
+  updateRoute(); updateLive();
 }
 
 // (Re)starts the analysis of the live sound from time t0, redoing what is there.
@@ -102,16 +164,16 @@ function startAnalysis(t0) {
 }
 
 function firstHint() {
-  if (S.seenHints >= 2) return;
-  change({ seenHints: 2 });
-  setTimeout(() => toast(t('Drag the axes to move and stretch them. Click the waterfall to start a bookmark, double-click to end it, or drag.'), 6000), 4000);
+  if (S.seenHints >= 3) return;
+  change({ seenHints: 3 });
+  setTimeout(() => toast(t('Drag the axes to move and stretch them. Press and hold the waterfall to start a bookmark.'), 6000), 4000);
 }
 
 let tidy = 0;
 let gain = 1, tooLoud = -1e9; // the input gain, as a factor
 function applyGain() { const i = mic.info(); gain = i ? Math.pow(10, inputGain(i.name) / 20) : 1; }
 function onSamples(x) {
-  if (!liveTake) return;
+  if (!liveTake || isAbsence(x)) return;
   if (gain !== 1) {
     let peak = 0;
     for (let i = 0; i < x.length; i++) { x[i] *= gain; if (Math.abs(x[i]) > peak) peak = Math.abs(x[i]); }
@@ -341,7 +403,7 @@ function bookmarksOf(item) {
   if (item.kind !== 'recording') return [];
   const r = item.rec;
   return library.filter((x) => x.kind === 'section' && x.from === r.take && x.t0 >= r.t0 - 0.05 && x.t1 <= r.t1 + 0.05)
-    .map((x) => ({ name: x.name, t0: +(x.t0 - r.t0).toFixed(3), t1: +(x.t1 - r.t0).toFixed(3) })).reverse();
+    .map((x) => ({ name: nameOf(x), t0: +(x.t0 - r.t0).toFixed(3), t1: +(x.t1 - r.t0).toFixed(3) })).reverse();
 }
 
 const paintThumb = (canvas, take, t0, t1) => paintBlock(canvas, take, wholeView(take), t0, t1, stage.lut(), S.sharpness, true);
@@ -560,61 +622,82 @@ window.addEventListener('beforeunload', (e) => {
 
 /*
  * A finished range on the waterfall is a bookmark: it is in the library at once, and
- * follows when its edges are moved. Its menu opens with a right click, by holding it, or
- * with the button that rolls along with it.
+ * follows when its edges are moved. Each has a number, and a bar with its name and buttons
+ * that rolls along with it.
  */
+const nextNumber = () => 1 + Math.max.apply(null, [0].concat(library.map((x) => x.n || 0), stage.take.ranges.map((r) => r.n || 0)));
+const nameOf = (item) => item.title || item.name || t('Recording {0}', item.started.toTimeString().slice(0, 5));
+
+let tapHint = 0;
+function tapped() {
+  const now = performance.now();
+  if (now < tapHint || stage.openRange || !stage.take.length) return;
+  tapHint = now + 20000;
+  toast(t('Press and hold to start a bookmark'), 2500);
+}
+
 function rangeChanged(r, gone) {
-  closeRangeMenu();
   updateLabels();
-  if (r.open) return;
+  if (r.open) {
+    tapHint = 1e12; // they know how
+    r.n = nextNumber();
+    toast(t('Bookmark #{0} is running. Press and hold again to end it.', r.n), 4000);
+    return;
+  }
   const old = r.item, used = old && (old.saved || stage.pins.some((p) => p.item === old) || player.what === old);
   if (old && !used && library.indexOf(old) >= 0) library.splice(library.indexOf(old), 1);
   r.item = null;
-  if (!gone) { r.item = makeSection(r); if (r.item) keep(r.item); }
+  if (!gone) {
+    // One that is pinned, saved or playing stays as it is, and this becomes another.
+    if (used || !r.n) r.n = nextNumber();
+    r.item = makeSection(r);
+    if (r.item) {
+      if (old && !used) { r.item.title = old.title; r.item.tags = old.tags; }
+      keep(r.item);
+      if (!old) toast(t('Bookmark #{0} is in the Library', r.n), 2500);
+    }
+  }
   updateCount();
 }
-function closeRangeMenu() { const was = !$('select').hidden; $('select').hidden = true; return was; }
-function rangeMenu(r, x, y) {
-  const was = closeRangeMenu();
-  if (!r) return was;
-  if (r.open) stage.endRange();
-  if (stage.take.ranges.indexOf(r) < 0) return was;
-  const box = $('select'), field = $('stage').getBoundingClientRect();
-  box.textContent = '';
-  const button = (label, f) => box.appendChild(el('button', { type: 'button', onclick: () => { closeRangeMenu(); if (!r.item) r.item = makeSection(r); if (r.item) f(r.item); } }, [label]));
-  button(t('Play'), (i) => playSection(i));
-  button(t('Pin'), (i) => pin(i));
-  button(t('Save'), (i) => { keep(i); savePopup(i); });
-  box.appendChild(el('button', { type: 'button', onclick: () => { closeRangeMenu(); stage.dropRange(r); } }, [t('Remove')]));
-  box.hidden = false;
-  box.style.left = Math.max(4, Math.min(field.width - box.offsetWidth - 4, x - field.left - box.offsetWidth / 2)) + 'px';
-  box.style.top = Math.max(4, Math.min(field.height - 44, y - field.top + 14)) + 'px';
-  return was;
+
+const bars = new Map(); // the bar of each range
+function makeBar(r) {
+  const item = () => r.item || (r.item = makeSection(r)), act = (name, label, f) => { const b = el('button', { type: 'button', 'aria-label': label, title: label, onclick: () => { const i = item(); if (i) f(i); } }); setIcon(b, name); return b; };
+  const bar = { name: el('b'), long: el('small'), play: act('play', t('Play'), playSection), pin: act('pin', t('Pin'), (i) => { const p = stage.pins.find((q) => q.item === i); if (p) unpin(p); else pin(i); }) };
+  const stop = el('button', { type: 'button', class: 'stop', 'aria-label': t('End this bookmark'), title: t('End this bookmark'), onclick: () => stage.endRange() }, [el('i')]);
+  const gone = el('button', { type: 'button', 'aria-label': t('Remove'), title: t('Remove'), onclick: () => stage.dropRange(r) });
+  setIcon(gone, 'close');
+  bar.box = el('div', { class: 'bar' }, [el('button', { type: 'button', class: 'title', onclick: () => { stage.selection = r; } }, [bar.name, bar.long]), stop,
+    el('span', { class: 'do' }, [bar.play, bar.pin, act('save', t('Save'), (i) => { keep(i); savePopup(i); }), gone])]);
+  $('bars').appendChild(bar.box);
+  return bar;
 }
-// The button of the range in use rolls along with the picture.
-function placeChip() {
-  const c = !S.clean && stage.chip, box = $('range');
-  box.hidden = !c;
-  if (!c) return;
-  const text = c.seconds.toFixed(1) + ' s' + (c.open ? ' ■' : ' ⋯');
-  if (box.textContent !== text) box.textContent = text;
-  box.style.transform = 'translate(' + Math.round(c.x) + 'px,' + Math.round(c.y) + 'px) translate(-50%,-50%)';
+// The bars roll along with the picture. Where a bookmark is too short for its buttons, only
+// its number is there, until it is picked.
+function placeBars() {
+  const list = S.clean ? [] : stage.bars, seen = new Set(list.map((b) => b.r));
+  bars.forEach((bar, r) => { if (!seen.has(r)) { bar.box.remove(); bars.delete(r); } });
+  list.forEach((b) => {
+    const r = b.r;
+    if (!bars.has(r)) bars.set(r, makeBar(r));
+    const bar = bars.get(r), name = r.item ? nameOf(r.item) : t('Bookmark #{0}', r.n), short = !b.on && b.size < (stage.side ? 116 : 36);
+    const text = short ? '#' + r.n : name, long = short ? '' : (r.t1 - r.t0).toFixed(1) + ' s', type = 'bar' + (r.open ? ' open' : '') + (short ? ' short' : '') + (b.on ? ' on' : '');
+    if (bar.name.textContent !== text) bar.name.textContent = text;
+    if (bar.long.textContent !== long) bar.long.textContent = long;
+    if (bar.box.className !== type) bar.box.className = type;
+    setIcon(bar.play, r.item && player.what === r.item ? 'pause' : 'play');
+    bar.pin.classList.toggle('on', !!r.item && stage.pins.some((p) => p.item === r.item));
+    bar.box.style.transform = 'translate(' + Math.round(b.x) + 'px,' + Math.round(b.y) + 'px) translate(' + (stage.side ? '-50%,0)' : '0,-50%)');
+  });
 }
-$('range').addEventListener('click', () => {
-  const r = stage.selection;
-  if (!r) return;
-  if (r.open) { stage.endRange(); return; }
-  const b = $('range').getBoundingClientRect();
-  if (!$('select').hidden) closeRangeMenu(); else rangeMenu(r, b.left + b.width / 2, b.bottom - 6);
-});
 
 function makeSection(s, name) {
   const from = stage.take, take = from.section(s.t0, s.t1);
   if (!take.length || !take.segs.length) { toast(t('There is no sound there yet')); return null; }
   // During a recording, times count from its start: that is the file they end up in.
   const base = recording && from === recording.take && s.t0 >= recording.t0 ? recording.t0 : 0, start = Math.max(0, s.t0 - base), stop = s.t1 - base;
-  const item = { kind: 'section', from: from, t0: s.t0, t1: s.t1, take: take, section: [start, stop], started: base ? recording.started : from.started, saved: false };
-  item.name = name || formatTime(start) + ' to ' + formatTime(stop);
+  const item = { kind: 'section', n: s.n || nextNumber(), from: from, t0: s.t0, t1: s.t1, take: take, section: [start, stop], started: base ? recording.started : from.started, saved: false };
+  item.name = name || t('Bookmark #{0}', item.n);
   item.thumb = el('canvas', { width: 560, height: 120 });
   paintThumb(item.thumb, take, 0, take.end);
   return item;
@@ -629,9 +712,9 @@ function pin(item) {
   const canvas = el('canvas'), head = el('div', { class: 'head', hidden: true });
   const play = el('button', { type: 'button', class: 'icon', 'aria-label': t('Play {0}', item.name), onclick: () => playSection(item) });
   setIcon(play, 'play');
-  const p = { item: item, colour: colour, average: average, loudness: loudness(average), canvas: canvas, play: play, head: head, key: '' };
+  const p = { item: item, name: null, colour: colour, average: average, loudness: loudness(average), canvas: canvas, play: play, head: head, key: '' };
   p.box = el('div', { class: 'strip' }, [canvas, head,
-    el('button', { type: 'button', class: 'name', onclick: () => playSection(item) }, [item.name]),
+    el('button', { type: 'button', class: 'name', title: t('The line in this colour on the graph is its average'), onclick: () => playSection(item) }, [icon('pin'), p.name = el('b', {}, [nameOf(item)]), el('i')]),
     el('div', { class: 'side' }, [play, el('button', { type: 'button', class: 'icon', 'aria-label': t('Save {0}', item.name), onclick: () => savePopup(item) }, [icon('save')]), el('button', { type: 'button', class: 'icon', 'aria-label': t('Unpin {0}', item.name), onclick: () => unpin(p) }, [icon('close')])])]);
   p.box.style.setProperty('--pin', colour);
   stage.pins.push(p);
@@ -658,12 +741,16 @@ async function playItem(item, from, onEnd) {
   await player.play(buffer, Math.min(from, buffer.duration - 0.01), item, () => { item.buffer = null; if (onEnd) onEnd(); });
 }
 
-function drawStripButtons() { stage.pins.forEach((p) => setIcon(p.play, player.what === p.item ? 'pause' : 'play')); }
+function drawStripButtons() {
+  stage.pins.forEach((p) => setIcon(p.play, player.what === p.item ? 'pause' : 'play'));
+  shelf.forEach((x) => setIcon(x.play, player.what === x.item ? 'pause' : 'play'));
+}
 
 let stripTime = 0;
 function drawStrips(now) {
   stage.pins.forEach((p) => {
-    const on = player.what === p.item;
+    const on = player.what === p.item, name = nameOf(p.item);
+    if (p.name.textContent !== name) p.name.textContent = name;
     p.head.hidden = !on;
     if (!on) return;
     const part = player.position() / player.length;
@@ -671,7 +758,7 @@ function drawStrips(now) {
     p.head.style.left = stage.side ? part * 100 + '%' : 0;
   });
   if (now - stripTime < 90) return;
-  const d = stage.dpr, v = stage.view, width = (p) => Math.round((stage.side ? p.box.clientWidth : stage.W) * d);
+  const d = stage.dpr, v = stage.view, width = (p) => Math.round(p.box.clientWidth * d);
   const lut = stage.lut();
   // One strip at a time keeps zooming smooth.
   const p = stage.pins.find((q) => q.key !== [v.f0, v.f1, v.linear, width(q), q.box.clientHeight, stage.lutKey, S.sharpness, stage.side].join('|'));
@@ -679,14 +766,20 @@ function drawStrips(now) {
   stripTime = now;
   p.key = [v.f0, v.f1, v.linear, width(p), p.box.clientHeight, stage.lutKey, S.sharpness, stage.side].join('|');
   p.canvas.width = width(p);
-  p.canvas.height = Math.max(1, Math.round(p.box.clientHeight * d));
+  p.canvas.height = Math.max(1, Math.round(p.canvas.clientHeight * d));
   paintBlock(p.canvas, p.item.take, v, 0, p.item.take.end, lut, S.sharpness, stage.side);
 }
 
+let shelf = []; // the sounds in the library while it is open: { item, play, head }
+function drawShelf() {
+  shelf.forEach((x) => { const on = player.what === x.item; x.head.hidden = !on; if (on) x.head.style.left = player.position() / player.length * 100 + '%'; });
+}
+
 function librarySheet() {
-  const body = el('div', { class: 'compact' });
+  const body = el('div', { class: 'compact library' });
   const list = () => {
     body.textContent = '';
+    shelf = [];
     const marks = file && file.take ? file.take.bookmarks : [];
     if (marks.length) {
       body.appendChild(el('h3', {}, [t('Bookmarks in this file')]));
@@ -694,34 +787,45 @@ function librarySheet() {
         el('button', { type: 'button', class: 'what', onclick: () => { closeSheet(); stage.lookBack(m.t1); } }, [el('b', {}, [m.name]), el('small', {}, [t('{0} to {1}', formatTime(m.t0), formatTime(m.t1))])]),
         el('button', { type: 'button', class: 'act', onclick: () => { const i = makeSection(m, m.name); if (i) { pin(i); closeSheet(); } } }, [t('Pin')])])));
     }
+    // Each sound with its picture and outline: play it, or tap the picture to hear it from there.
+    const card = (x) => {
+      const play = el('button', { type: 'button', class: 'icon', 'aria-label': t('Play {0}', nameOf(x)), onclick: () => playSection(x) }), head = el('i', { hidden: true });
+      setIcon(play, player.what === x ? 'pause' : 'play');
+      if (!x.wave) { x.wave = el('canvas', { width: 560, height: 36 }); paintWave(x.wave, x).catch(() => { /* only decoration */ }); }
+      const view = el('div', { class: 'view', onclick: (e) => { const r = view.getBoundingClientRect(); playItem(x, Math.max(0, Math.min(0.99, (e.clientX - r.left) / r.width)) * itemSeconds(x)); } }, [x.thumb, x.wave, head]);
+      shelf.push({ item: x, play: play, head: head });
+      const pinned = stage.pins.find((q) => q.item === x), state = x.saved ? t(', saved') : x.kind === 'recording' ? t(', not saved yet') : '';
+      return el('div', { class: 'sound' }, [
+        el('div', { class: 'item' }, [
+          el('button', { type: 'button', class: 'what', 'aria-label': t('Open {0}', nameOf(x)), onclick: () => { closeSheet(); savePopup(x); } }, [el('b', {}, [nameOf(x)]), el('small', {}, [formatTime(itemSeconds(x)) + state])]),
+          x.kind === 'section' ? el('button', { type: 'button', class: 'act', onclick: () => { if (pinned) unpin(pinned); else pin(x); list(); } }, [pinned ? t('Unpin') : t('Pin')]) : null,
+          el('button', { type: 'button', class: 'act', onclick: () => { closeSheet(); savePopup(x); } }, [t('Save')]),
+          el('button', { type: 'button', class: 'icon', 'aria-label': t('Remove'), onclick: () => remove(x) }, [icon('close')])]),
+        el('div', { class: 'listen' }, [play, view])]);
+    };
     const group = (title, kind) => {
       const items = library.filter((x) => x.kind === kind);
       if (!items.length) return;
       body.appendChild(el('h3', {}, [title]));
-      items.forEach((x) => body.appendChild(el('div', { class: 'item' }, [
-        el('button', { type: 'button', class: 'what', 'aria-label': t('Open {0}', x.name || t('Recording')), onclick: () => { if (kind === 'recording') { closeSheet(); savePopup(x); } else playSection(x); } }, [
-          el('b', {}, [x.name || t('Recording {0}', x.started.toTimeString().slice(0, 5))]),
-          el('small', {}, [formatTime(itemSeconds(x)) + (kind === 'recording' ? (x.saved ? t(', saved') : t(', not saved yet')) : x.saved ? t(', saved') : '')])]),
-        kind === 'section' ? el('button', { type: 'button', class: 'act', onclick: () => { const p = stage.pins.find((q) => q.item === x); if (p) unpin(p); else pin(x); list(); } }, [stage.pins.some((q) => q.item === x) ? t('Unpin') : t('Pin')]) : null,
-        el('button', { type: 'button', class: 'act', onclick: () => { closeSheet(); savePopup(x); } }, [t('Save')]),
-        el('button', { type: 'button', class: 'icon', 'aria-label': t('Remove'), onclick: () => remove(x) }, [icon('close')])])));
+      items.forEach((x) => body.appendChild(card(x)));
     };
     group(t('Recordings'), 'recording');
     group(t('Bookmarks'), 'section');
-    if (!body.children.length) body.appendChild(el('p', {}, [t('Recordings and bookmarks of this visit appear here. To bookmark a stretch of sound, click the waterfall where it starts and double-click where it ends, or drag over it. By touch, hold first and then drag.')]));
-    else body.appendChild(el('p', {}, [t('Tap a recording to open it again, or a bookmark to hear it. What you do not save disappears when you close the page.')]));
+    if (!body.children.length) body.appendChild(el('p', {}, [t('Recordings and bookmarks of this visit appear here. To bookmark a stretch of sound, press and hold the waterfall where it starts. Press and hold again to end it, or drag right away to cover a stretch.')]));
+    else body.appendChild(el('p', {}, [t('Tap a name to rename or save it. What you do not save disappears when you close the page.')]));
   };
   const remove = (x) => {
     if (x.kind === 'recording' && !x.saved && !x.sure) { x.sure = true; toast(t('Not saved yet. Tap again to remove it for good.'), 3500); setTimeout(() => { x.sure = false; }, 3500); return; }
     if (player.what === x) player.stop();
-    const p = stage.pins.find((q) => q.item === x);
+    const p = stage.pins.find((q) => q.item === x), r = x.from && x.from.ranges.find((q) => q.item === x);
     if (p) unpin(p);
-    library.splice(library.indexOf(x), 1);
+    if (library.indexOf(x) >= 0) library.splice(library.indexOf(x), 1);
+    if (r) { r.item = null; x.from.ranges = x.from.ranges.filter((q) => q !== r); if (stage.selection === r) stage.selection = null; }
     updateCount();
     list();
   };
   list();
-  openSheet(t('Library'), body);
+  openSheet(t('Library'), body, { onClose: () => { shelf = []; } });
 }
 
 /* ---------- Sound in and out ---------- */
@@ -752,7 +856,7 @@ function updateRoute() {
 // The microphone and its rate, as rows for the settings.
 function inputRows() {
   const box = el('div'), rates = DEFS.find((x) => x.id === 'rate').options;
-  const row = (name, note, items) => el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [name, el('small', {}, [note])])]), el('div', { class: 'tags' }, items)]);
+  const row = (name, note, items) => el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [name, el('small', {}, [note])]), el('div', { class: 'tags' }, items)])]);
   const show = async () => {
     const d = await devices().catch(() => ({ inputs: [] })), now = inputState();
     const pick = (label, on, values) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(on), onclick: () => { change(values); if (values.device !== undefined) listen(values.device).then(show); else setTimeout(show, 700); } }, [label]);
@@ -761,7 +865,7 @@ function inputRows() {
     if (now) {
       const say = () => formatDb(inputGain(now.name), true), out = el('output', {}, [say()]);
       box.appendChild(el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [t('Input gain'), el('small', {}, [t('Fixed, per microphone and browser')])]),
-        el('span', { class: 'set' }, [out, el('input', { type: 'range', min: '-12', max: '40', step: '1', value: String(inputGain(now.name)), 'aria-label': t('Input gain'), oninput: (e) => { setInputGain(now.name, +e.target.value); applyGain(); out.textContent = say(); updateRoute(); } })])])]));
+        el('span', { class: 'set slide' }, [out, el('input', { type: 'range', min: '-12', max: '40', step: '1', value: String(inputGain(now.name)), 'aria-label': t('Input gain'), oninput: (e) => { setInputGain(now.name, +e.target.value); applyGain(); out.textContent = say(); updateRoute(); } })])])]));
     }
     box.appendChild(row(t('Sampling rate'), t('Half of it is the highest pitch'), rates.map((r) => pick(t(r[1]), r[0] === S.rate, { rate: r[0] }))));
     box.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: routeSheet }, [t('Sound in and out')])]));
@@ -787,8 +891,8 @@ async function routeSheet() {
   }
   if (d.inputs.length) {
     const rates = DEFS.find((x) => x.id === 'rate').options;
-    body.appendChild(el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [t('Sampling rate'), el('small', {}, [t('Half of it is the highest pitch')])])]),
-      el('div', { class: 'tags' }, rates.map((r) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(r[0] === S.rate), onclick: () => { change({ rate: r[0] }); setTimeout(routeSheet, 600); } }, [t(r[1])])))]));
+    body.appendChild(el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [t('Sampling rate'), el('small', {}, [t('Half of it is the highest pitch')])]),
+      el('div', { class: 'tags' }, rates.map((r) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(r[0] === S.rate), onclick: () => { change({ rate: r[0] }); setTimeout(routeSheet, 600); } }, [t(r[1])])))])]));
   }
   if (!mic.stream) body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: () => { closeSheet(); listen(); } }, [t('Listen to the microphone')])]));
   if (i) {
@@ -858,19 +962,16 @@ function placeControls() {
   cover('divider', W / 2 - 44, top, W / 2 + 44, Math.min(H, top + 26));
   // On a wide screen the graph is a column; its chips stay on it.
   const edge = Math.max(stage.spot(0, 0).x, stage.spot(0, g).x);
-  ['chips', 'reset-max'].forEach((id) => { $(id).style.right = stage.side ? H - edge + 8 + 'px' : ''; });
+  $('reset-max').style.right = stage.side ? H - edge + 8 + 'px' : '';
   $('compare').style.left = stage.side ? edge - g + 8 + 'px' : '';
   $('corner').style.maxHeight = stage.side ? '' : Math.max(42, stage.wfH - (S.hums ? 46 : 12)) + 'px';
   updateLabels();
 }
 
 function updateLabels() {
-  $('legend').textContent = S.graphMs ? t('Average {0}', AVERAGING.find((o) => o[0] === S.graphMs)[1]) : t('Raw');
-  $('chips').hidden = !stage.graphH;
-  $('names').classList.toggle('on', S.graphNotes);
-  $('names').setAttribute('aria-pressed', String(S.graphNotes));
   updateCount();
-  $('reset-max').hidden = !stage.graphH || S.holds.indexOf('ever') < 0;
+  stage.chip = !!stage.graphH && S.holds.indexOf('ever') >= 0;
+  $('reset-max').hidden = !stage.chip;
   $('compare').hidden = !stage.graphH || !stage.pins.length;
   $('compare').textContent = stage.difference ? (stage.pins.length > 1 ? t('Difference of two pins') : t('Difference with pin')) : t('Curves');
   $('axis-db').hidden = !stage.graphH;
@@ -1115,7 +1216,6 @@ function toggleClean() {
   if (S.clean) toast(t('Tap the eye to bring everything back'), 1800);
 }
 
-$('names').addEventListener('click', () => { change({ graphNotes: !S.graphNotes }); toast(S.graphNotes ? t('Hertz and note names on the graph') : t('Only hertz on the graph'), 1200); });
 tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Shown: what stays') : t('Hidden: what stays'), 1200); }, humSheet);
 $('notes').addEventListener('click', () => { change({ notes: !S.notes }); toast(S.notes ? t('Note names on the waterfall') : t('No note names on the waterfall'), 1200); });
 $('tune').addEventListener('click', () => openTuner(!tunerOpen));
@@ -1126,7 +1226,6 @@ $('piece').addEventListener('click', () => {
   if (stage.openRange) stage.endRange();
   else if (!stage.startRange(stage.t)) toast(t('There is no sound there yet'));
 });
-tapAndHold($('legend'), () => cycle('graphMs'), () => openSettings('graphMs'));
 
 // Where the pointer is on the picture, in u and v.
 const onPicture = (e) => { const b = $('stage').getBoundingClientRect(); return stage.place(e.clientX - b.left, e.clientY - b.top); };
@@ -1197,7 +1296,7 @@ handle($('axis-time'), {
 })();
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (popup) popup.close(); else if (sheetOpen()) closeSheet(); else if (!$('noise').hidden) toggleSounds(); else if (S.clean) toggleClean(); else if (closeRangeMenu()) return; else if (stage.openRange) stage.dropRange(stage.openRange); else stage.selection = null; return; }
+  if (e.key === 'Escape') { if (popup) popup.close(); else if (sheetOpen()) closeSheet(); else if (!$('noise').hidden) toggleSounds(); else if (S.clean) toggleClean(); else if (stage.openRange) stage.dropRange(stage.openRange); else stage.selection = null; return; }
   if (sheetOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
   if (document.activeElement && document.activeElement.type === 'text') return;
   const onButton = /^(BUTTON|INPUT)$/.test(document.activeElement && document.activeElement.tagName);
@@ -1224,12 +1323,11 @@ async function keepAwake() {
   } catch (e) { lock = null; /* low battery mode refuses; nothing to do */ }
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
-  const c = currentContext();
-  if (c && c.state !== 'running' && (mic.stream || player.what)) {
-    if (recording) toast(t('The microphone was interrupted while the page was away'), 4000);
-    c.resume();
-  }
+  if (away()) { pulse.returning = true; return; }
+  const now = performance.now(), c = currentContext();
+  if (recording && now - pulse.sound > 1000) toast(t('The microphone was interrupted while the page was away'), 4000);
+  Object.assign(pulse, { back: now, returning: true, next: 0, tries: 0 });
+  if (c && c.state !== 'running' && (mic.stream || player.what)) c.resume();
   keepAwake();
 });
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', updateRoute);
@@ -1245,11 +1343,11 @@ function hint(text) {
   $('hint').hidden = !text;
 }
 function waitForTap() {
+  let first = true;
   const wake = () => {
-    window.removeEventListener('pointerup', wake, true);
-    window.removeEventListener('keydown', wake, true);
     const c = currentContext();
-    if (mic.stream) { if (c) c.resume(); } else if (!file && !starting) listen();
+    if (mic.stream) { if (c && c.state !== 'running') c.resume(); } else if (first && !file && !starting) listen();
+    first = false;
   };
   window.addEventListener('pointerup', wake, true);
   window.addEventListener('keydown', wake, true);
@@ -1260,7 +1358,8 @@ function waitForTap() {
 function frame(now) {
   requestAnimationFrame(frame);
   stage.frame(now);
-  placeChip();
+  placeBars();
+  drawShelf();
   drawStrips(now);
   updateTuner(now);
   if (file && player.what === file) updateTransport();
