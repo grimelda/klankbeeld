@@ -23,9 +23,11 @@ Everything stays on your device.
   peaks (∧) and troughs (∨), each at its place on the curve. Hold the button in the corner for a list with the Q and gain of each:
   they are the bands of a parametric equalizer, so you can dial them in.
 - **Notes** are named for the pitch they settle on, beside the later part of the note, so a
-  bend into a note counts as the note it became. The letter is an outline that fills with
-  colour as you get in tune, with the cents raised beside it. Hold one clear note
-  and a small button offers the tuner.
+  bend into a note counts as the note it became. The cents are raised beside it, in amber
+  with a + for sharp and in blue with a − for flat. Whistling is followed too. Hold one
+  clear note and a small button offers the tuner.
+- **Input gain**: fixed, per microphone and browser, because one browser hands over the same
+  microphone much softer than another. The line at the top shows it.
 - **English and Dutch**, under Settings.
 - **Look back** through the last 10 minutes while it keeps rolling; only Freeze stops it, and a
   button brings you back to live. Bookmark a stretch by clicking where it starts and

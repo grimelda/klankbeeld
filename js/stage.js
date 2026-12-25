@@ -22,6 +22,7 @@ const SHAPE_SECONDS = 20;        // how far back broad peaks and dips are looked
 const BAND = 13;                  // width of the highlighter under the cursor
 const HUM_SECONDS = [20, 120];   // steady tones: the time on screen, within these limits
 const CLEAR = 13;                // pixels between the graph and a label above it
+const CHIPS = { w: 170, h: 30 };  // the buttons at the top right of an upright graph
 const CORNER = { w: 288, h: 52 }; // the buttons at the bottom right of a wide screen
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
 
@@ -35,13 +36,11 @@ export const PIN_COLOURS = ['#ffb454', '#7fd4ff', '#ff8fb8', '#b7e36b', '#c9a6ff
 export function formatHz(f, exact) {
   return (f < 100 || exact && f < 1000 ? f.toFixed(1) : String(Math.round(f))) + ' Hz';
 }
-// Raised beside a note: how many cents flat or sharp. Nothing when it is in tune.
+// Raised beside a note: how many cents sharp (+) or flat (−). Nothing when it is in tune.
 export function centsMark(c) {
   const r = Math.round(c);
-  return Math.abs(r) < 3 ? '' : (r > 0 ? '♯' : '♭') + Math.abs(r);
+  return Math.abs(r) < 3 ? '' : (r > 0 ? '+' : '−') + Math.abs(r);
 }
-// How full a note is drawn: solid in tune, only its outline halfway to the next one.
-export const inTune = (c) => (Math.abs(c) < 3 ? 1 : Math.pow(1 - Math.min(1, Math.abs(c) / 50), 1.3));
 // Two or three figures are enough to find a place: 98, 311, 5.6k, 12k.
 export function shortHz(f) {
   return f < 999.5 ? String(Math.round(f)) : +(f / 1000).toFixed(f < 9950 ? 1 : 0) + 'k';
@@ -181,11 +180,9 @@ export class Stage {
     this.lutKey = '';
   }
 
-  // Names and lines take the colour of their pitch where the palette has one.
-  noteColour(f, x, alpha) {
-    if (this.palette.byPitch) return css(pitchColour(this.palette, f, x || 0.86), alpha);
-    return alpha === undefined ? this.palette.note : this.palette.note + ('0' + Math.round(alpha * 255).toString(16)).slice(-2);
-  }
+  // Sharp and flat have the colours of above and below: those of peaks and troughs.
+  centsColour(c) { return `rgb(${this.shades[c > 0 ? 'peak' : 'dip']})`; }
+  // Lines take the colour of their pitch where the palette has one.
   lineStyle(ctx, x) {
     if (!this.palette.byPitch) return css(colourAt(this.palette, x));
     const g = ctx.createLinearGradient(0, 0, this.W, 0);
@@ -320,30 +317,27 @@ export class Stage {
   }
 
   /*
-   * A note as musicians write it: bold letter, small octave below, cents above. The
-   * letter is an outline that fills with colour the closer it is to being in tune. Returns the width; with alpha 0 it only measures.
+   * A note as musicians write it: bold letter, small octave below, cents above
+   * in the colour for sharp or flat. Returns the width; with alpha 0 it only measures.
    */
   noteText(ctx, note, x, y, alpha, size, over) {
-    const colour = alpha > 0 ? this.noteColour(S.a4 * Math.pow(2, (note.midi - 69) / 12), over ? 0.95 : 0.86) : '';
     const mark = centsMark(note.cents), small = Math.round(size * 0.72);
-    const part = (s, weight, px, at, dy, fill) => {
+    const part = (s, weight, px, at, dy, colour) => {
       ctx.font = weight + ' ' + px + 'px ' + FONT;
       const w = ctx.measureText(s).width;
       if (alpha > 0) {
         ctx.lineJoin = 'round'; ctx.lineWidth = over ? 3.5 : 2; ctx.strokeStyle = this.halo; ctx.strokeText(s, at, y + dy);
-        ctx.fillStyle = ctx.strokeStyle = colour;
-        if (fill < 1) { ctx.lineWidth = 0.9; ctx.strokeText(s, at, y + dy); ctx.globalAlpha = alpha * fill; }
+        ctx.fillStyle = colour;
         ctx.fillText(s, at, y + dy);
-        ctx.globalAlpha = alpha;
       }
       return w;
     };
     ctx.save();
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = alpha * 0.85; // the sound stays in sight behind it
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    const letter = part(note.letter, 700, size, x, 0, inTune(note.cents)) + 0.5;
-    const octave = part(String(note.octave), 400, small, x + letter, size * 0.32, 1);
-    const cents = mark ? part(mark, 400, small, x + letter + 1, -size * 0.38, 1) : 0;
+    const ink = `rgb(${this.ink})`, letter = part(note.letter, 600, size, x, 0, ink) + 0.5;
+    const octave = part(String(note.octave), 400, small, x + letter, size * 0.32, ink);
+    const cents = mark ? part(mark, 600, small, x + letter + 1, -size * 0.38, this.centsColour(note.cents)) : 0;
     ctx.restore();
     return letter + Math.max(octave, cents + 1);
   }
@@ -582,37 +576,37 @@ export class Stage {
     return list;
   }
 
-  // Peaks and troughs on the graph: a mark that follows the curve at the exact place, with
-  // the frequency and the Q beside it. Fainter when less certain.
+  // What stays, on the graph: a mark that follows the curve at the exact place, with the
+  // frequency beside it, and the Q for a peak or trough. Fainter when less certain.
   drawSteady(ctx, yAt) {
     const side = this.side, end = this.graphH, a = Math.min(1, S.strength * 1.7);
     ['peak', 'dip'].forEach((kind) => {
       const down = kind === 'dip', items = [];
-      this.steady.list.forEach((x) => {
+      this.standing().forEach((x, i) => {
         const at = xAt(this.view, x.f) * this.W;
-        if (x.kind !== kind || x.alpha < 0.02 || at < 5 || at > this.W - 5) return;
+        if ((x.kind === 'dip') !== down || at < 5 || at > this.W - 5) return;
         // Above the line, what sounds now goes before the broad shape.
         if (!down && (this.tones || []).some((u) => at + (side ? 6 : 14) > u[0] && at - (side ? 6 : 14) < u[1])) return;
-        const s = shortHz(x.f), q = 'Q' + (x.q < 9.95 ? +x.q.toFixed(1) : Math.round(x.q));
+        const s = shortHz(x.f), q = x.kind === 'hum' ? '' : 'Q' + (x.q < 9.95 ? +x.q.toFixed(1) : Math.round(x.q));
         ctx.font = '600 10px ' + FONT;
         const first = ctx.measureText(s).width;
         ctx.font = '500 9px ' + FONT;
-        items.push({ x: x, at: at, s: s, q: q, first: first, all: first + 4 + ctx.measureText(q).width, rank: x.rank });
+        items.push({ x: x, at: at, s: s, q: q, first: first, all: first + (q ? 4 + ctx.measureText(q).width : 0), rank: 100 - i });
       });
       // Without room for every Q, the frequencies alone.
       const bare = !side && items.reduce((sum, i) => sum + i.all + 10, 0) > this.W - 60;
       items.forEach((i) => { i.wide = bare ? i.first : i.all; i.half = side ? 7 : i.wide / 2 + 5; });
       this.spread(items, side ? 4 : down ? 4 : 44, this.W - 4).forEach((i) => {
         const long = side ? i.wide : 12, x = i.x, y0 = yAt(i.at, x);
-        const v = down ? Math.min(end - long - 13, y0 + 6) : Math.max(long + 13, y0 - CLEAR + 3), y = v + (down ? 1 : -1) * (long / 2 + 7);
-        const alpha = x.alpha * a * (0.45 + 0.55 * x.sure), p = this.spot(i.mid, y), left = p.x - i.wide / 2;
+        const v = down ? Math.min(end - long - 13, y0 + 6) : Math.max(long + 13 + (!side && i.mid + i.half > this.W - CHIPS.w ? CHIPS.h : 0), y0 - CLEAR + 3), y = v + (down ? 1 : -1) * (long / 2 + 7);
+        const alpha = x.alpha * a * (x.kind === 'hum' ? 0.9 : 0.45 + 0.55 * x.sure), p = this.spot(i.mid, y), left = p.x - i.wide / 2;
         this.points.push({ x: i.at, item: x });
-        this.mark(ctx, kind, i.at, v, alpha);
+        this.mark(ctx, x.kind, i.at, v, alpha);
         this.lead(ctx, i.at, v + (down ? 3.5 : -3.5), i.mid, y - (down ? 1 : -1) * (long / 2 + 1), alpha);
         this.flat(ctx);
         ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-        this.text(ctx, i.s, left, p.y, alpha, 600, 10, this.shades[kind]);
-        if (!bare) this.text(ctx, i.q, left + i.first + 4, p.y + 0.5, alpha * 0.75, 500, 9);
+        this.text(ctx, i.s, left, p.y, alpha, 600, 10, this.shades[x.kind]);
+        if (!bare && i.q) this.text(ctx, i.q, left + i.first + 4, p.y + 0.5, alpha * 0.75, 500, 9);
         this.turned(ctx);
       });
     });
@@ -736,10 +730,11 @@ export class Stage {
       // While a note sounds its mark moves along; glide with it.
       m.at = m.at === undefined || Math.abs(m.t - m.at) > 1 ? m.t : m.at + (m.t - m.at) * Math.min(1, this.dt * 8);
       const p = this.spot(u, this.yOf(m.at)), n = KB.note(m.f, S.a4), w = this.noteText(ctx, n, 0, 0, 0, 13);
-      // Beside the note on one side, or on the other where that is taken. Quick notes leave
-      // no room there, so then above or below it.
+      // Beside the note, or on the other side where that is taken. Lying down a note is a
+      // line from left to right, so there above or below it comes first.
       const right = p.x + 8, before = p.x - 8 - w, end = this.side ? this.H : this.W;
-      const free = (this.side && !NEWEST_LEFT ? [before, right] : [right, before]).map((x) => [x, p.y]).concat([[p.x - w / 2, p.y - 17], [p.x - w / 2, p.y + 17]])
+      const beside = (this.side && !NEWEST_LEFT ? [before, right] : [right, before]).map((x) => [x, p.y]), over = [[p.x - w / 2, p.y - 17], [p.x - w / 2, p.y + 17]];
+      const free = (this.side ? over.concat(beside) : beside.concat(over))
         .map((q) => [q[0] - 3, q[1] - 9, q[0] + w + 3, q[1] + 9])
         .filter((box) => box[0] >= 0 && box[2] <= end + 3 && !boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]));
       if (!free.length) return;

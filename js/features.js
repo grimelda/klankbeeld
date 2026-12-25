@@ -68,6 +68,7 @@ function side(a, from, to) {
 const LOOK = 1;              // seconds that are summed up together
 const EVERY = 0.04;          // seconds between the rows that count
 const GAP = 4, REACH = 18;   // bins beside a line that belong to it, and that surround it
+const FAINT = [0.7, 2.5, 2]; // a faint line: dB, times the spread beside it, times what noise can do
 const BAND = 8;              // bins that share one judgement of what is quiet
 
 export class LineFinder {
@@ -130,15 +131,18 @@ export class LineFinder {
     }
     for (let k = GAP + 6; k < last - GAP - 6; k++) {
       if (F[k] < 25 || F[k] > 16000 || A[k] < A[k - 1] || A[k] <= A[k + 1] || A[k] < -124) continue;
-      if (A[k] < A[k - 3] + 1 || A[k] < A[k + 3] + 1) continue;
       const lo = Math.max(0, k - REACH), hi = Math.min(last, k + REACH), l = side(A, lo, k - GAP), r = side(A, k + GAP, hi), gain = A[k] - Math.max(l.m, r.m);
       const tone = Q[k] / Math.max(1, (side(Q, lo, k - GAP).m + side(Q, k + GAP, hi).m) / 2);
       // A tone keeps its level from moment to moment; a hump in noise or in music
       // flickers as much as what is beside it.
-      if (tone > 0.8) continue;
       // Noise wanders less the longer it is averaged; one look of a bin lasts 1 / (its width).
       const g = Math.floor(k / BAND), wide = Math.min(F[k + 1] - F[k], F[k] - F[k - 1]), wander = 5.6 / Math.sqrt(Math.max(1, total[g] * LOOK * Math.min(1 / EVERY, 2 * wide)));
-      if (gain < Math.max(1.6, 3 * Math.min(l.spread, r.spread), 3.1 * wander)) continue;
+      const clear = tone < 0.8 && gain > Math.max(1.6, 3 * Math.min(l.spread, r.spread), 3.1 * wander) && A[k] > A[k - 3] + 1 && A[k] > A[k + 3] + 1;
+      // A faint line flickers almost as much as the noise around it. What gives it away is
+      // that it is as wide as one pure tone, on level ground, and never moves.
+      const top = (A[k - 1] + A[k] + A[k + 1]) / 3, foot = Math.max(A[k - 5], A[k - 6], A[k + 5], A[k + 6]), rise = top - Math.max(l.m, r.m);
+      const faint = tone < 0.92 && rise > Math.max(FAINT[0], FAINT[1] * Math.max(l.spread, r.spread), FAINT[2] * wander) && top - foot > 0.45 * rise;
+      if (!clear && !faint) continue;
       // Steady means: there in every part, at about the same level. Louder sound may
       // hide it for one part, and a part without quiet moments tells nothing.
       let min = Infinity, max = -Infinity, missed = 0, judged = 0;
@@ -149,7 +153,7 @@ export class LineFinder {
         if (v - b < 0.4 * gain) { missed++; return; }
         min = Math.min(min, v); max = Math.max(max, v);
       });
-      if (judged < 3 || missed > (judged > 4 ? 1 : 0) || max - min > 12) continue;
+      if (judged < 3 || missed > (clear && judged > 4 ? 1 : 0) || max - min > (clear ? 12 : 6)) continue;
       // A window with a flat top needs the points further down its sides.
       const step = blunt ? 2 : 1, a = A[k - step], b = A[k], c = A[k + step], bend = a - 2 * b + c;
       const off = bend < 0 ? Math.max(-0.6, Math.min(0.6, step * 0.5 * (a - c) / bend)) : 0;

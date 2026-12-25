@@ -109,6 +109,22 @@ export async function setOutput(id) {
   if (ctx && ctx.setSinkId) await ctx.setSinkId(id === 'default' ? '' : id);
 }
 
+/* ---------- Input gain ---------- */
+
+/*
+ * A fixed gain in dB for each microphone, kept in this browser, because each browser
+ * hands over the same microphone at its own level. Firefox on Android gives it about
+ * 22 dB softer than Chrome does (measured on one phone), so there it starts at that.
+ */
+const GAINS = 'klankbeeld-gain', soft = /Android/.test(navigator.userAgent) && /Firefox\//.test(navigator.userAgent);
+let gains = {};
+try { gains = JSON.parse(localStorage.getItem(GAINS) || '{}') || {}; } catch (e) { /* nothing kept */ }
+export const inputGain = (name) => (typeof gains[name] === 'number' ? gains[name] : soft ? 22 : 0);
+export function setInputGain(name, db) {
+  gains[name] = db;
+  try { localStorage.setItem(GAINS, JSON.stringify(gains)); } catch (e) { /* not kept, still applied */ }
+}
+
 /* ---------- Test sounds ---------- */
 
 // Plays one test sound at a time, round and round. It fades in and out.

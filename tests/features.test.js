@@ -198,3 +198,9 @@ test('never more than eight peaks and troughs are shown, and three when none is 
   assert.equal(shown(0, 6), 3);
   assert.equal(shown(0, 1), 1);
 });
+
+test('hums that only just show are found in the middle and the treble too', () => {
+  const tones = [490, 1010, 2930, 5600], hums = findHums(takeOf(25, (t) => 0.001 * noise() + tones.reduce((s, f) => s + 0.00006 * Math.sin(2 * Math.PI * f * t), 0)));
+  for (const f of tones) assert.ok(hums.some((h) => Math.abs(h.f / f - 1) < 0.005), f + ' Hz missing in ' + hums.map((h) => h.f.toFixed(1)));
+  assert.ok(findHums(takeOf(25, () => 0.001 * noise())).length <= 1);
+});

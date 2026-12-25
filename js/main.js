@@ -3,10 +3,10 @@ import { t, setLanguage, translatePage } from './i18n.js';
 import { VERSION, settings as S, change, onChange, cycle, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS, AVERAGING } from './settings.js';
 import { getPalette, colourAt, css, wheelOf, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
-import { Stage, PIN_COLOURS, centsMark, inTune, formatHz, shortHz, formatTime, loudness } from './stage.js';
+import { Stage, PIN_COLOURS, centsMark, formatHz, formatDb, shortHz, formatTime, loudness } from './stage.js';
 import { paintBlock } from './render.js';
 import { SOUNDS } from './sounds.js';
-import { Microphone, Player, TestSound, audioContext, currentContext, bufferFrom, cleanName, kindOf, decode, devices, canChooseOutput, setOutput, playCheckTone, judgeCheck, CHECK, tip } from './audio.js';
+import { Microphone, Player, TestSound, inputGain, setInputGain, audioContext, currentContext, bufferFrom, cleanName, kindOf, decode, devices, canChooseOutput, setOutput, playCheckTone, judgeCheck, CHECK, tip } from './audio.js';
 import { save, download, readNotes, fitLook, fileName, clean, LABELS } from './files.js';
 import { $, el, icon, setIcon, toast, tapAndHold, openSheet, closeSheet, sheetOpen, settingsSheet, paletteSheet } from './ui.js';
 
@@ -49,6 +49,7 @@ async function listen(deviceId) {
     player.stop();
     verdict = null; cutoff = false;
     const known = mic.info(), name = known ? known.name : '';
+    applyGain();
     if (liveTake && liveTake.length > liveTake.eraStart) {
       // Another microphone, or the same one again: what was heard stays, after a visible break.
       if (redoing) { redoing.terminate(); redoing = null; }
@@ -106,8 +107,15 @@ function firstHint() {
 }
 
 let tidy = 0;
+let gain = 1, tooLoud = -1e9; // the input gain, as a factor
+function applyGain() { const i = mic.info(); gain = i ? Math.pow(10, inputGain(i.name) / 20) : 1; }
 function onSamples(x) {
   if (!liveTake) return;
+  if (gain !== 1) {
+    let peak = 0;
+    for (let i = 0; i < x.length; i++) { x[i] *= gain; if (Math.abs(x[i]) > peak) peak = Math.abs(x[i]); }
+    if (peak > 1 && performance.now() - tooLoud > 20000) { tooLoud = performance.now(); toast(t('Too loud for this input gain. Lower it in the settings.'), 3500); }
+  }
   if (!liveTake.length) { hint(''); firstHint(); }
   liveTake.addSamples(x);
   if (recording) recording.add(x);
@@ -734,7 +742,7 @@ function updateRoute() {
   dot.className = '';
   let text = t('Not listening');
   if (file) text = t('In: {0}', file.name);
-  else if (i) { text = t('In: {0}', i.name + ', ' + +(i.rate / 1000).toFixed(1) + ' kHz, ' + t(i.state)); dot.className = i.state === 'unfiltered' ? 'good' : i.state === 'filtered' ? 'warn' : ''; }
+  else if (i) { text = t('In: {0}', i.name + (inputGain(i.name) ? ', ' + formatDb(inputGain(i.name), true) : '') + ', ' + +(i.rate / 1000).toFixed(1) + ' kHz, ' + t(i.state)); dot.className = i.state === 'unfiltered' ? 'good' : i.state === 'filtered' ? 'warn' : ''; }
   // What sounds goes first, so that a narrow screen shows it too.
   $('route-text').textContent = testSound.kind || player.what ? t('Out: {0}. {1}', playing, text) : t('{0}. Out: {1}', text, playing);
 }
@@ -748,6 +756,11 @@ function inputRows() {
     const pick = (label, on, values) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(on), onclick: () => { change(values); if (values.device !== undefined) listen(values.device).then(show); else setTimeout(show, 700); } }, [label]);
     box.textContent = '';
     if (d.inputs.length) box.appendChild(row(t('Microphone'), recording ? t('You can change the microphone when the recording has stopped.') : t('What you heard so far stays'), d.inputs.map((x) => pick(cleanName(x.label), !!now && now.deviceId === x.deviceId, { device: x.deviceId }))));
+    if (now) {
+      const say = () => formatDb(inputGain(now.name), true), out = el('output', {}, [say()]);
+      box.appendChild(el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [t('Input gain'), el('small', {}, [t('Fixed, per microphone and browser')])]),
+        el('span', { class: 'set' }, [out, el('input', { type: 'range', min: '-12', max: '40', step: '1', value: String(inputGain(now.name)), 'aria-label': t('Input gain'), oninput: (e) => { setInputGain(now.name, +e.target.value); applyGain(); out.textContent = say(); updateRoute(); } })])])]));
+    }
     box.appendChild(row(t('Sampling rate'), t('Half of it is the highest pitch'), rates.map((r) => pick(t(r[1]), r[0] === S.rate, { rate: r[0] }))));
     box.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: routeSheet }, [t('Sound in and out')])]));
   };
@@ -975,9 +988,7 @@ function updateTuner(now) {
     note.appendChild(el('span', {}, [el('sup'), el('sub', {}, [String(n.octave)])]));
   }
   note.querySelector('sup').textContent = centsMark(n.cents);
-  // An outline that fills with colour towards the exact note.
-  note.style.color = stage.noteColour(n.f);
-  note.querySelector('b').style.webkitTextFillColor = inTune(n.cents) === 1 ? '' : stage.noteColour(n.f, 0, inTune(n.cents));
+  note.querySelector('sup').style.color = stage.centsColour(n.cents);
   $('tuner-needle').style.left = 50 + n.cents + '%';
   $('tuner-text').textContent = formatHz(n.f, true);
 }

@@ -99,10 +99,10 @@ test('two notes a sixth apart stay two notes', () => {
   assert.deepEqual(r.filter((p) => p.n === 1).map((p) => KB.note(p.f).name).sort(), ['A3', 'F♯4']);
 });
 
-test('a short tone or a wide vibrato is not a held note', () => {
+test('a short tone or a siren is not a held note', () => {
   assert.ok(last(run(0.1, tones([[880, 0.1]]))).every((p) => !p.held));
   let phase = 0;
-  const wide = run(3, (t) => { phase += 2 * Math.PI * 1500 * Math.pow(2, Math.sin(2 * Math.PI * 1.5 * t) / 12) / RATE; return 0.1 * Math.sin(phase); });
+  const wide = run(3, (t) => { phase += 2 * Math.PI * 1500 * Math.pow(2, 4 * Math.sin(2 * Math.PI * 1.5 * t) / 12) / RATE; return 0.1 * Math.sin(phase); });
   const held = wide.peaks.filter((p) => p.some((v, i) => i % 6 === 3 && v)).length;
   assert.ok(held < wide.peaks.length * 0.1, held + ' of ' + wide.peaks.length);
 });
@@ -212,4 +212,17 @@ test('quick plucked notes a whole tone apart each get their name', () => {
   };
   const names = notesOf(run(list.length * long + 0.4, pluck, quick)).sort((a, b) => a[7] - b[7]).map((m) => KB.note(m[1]).name);
   assert.deepEqual(names, ['D3', 'E3', 'G3', 'E3', 'G3', 'A3']);
+});
+
+test('a whistled tune gets a name for each note, also with a waver or a drift', () => {
+  const list = [1396.9, 1661.2, 1760, 1318.5, 2093], long = 0.3;
+  let phase = 0;
+  const n = notesOf(run(list.length * long + 0.4, (t) => {
+    const i = Math.floor(t / long), at = t - i * long;
+    if (!list[i]) return 0;
+    const cents = 25 * Math.sin(2 * Math.PI * 5.5 * t) - 40 * at / long;
+    phase += 2 * Math.PI * list[i] * Math.pow(2, cents / 1200) / RATE;
+    return 0.05 * Math.sin(phase) * Math.min(1, at * 40, (long - at) * 25);
+  }, quick)).filter((m) => m[5] === 1).sort((a, b) => a[7] - b[7]).map((m) => KB.note(m[1]).name);
+  assert.deepEqual(n, ['F6', 'G♯6', 'A6', 'E6', 'C7']);
 });
