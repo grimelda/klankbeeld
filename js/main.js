@@ -1,4 +1,5 @@
 /* Klankbeeld: ties the microphone, the analysis, the picture and the files together. */
+import { t, setLanguage, translatePage } from './i18n.js';
 import { settings as S, change, onChange, cycle, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS, AVERAGING } from './settings.js';
 import { getPalette, colourAt, pitchColour, css, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
@@ -20,7 +21,7 @@ let starting = false;
 const library = [];       // { kind: 'recording' | 'section', name, saved, ... }
 
 const player = new Player(() => { updateRoute(); updateTransport(); drawStripButtons(); });
-const mic = new Microphone(onSamples, () => { toast('The microphone was disconnected', 4000); if (recording) stopRecording(); updateRoute(); });
+const mic = new Microphone(onSamples, () => { toast(t('The microphone was disconnected'), 4000); if (recording) stopRecording(); updateRoute(); });
 
 const stage = new Stage($('picture'), {
   onLayout: placeControls,
@@ -35,7 +36,7 @@ const stage = new Stage($('picture'), {
 async function listen(deviceId) {
   if (starting) return;
   starting = true;
-  if (!stage.take.length && !file) hint('Waiting for the microphone');
+  if (!stage.take.length && !file) hint(t('Waiting for the microphone'));
   try {
     const rate = await mic.start(deviceId === undefined ? S.device : deviceId, S.rate);
     if (file) closeFile();
@@ -46,11 +47,11 @@ async function listen(deviceId) {
     stage.setTake(liveTake, true);
     if (S.sink) setOutput(S.sink).catch(() => change({ sink: '' }));
     keepAwake();
-    if (currentContext().state !== 'running') hint('Tap anywhere to start');
-    if (S.rate && Math.abs(rate - S.rate) > 1) toast('This device gives ' + rate / 1000 + ' kHz instead', 3500);
+    if (currentContext().state !== 'running') hint(t('Tap anywhere to start'));
+    if (S.rate && Math.abs(rate - S.rate) > 1) toast(t('This device gives {0} kHz instead', rate / 1000), 3500);
   } catch (e) {
-    const text = e.name === 'NotAllowedError' ? 'No microphone yet. Allow it in your browser, then tap Listen, or open a sound file.'
-      : e.name === 'NotFoundError' ? 'No microphone was found. Connect one, or open a sound file.' : 'The microphone could not start: ' + e.message;
+    const text = e.name === 'NotAllowedError' ? t('No microphone yet. Allow it in your browser, then tap Listen, or open a sound file.')
+      : e.name === 'NotFoundError' ? t('No microphone was found. Connect one, or open a sound file.') : t('The microphone could not start: {0}', e.message);
     if (file || liveTake) toast(text, 5000); else hint(text);
   }
   starting = false;
@@ -66,7 +67,7 @@ function startAnalysis(t0) {
       answered += e.data.samples;
       if (liveTake && liveTake.addRows(e.data)) load = e.data.load;
     };
-    worker.onerror = () => toast('The analysis stopped. Reload the page to continue.', 6000);
+    worker.onerror = () => toast(t('The analysis stopped. Reload the page to continue.'), 6000);
   }
   const from = Math.max(liveTake.firstSample, Math.round(t0 * liveTake.rate));
   // Let the long bass windows fill up with the sound from just before.
@@ -86,7 +87,7 @@ function startAnalysis(t0) {
 function firstHint() {
   if (S.seenHints >= 2) return;
   change({ seenHints: 2 });
-  setTimeout(() => toast('Drag the axes to move and stretch them. Hold and drag on the waterfall to select a piece.', 6000), 4000);
+  setTimeout(() => toast(t('Drag the axes to move and stretch them. Hold and drag on the waterfall to select a piece.'), 6000), 4000);
 }
 
 let tidy = 0;
@@ -100,7 +101,7 @@ function onSamples(x) {
   if (++tidy % 200 === 0) {
     liveTake.forgetBefore(liveTake.end - S.history * 60);
     if (!cutoff && tidy % 600 === 0) { cutoff = trebleMissing(); if (cutoff) updateRoute(); }
-    if ((sent - answered) / liveTake.rate > 1.5) toast('This device cannot keep up. Try a longer transform interval in the settings.', 4000);
+    if ((sent - answered) / liveTake.rate > 1.5) toast(t('This device cannot keep up. Try a longer transform interval in the settings.'), 4000);
   }
 }
 
@@ -122,6 +123,7 @@ function trebleMissing() {
 
 onChange((ids) => {
   const has = (id) => ids.indexOf(id) >= 0;
+  if (has('language')) applyLanguage();
   if (has('palette')) applyPalette();
   if (has('graph') || has('graphSize') || has('clean')) stage.layout();
   if (has('clean')) document.body.classList.toggle('clean', S.clean);
@@ -135,6 +137,16 @@ onChange((ids) => {
   else if (needsAnalysis(ids)) redoAnalysis();
   updateLabels();
 });
+
+function applyLanguage() {
+  document.documentElement.lang = setLanguage(S.language);
+  translatePage(document);
+  if (!$('hint').hidden) hint(t('Waiting for the microphone'));
+  updateRoute();
+  updateLabels();
+  updateTransport();
+  if (sheetOpen()) openSettings('language');
+}
 
 /*
  * After a change of settings the microphone goes on at once with the new ones. What is
@@ -185,12 +197,12 @@ function redoLive() {
 
 async function openFile(f) {
   if (!f || recording) return;
-  if (f.size > 400e6) { toast('This file is too large to open here (400 MB at most)', 4000); return; }
-  toast('Opening ' + f.name + '…', 20000);
+  if (f.size > 400e6) { toast(t('This file is too large to open here (400 MB at most)'), 4000); return; }
+  toast(t('Opening {0}…', f.name), 20000);
   try {
     const data = await new Response(f).arrayBuffer(), notes = readNotes(data);
     const buffer = await decode(data);
-    if (!buffer.length) throw new Error('it contains no sound');
+    if (!buffer.length) throw new Error(t('it contains no sound'));
     mic.stop();
     player.stop();
     if (file) closeFile();
@@ -205,9 +217,9 @@ async function openFile(f) {
     }
     hint('');
     analyseFile();
-    toast(notes ? 'Opened as a living waterfall' : 'Opened ' + f.name);
+    toast(notes ? t('Opened as a living waterfall') : t('Opened {0}', f.name));
   } catch (e) {
-    toast('This file could not be opened: ' + (e.message || 'unknown sound format'), 5000);
+    toast(t('This file could not be opened: {0}', e.message || t('unknown sound format')), 5000);
   }
   updateRoute(); updateTransport(); updateLive();
 }
@@ -238,7 +250,7 @@ function analyseFile() {
     }
     if (p - shown > 0.15 || p === 1) { stage.base = fitLook(take); shown = p; }
     if (f.fresh) stage.t = Math.min(S.span, take.end);
-  }, true).done.then(() => { if (file === f) updateTransport(); }, (e) => toast('The analysis failed: ' + e.message, 5000));
+  }, true).done.then(() => { if (file === f) updateTransport(); }, (e) => toast(t('The analysis failed: {0}', e.message), 5000));
 }
 
 function closeFile() {
@@ -283,7 +295,7 @@ function stopRecording() {
   updateLabels(); updateRoute();
   const item = r.item;
   item.live = false;
-  if (r.length < r.rate * 0.2) { if (popup && popup.item === item) popup.close(); toast('That was too short to keep'); return; }
+  if (r.length < r.rate * 0.2) { if (popup && popup.item === item) popup.close(); toast(t('That was too short to keep')); return; }
   r.t1 = r.t0 + r.length / r.rate;
   // Keep a small picture, in case the live view has moved on by the time it is shown.
   item.paint = () => { if (r.take.begins < r.t1) paintThumb(item.thumb, r.take, Math.max(r.t0, r.take.begins), r.t1); };
@@ -343,7 +355,7 @@ function savePopup(item) {
 
   const play = el('button', { type: 'button', class: 'mini', onclick: () => { if (item.live) return; if (playing()) { at = player.position(); player.stop(); } else playFrom(at > total - 0.05 ? 0 : at); } });
   const wave = el('canvas', { width: 560, height: 36 }), head = el('i'), clock = el('small');
-  const view = el('div', { class: 'scrub', role: 'slider', tabIndex: 0, 'aria-label': 'Position in the sound', 'aria-valuemin': 0, 'aria-valuemax': Math.round(total) }, [item.thumb, wave, head]);
+  const view = el('div', { class: 'scrub', role: 'slider', tabIndex: 0, 'aria-label': t('Position in the sound'), 'aria-valuemin': 0, 'aria-valuemax': Math.round(total) }, [item.thumb, wave, head]);
   const spot = (e) => { const r = view.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total; };
   view.addEventListener('pointerdown', (e) => { if (item.live) return; dragging = true; view.setPointerCapture(e.pointerId); player.stop(); at = spot(e); });
   view.addEventListener('pointermove', (e) => { if (dragging) at = spot(e); });
@@ -357,15 +369,15 @@ function savePopup(item) {
     if (playing()) playFrom(to); else at = to;
   });
 
-  const title = el('input', { type: 'text', value: item.title === undefined ? item.name : item.title, maxLength: 60, placeholder: 'Name', 'aria-label': 'Name', autocomplete: 'off' });
-  const full = () => LABELS.filter((l) => tags.has(l)).concat(clean(title.value)).filter(Boolean).join(' ');
+  const title = el('input', { type: 'text', value: item.title === undefined ? item.name : item.title, maxLength: 60, placeholder: t('Name'), 'aria-label': t('Name'), autocomplete: 'off' });
+  const full = () => LABELS.filter((l) => tags.has(l)).map((l) => t(l)).concat(clean(title.value)).filter(Boolean).join(' ');
   const tagRow = el('div', { class: 'tags' }, LABELS.map((l) => {
-    const b = el('button', { type: 'button', onclick: () => { if (tags.has(l)) tags.delete(l); else tags.add(l); mark(); } }, [l]);
+    const b = el('button', { type: 'button', onclick: () => { if (tags.has(l)) tags.delete(l); else tags.add(l); mark(); } }, [t(l)]);
     const mark = () => b.setAttribute('aria-pressed', String(tags.has(l)));
     mark();
     return b;
   }));
-  const formats = [['mp3', 'MP3', 'Small, with the waterfall as album art'], ['wav-png', 'WAV + PNG', 'High quality, with a PNG picture'], ['wav-jpg', 'WAV + JPG', 'High quality, with a JPG picture']];
+  const formats = [['mp3', 'MP3', t('Small, with the waterfall as album art')], ['wav-png', 'WAV + PNG', t('High quality, with a PNG picture')], ['wav-jpg', 'WAV + JPG', t('High quality, with a JPG picture')]];
   const kinds = el('div', { class: 'tags' }, formats.map((f) => el('button', { type: 'button', title: f[2], onclick: () => { change({ format: f[0] }); markKind(); } }, [f[1]])));
   const markKind = () => Array.from(kinds.children).forEach((b, i) => b.setAttribute('aria-pressed', String(formats[i][0] === S.format)));
   markKind();
@@ -384,13 +396,13 @@ function savePopup(item) {
       if (full()) item.name = full();
       updateCount();
       if (popup === me) me.close();
-      toast('Saved ' + files.map((f) => f.name).join(' and '), 3500);
+      toast(t('Saved {0}', files.map((f) => f.name).join(t(' and '))), 3500);
     } catch (e) {
       busy = go.disabled = false;
-      go.textContent = 'Try again';
-      toast('Saving failed: ' + e.message, 5000);
+      go.textContent = t('Try again');
+      toast(t('Saving failed: {0}', e.message), 5000);
     }
-  } }, ['Save']);
+  } }, [t('Save')]);
   const bar = el('i', { class: 'time' });
 
   const listeners = [['pointerdown', touch], ['keydown', touch], ['input', touch], ['pointerenter', (e) => { over = e.pointerType === 'mouse'; }], ['pointerleave', () => { over = false; touch(); }]];
@@ -407,7 +419,7 @@ function savePopup(item) {
   listeners.forEach((l) => box.addEventListener(l[0], l[1]));
 
   box.textContent = '';
-  [bar, el('button', { type: 'button', class: 'mini later', 'aria-label': 'Close, keep it in the library', title: 'Later: it stays in the library', onclick: () => leave() }, [icon('close')]),
+  [bar, el('button', { type: 'button', class: 'mini later', 'aria-label': t('Close, keep it in the library'), title: t('Later: it stays in the library'), onclick: () => leave() }, [icon('close')]),
     el('div', { class: 'hear' }, [play, view]), el('div', { class: 'named' }, [title, clock]), tagRow, el('div', { class: 'end' }, [kinds, go])].forEach((x) => box.appendChild(x));
   box.hidden = false;
   popup = me;
@@ -427,7 +439,7 @@ function savePopup(item) {
       ghost.animate([{ transform: 'none', opacity: 1 }, { transform: 'translate(' + (to.left + to.width / 2 - 14 - from.left) + 'px,' + (to.top + 8 - from.top) + 'px) scale(' + 28 / from.width + ')', opacity: 0.5 }],
         { duration: 650, easing: 'cubic-bezier(.5,0,.3,1)' }).onfinish = () => ghost.remove();
     }
-    toast('Kept in the Library, below', 3500);
+    toast(t('Kept in the Library, below'), 3500);
   };
 
   let shown = null, sketch = null;
@@ -436,8 +448,8 @@ function savePopup(item) {
     play.classList.toggle('rec', !!item.live);
     shown = null;
     play.textContent = '';
-    go.textContent = item.live ? 'Stop' : 'Save';
-    if (item.live) { sketch = liveSketch(item, wave); play.setAttribute('aria-label', 'Recording'); return; }
+    go.textContent = item.live ? t('Stop') : t('Save');
+    if (item.live) { sketch = liveSketch(item, wave); play.setAttribute('aria-label', t('Recording')); return; }
     wave.getContext('2d').clearRect(0, 0, wave.width, wave.height);
     paintWave(wave, item).catch(() => { /* only decoration */ });
   };
@@ -452,7 +464,7 @@ function savePopup(item) {
       return;
     }
     if (playing()) at = player.position();
-    if (shown !== playing()) { shown = playing(); setIcon(play, shown ? 'pause' : 'play'); play.setAttribute('aria-label', shown ? 'Pause' : 'Play'); }
+    if (shown !== playing()) { shown = playing(); setIcon(play, shown ? 'pause' : 'play'); play.setAttribute('aria-label', shown ? t('Pause') : t('Play')); }
     head.style.left = Math.min(1, at / total) * 100 + '%';
     clock.textContent = formatTime(at) + ' / ' + formatTime(total);
     view.setAttribute('aria-valuenow', Math.round(at));
@@ -531,16 +543,16 @@ function showSelection(s) {
     showSelection(null);
     if (item) f(item);
   } }, [label]));
-  button('Pin', (i) => pin(i));
-  button('Play', (i) => playSection(i));
-  button('Bookmark', (i) => { keep(i); toast('Bookmarked. Find it in the library.'); });
-  button('Save', (i) => { keep(i); savePopup(i); });
-  box.appendChild(el('button', { type: 'button', 'aria-label': 'Cancel', onclick: () => { stage.selection = null; showSelection(null); } }, ['✕']));
+  button(t('Pin'), (i) => pin(i));
+  button(t('Play'), (i) => playSection(i));
+  button(t('Bookmark'), (i) => { keep(i); toast(t('Bookmarked. Find it in the library.')); });
+  button(t('Save'), (i) => { keep(i); savePopup(i); });
+  box.appendChild(el('button', { type: 'button', 'aria-label': t('Cancel'), onclick: () => { stage.selection = null; showSelection(null); } }, ['✕']));
 }
 
 function makeSection(s, name) {
   const from = stage.take, take = from.section(s.t0, s.t1);
-  if (!take.length || !take.segs.length) { toast('There is no sound there yet'); return null; }
+  if (!take.length || !take.segs.length) { toast(t('There is no sound there yet')); return null; }
   // During a recording, times count from its start: that is the file they end up in.
   const base = recording && from === recording.take && s.t0 >= recording.t0 ? recording.t0 : 0, start = Math.max(0, s.t0 - base), stop = s.t1 - base;
   const item = { kind: 'section', from: from, t0: s.t0, t1: s.t1, take: take, section: [start, stop], started: base ? recording.started : from.started, saved: false };
@@ -554,15 +566,15 @@ function keep(item) { if (library.indexOf(item) < 0) library.unshift(item); }
 function pin(item) {
   keep(item);
   if (stage.pins.some((p) => p.item === item)) return;
-  if (stage.pins.length >= 5) { toast('Five sections is the most that fit. Unpin one first.', 3000); return; }
+  if (stage.pins.length >= 5) { toast(t('Five sections is the most that fit. Unpin one first.'), 3000); return; }
   const colour = PIN_COLOURS.find((c) => !stage.pins.some((p) => p.colour === c)), average = item.take.average();
   const canvas = el('canvas'), head = el('div', { class: 'head', hidden: true });
-  const play = el('button', { type: 'button', class: 'icon', 'aria-label': 'Play ' + item.name, onclick: () => playSection(item) });
+  const play = el('button', { type: 'button', class: 'icon', 'aria-label': t('Play {0}', item.name), onclick: () => playSection(item) });
   setIcon(play, 'play');
   const p = { item: item, colour: colour, average: average, loudness: loudness(average), canvas: canvas, play: play, head: head, key: '' };
   p.box = el('div', { class: 'strip' }, [canvas, head,
     el('button', { type: 'button', class: 'name', onclick: () => playSection(item) }, [item.name]),
-    el('div', { class: 'side' }, [play, el('button', { type: 'button', class: 'icon', 'aria-label': 'Unpin ' + item.name, onclick: () => unpin(p) }, [icon('close')])])]);
+    el('div', { class: 'side' }, [play, el('button', { type: 'button', class: 'icon', 'aria-label': t('Unpin {0}', item.name), onclick: () => unpin(p) }, [icon('close')])])]);
   p.box.style.setProperty('--pin', colour);
   stage.pins.push(p);
   $('strips').appendChild(p.box);
@@ -619,30 +631,30 @@ function librarySheet() {
     body.textContent = '';
     const marks = file && file.take ? file.take.bookmarks : [];
     if (marks.length) {
-      body.appendChild(el('h3', {}, ['Bookmarks in this file']));
+      body.appendChild(el('h3', {}, [t('Bookmarks in this file')]));
       marks.forEach((m) => body.appendChild(el('div', { class: 'item' }, [
-        el('button', { type: 'button', class: 'what', onclick: () => { closeSheet(); stage.hold(); stage.seek(m.t1); } }, [el('b', {}, [m.name]), el('small', {}, [formatTime(m.t0) + ' to ' + formatTime(m.t1)])]),
-        el('button', { type: 'button', class: 'act', onclick: () => { const i = makeSection(m, m.name); if (i) { pin(i); closeSheet(); } } }, ['Pin'])])));
+        el('button', { type: 'button', class: 'what', onclick: () => { closeSheet(); stage.hold(); stage.seek(m.t1); } }, [el('b', {}, [m.name]), el('small', {}, [t('{0} to {1}', formatTime(m.t0), formatTime(m.t1))])]),
+        el('button', { type: 'button', class: 'act', onclick: () => { const i = makeSection(m, m.name); if (i) { pin(i); closeSheet(); } } }, [t('Pin')])])));
     }
     const group = (title, kind) => {
       const items = library.filter((x) => x.kind === kind);
       if (!items.length) return;
       body.appendChild(el('h3', {}, [title]));
       items.forEach((x) => body.appendChild(el('div', { class: 'item' }, [
-        el('button', { type: 'button', class: 'what', 'aria-label': 'Open ' + (x.name || 'recording'), onclick: () => { if (kind === 'recording') { closeSheet(); savePopup(x); } else playSection(x); } }, [
-          el('b', {}, [x.name || 'Recording ' + x.started.toTimeString().slice(0, 5)]),
-          el('small', {}, [formatTime(itemSeconds(x)) + (kind === 'recording' ? (x.saved ? ', saved' : ', not saved yet') : x.saved ? ', saved' : '')])]),
-        kind === 'section' ? el('button', { type: 'button', class: 'act', onclick: () => { const p = stage.pins.find((q) => q.item === x); if (p) unpin(p); else pin(x); list(); } }, [stage.pins.some((q) => q.item === x) ? 'Unpin' : 'Pin']) : null,
-        el('button', { type: 'button', class: 'act', onclick: () => { closeSheet(); savePopup(x); } }, ['Save']),
-        el('button', { type: 'button', class: 'icon', 'aria-label': 'Remove', onclick: () => remove(x) }, [icon('close')])])));
+        el('button', { type: 'button', class: 'what', 'aria-label': t('Open {0}', x.name || t('Recording')), onclick: () => { if (kind === 'recording') { closeSheet(); savePopup(x); } else playSection(x); } }, [
+          el('b', {}, [x.name || t('Recording {0}', x.started.toTimeString().slice(0, 5))]),
+          el('small', {}, [formatTime(itemSeconds(x)) + (kind === 'recording' ? (x.saved ? t(', saved') : t(', not saved yet')) : x.saved ? t(', saved') : '')])]),
+        kind === 'section' ? el('button', { type: 'button', class: 'act', onclick: () => { const p = stage.pins.find((q) => q.item === x); if (p) unpin(p); else pin(x); list(); } }, [stage.pins.some((q) => q.item === x) ? t('Unpin') : t('Pin')]) : null,
+        el('button', { type: 'button', class: 'act', onclick: () => { closeSheet(); savePopup(x); } }, [t('Save')]),
+        el('button', { type: 'button', class: 'icon', 'aria-label': t('Remove'), onclick: () => remove(x) }, [icon('close')])])));
     };
-    group('Recordings', 'recording');
-    group('Bookmarks', 'section');
-    if (!body.children.length) body.appendChild(el('p', {}, ['Recordings and bookmarks of this visit appear here. To bookmark a stretch of sound, press and hold on the waterfall, then drag up or down.']));
-    else body.appendChild(el('p', {}, ['Tap a recording to open it again, or a bookmark to hear it. What you do not save disappears when you close the page.']));
+    group(t('Recordings'), 'recording');
+    group(t('Bookmarks'), 'section');
+    if (!body.children.length) body.appendChild(el('p', {}, [t('Recordings and bookmarks of this visit appear here. To bookmark a stretch of sound, press and hold on the waterfall, then drag up or down.')]));
+    else body.appendChild(el('p', {}, [t('Tap a recording to open it again, or a bookmark to hear it. What you do not save disappears when you close the page.')]));
   };
   const remove = (x) => {
-    if (x.kind === 'recording' && !x.saved && !x.sure) { x.sure = true; toast('Not saved yet. Tap again to remove it for good.', 3500); setTimeout(() => { x.sure = false; }, 3500); return; }
+    if (x.kind === 'recording' && !x.saved && !x.sure) { x.sure = true; toast(t('Not saved yet. Tap again to remove it for good.'), 3500); setTimeout(() => { x.sure = false; }, 3500); return; }
     if (player.what === x) player.stop();
     const p = stage.pins.find((q) => q.item === x);
     if (p) unpin(p);
@@ -651,7 +663,7 @@ function librarySheet() {
     list();
   };
   list();
-  openSheet('Library', body);
+  openSheet(t('Library'), body);
 }
 
 /* ---------- Sound in and out ---------- */
@@ -660,72 +672,72 @@ function inputState() {
   const i = mic.info();
   if (!i) return null;
   let state = i.on.length ? 'filtered' : i.unknown.length ? 'unknown' : 'unfiltered';
-  let why = i.on.length ? 'The browser reports that it applies ' + i.on.join(' and ') + '.'
-    : i.unknown.length ? 'The browser does not say whether it applies ' + i.unknown.join(' or ') + '. The check below tells you more.'
-      : 'The browser reports no echo cancellation, noise reduction or automatic gain. The system or the microphone itself could still do something, which the check below can hear.';
-  if (cutoff || i.deviceRate && i.deviceRate <= 16000) { state = 'filtered'; why = 'There is no treble at all in this sound, which points to a call-quality connection.'; }
+  let why = i.on.length ? t('The browser reports that it applies {0}.', i.on.join(t(' and ')))
+    : i.unknown.length ? t('The browser does not say whether it applies {0}. The check below tells you more.', i.unknown.join(t(' or ')))
+      : t('The browser reports no echo cancellation, noise reduction or automatic gain. The system or the microphone itself could still do something, which the check below can hear.');
+  if (cutoff || i.deviceRate && i.deviceRate <= 16000) { state = 'filtered'; why = t('There is no treble at all in this sound, which points to a call-quality connection.'); }
   if (verdict && verdict.result === 'filtered') { state = 'filtered'; why = verdict.text; }
   if (verdict && verdict.result === 'clean' && state === 'unknown') { state = 'unfiltered'; why = verdict.text; }
   return Object.assign(i, { state: state, why: why });
 }
 
 function updateRoute() {
-  const dot = $('route-dot'), i = inputState(), playing = player.what ? 'playing' : 'silent';
+  const dot = $('route-dot'), i = inputState(), playing = player.what ? t('playing') : t('silent');
   dot.className = '';
-  let text = 'Not listening';
-  if (file) text = 'In: ' + file.name;
-  else if (i) { text = 'In: ' + i.name + ', ' + +(i.rate / 1000).toFixed(1) + ' kHz, ' + i.state; dot.className = i.state === 'unfiltered' ? 'good' : i.state === 'filtered' ? 'warn' : ''; }
-  $('route-text').textContent = text + '. Out: ' + playing;
+  let text = t('Not listening');
+  if (file) text = t('In: {0}', file.name);
+  else if (i) { text = t('In: {0}', i.name + ', ' + +(i.rate / 1000).toFixed(1) + ' kHz, ' + t(i.state)); dot.className = i.state === 'unfiltered' ? 'good' : i.state === 'filtered' ? 'warn' : ''; }
+  $('route-text').textContent = t('{0}. Out: {1}', text, playing);
 }
 
 async function routeSheet() {
   const body = el('div', { class: 'compact' }), i = inputState();
   const d = await devices().catch(() => ({ inputs: [], outputs: [] }));
-  body.appendChild(el('h3', {}, ['In']));
-  if (file) body.appendChild(el('p', {}, ['Reading the file ' + file.name + '. The microphone is off.']));
-  else if (!i) body.appendChild(el('p', {}, ['The microphone is off.']));
+  body.appendChild(el('h3', {}, [t('In')]));
+  if (file) body.appendChild(el('p', {}, [t('Reading the file {0}. The microphone is off.', file.name)]));
+  else if (!i) body.appendChild(el('p', {}, [t('The microphone is off.')]));
   if (d.inputs.length) {
     body.appendChild(el('div', { class: 'choices' }, d.inputs.map((x) => {
       const kind = kindOf(x.label), b = el('button', { type: 'button', disabled: !!recording, onclick: () => { change({ device: x.deviceId }); closeSheet(); listen(x.deviceId); } },
-        [cleanName(x.label), kind ? el('small', {}, [{ bluetooth: 'Bluetooth', 'built-in': 'Built in', external: 'External' }[kind]]) : null]);
+        [cleanName(x.label), kind ? el('small', {}, [{ bluetooth: 'Bluetooth', 'built-in': t('Built in'), external: t('External') }[kind]]) : null]);
       if (i && i.deviceId === x.deviceId) b.className = 'on';
       return b;
     })));
-    if (recording) body.appendChild(el('p', {}, ['You can change the microphone when the recording has stopped.']));
+    if (recording) body.appendChild(el('p', {}, [t('You can change the microphone when the recording has stopped.')]));
   }
   if (d.inputs.length) {
     const rates = DEFS.find((x) => x.id === 'rate').options;
-    body.appendChild(el('div', { class: 'row' }, [el('label', { class: 'line' }, [el('span', { class: 'name' }, ['Sampling rate', el('small', {}, ['Half of it is the highest pitch'])]),
+    body.appendChild(el('div', { class: 'row' }, [el('label', { class: 'line' }, [el('span', { class: 'name' }, [t('Sampling rate'), el('small', {}, [t('Half of it is the highest pitch')])]),
       el('select', { disabled: !!recording, onchange: (e) => change({ rate: rates[e.target.selectedIndex][0] }) }, rates.map((r) => el('option', { selected: r[0] === S.rate }, [r[1]])))])]));
   }
-  if (!mic.stream) body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: () => { closeSheet(); listen(); } }, ['Listen to the microphone'])]));
+  if (!mic.stream) body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: () => { closeSheet(); listen(); } }, [t('Listen to the microphone')])]));
   if (i) {
-    body.appendChild(el('p', { class: 'live' }, [+(i.rate / 1000).toFixed(1) + ' kHz, ' + i.state]));
+    body.appendChild(el('p', { class: 'live' }, [+(i.rate / 1000).toFixed(1) + ' kHz, ' + t(i.state)]));
     body.appendChild(el('p', {}, [i.why]));
-    if (i.kind === 'bluetooth' || i.state !== 'unfiltered') body.appendChild(el('p', {}, ['Tip: ' + tip(i.kind)]));
-    body.appendChild(el('h3', {}, ['Is my sound unfiltered?']));
-    const out = el('p', {}, ['Plays two tones and listens for changes. Use the speaker, in a quiet room.']);
-    const go = el('button', { type: 'button', disabled: !!recording, onclick: () => runCheck(go, out) }, ['Start the 10-second check']);
+    if (i.kind === 'bluetooth' || i.state !== 'unfiltered') body.appendChild(el('p', {}, [t('Tip: {0}', tip(i.kind))]));
+    body.appendChild(el('h3', {}, [t('Is my sound unfiltered?')]));
+    const out = el('p', {}, [t('Plays two tones and listens for changes. Use the speaker, in a quiet room.')]);
+    const go = el('button', { type: 'button', disabled: !!recording, onclick: () => runCheck(go, out) }, [t('Start the 10-second check')]);
     body.appendChild(out);
     body.appendChild(el('div', { class: 'choices' }, [go]));
   }
-  body.appendChild(el('h3', {}, ['Out']));
-  body.appendChild(el('p', {}, [player.what ? 'Klankbeeld is playing sound now.' : 'Klankbeeld is silent. It only makes sound when you play something back or run the check.']));
+  body.appendChild(el('h3', {}, [t('Out')]));
+  body.appendChild(el('p', {}, [player.what ? t('Klankbeeld is playing sound now.') : t('Klankbeeld is silent. It only makes sound when you play something back or run the check.')]));
   if (canChooseOutput() && d.outputs.length) {
     body.appendChild(el('div', { class: 'choices' }, d.outputs.map((x) => {
-      const b = el('button', { type: 'button', onclick: () => setOutput(x.deviceId).then(() => { change({ sink: x.deviceId }); routeSheet(); }, () => toast('That output cannot be used')) }, [cleanName(x.label)]);
+      const b = el('button', { type: 'button', onclick: () => setOutput(x.deviceId).then(() => { change({ sink: x.deviceId }); routeSheet(); }, () => toast(t('That output cannot be used'))) }, [cleanName(x.label)]);
       if ((S.sink || 'default') === x.deviceId) b.className = 'on';
       return b;
     })));
-  } else body.appendChild(el('p', {}, ['This browser always uses the output chosen in your system settings.']));
-  openSheet('Sound in and out', body);
+  } else body.appendChild(el('p', {}, [t('This browser always uses the output chosen in your system settings.')]));
+  openSheet(t('Sound in and out'), body);
 }
 
 async function runCheck(button, out) {
   if (!liveTake || !mic.stream) return;
   player.stop();
   button.disabled = true;
-  button.textContent = 'Listening…';
+  button.textContent = t('Listening…');
   const take = liveTake, t0 = take.end;
   await playCheckTone();
   await new Promise((r) => setTimeout(r, 400));
@@ -745,7 +757,7 @@ async function runCheck(button, out) {
   updateRoute();
   out.textContent = verdict.text + (verdict.result === 'filtered' ? ' ' + tip(mic.info() ? mic.info().kind : '') : '');
   button.disabled = false;
-  button.textContent = 'Check again';
+  button.textContent = t('Check again');
 }
 
 /* ---------- Controls on the picture ---------- */
@@ -771,17 +783,20 @@ function placeControls() {
 }
 
 function updateLabels() {
-  $('legend').textContent = S.graphMs ? 'Average ' + AVERAGING.find((o) => o[0] === S.graphMs)[1] : 'Raw';
+  $('legend').textContent = S.graphMs ? t('Average {0}', AVERAGING.find((o) => o[0] === S.graphMs)[1]) : t('Raw');
   $('chips').hidden = !stage.graphH;
   $('names').classList.toggle('on', S.graphNotes);
   $('names').setAttribute('aria-pressed', String(S.graphNotes));
   updateCount();
   $('reset-max').hidden = !stage.graphH || S.holds.indexOf('ever') < 0;
   $('compare').hidden = !stage.graphH || !stage.pins.length;
-  $('compare').textContent = stage.difference ? (stage.pins.length > 1 ? 'Difference of two pins' : 'Difference with pin') : 'Curves';
+  $('compare').textContent = stage.difference ? (stage.pins.length > 1 ? t('Difference of two pins') : t('Difference with pin')) : t('Curves');
   $('axis-db').hidden = !stage.graphH;
+  document.body.classList.toggle('hums', S.hums);
+  $('hums').classList.toggle('on', S.hums);
+  $('hums').setAttribute('aria-pressed', String(S.hums));
   $('record').classList.toggle('on', !!recording);
-  $('record').setAttribute('aria-label', recording ? 'Stop recording' : 'Record');
+  $('record').setAttribute('aria-label', recording ? t('Stop recording') : t('Record'));
   $('open').disabled = !!recording;
   $('graph').classList.toggle('on', S.graph);
   $('graph').setAttribute('aria-pressed', String(S.graph));
@@ -791,8 +806,8 @@ function updateLabels() {
 function updateLive() {
   const button = $('freeze'), text = button.querySelector('span');
   $('live').hidden = !!file || stage.follow || !stage.take || !!stage.selection;
-  if (file || !mic.stream && !starting) { text.textContent = 'Listen'; setIcon(button, 'mic'); button.classList.remove('on'); } else {
-    text.textContent = stage.follow ? 'Freeze' : 'Frozen'; setIcon(button, 'pause'); button.classList.toggle('on', !stage.follow);
+  if (file || !mic.stream && !starting) { text.textContent = t('Listen'); setIcon(button, 'mic'); button.classList.remove('on'); } else {
+    text.textContent = stage.follow ? t('Freeze') : t('Frozen'); setIcon(button, 'pause'); button.classList.toggle('on', !stage.follow);
   }
 }
 
@@ -807,10 +822,10 @@ function updateTransport() {
   $('transport').hidden = !file;
   if (!file) return;
   setIcon($('play'), player.what === file ? 'pause' : 'play');
-  $('play').setAttribute('aria-label', player.what === file ? 'Pause' : 'Play');
-  const t = file.fresh ? 0 : Math.min(stage.t, file.duration);
-  if (document.activeElement !== $('seek') || player.what === file) $('seek').value = file.duration ? t / file.duration * 1000 : 0;
-  $('clock').textContent = formatTime(t) + ' / ' + formatTime(file.duration);
+  $('play').setAttribute('aria-label', player.what === file ? t('Pause') : t('Play'));
+  const at = file.fresh ? 0 : Math.min(stage.t, file.duration);
+  if (document.activeElement !== $('seek') || player.what === file) $('seek').value = file.duration ? at / file.duration * 1000 : 0;
+  $('clock').textContent = formatTime(at) + ' / ' + formatTime(file.duration);
 }
 
 function applyPalette() {
@@ -859,27 +874,27 @@ function info() {
 }
 function openSettings(focus) {
   const s = settingsSheet(info, focus, { copy: copySettings, save: saveSettings, load: () => $('settings-file').click(), fit: fitBrightness });
-  openSheet('Settings', s.body, { onClose: s.stop, dock: true });
+  openSheet(t('Settings'), s.body, { onClose: s.stop, dock: true });
   if (s.target) s.target.scrollIntoView({ block: 'center' });
 }
 
 // Shifts the colour curve so that the sound on screen sits well in the colour curve.
 function fitBrightness() {
-  const t = stage.take, from = Math.max(t.begins, stage.t - S.span);
-  if (stage.t - from < 1) { toast('Nothing to look at yet'); return; }
-  const want = fitLook(t.section(from, stage.t));
+  const take = stage.take, from = Math.max(take.begins, stage.t - S.span);
+  if (stage.t - from < 1) { toast(t('Nothing to look at yet')); return; }
+  const want = fitLook(take.section(from, stage.t));
   if (stage.base) { stage.base = want; change({ brightness: 0 }); } else change({ middle: Math.round(want.mid), brightness: 0 });
 }
 
 function settingsText() {
-  return JSON.stringify({ app: 'Klankbeeld settings', version: '1.4', settings: exportSettings(), view: { f0: Math.round(stage.f0), f1: Math.round(stage.f1) },
+  return JSON.stringify({ app: 'Klankbeeld settings', version: '1.5', settings: exportSettings(), view: { f0: Math.round(stage.f0), f1: Math.round(stage.f1) },
     screen: { width: innerWidth, height: innerHeight, scale: window.devicePixelRatio }, sound: { rate: info().rate }, browser: navigator.userAgent }, null, 2);
 }
 function saveSettings() { download(new Blob([settingsText()], { type: 'application/json' }), fileName(new Date(), 'settings') + '.json'); }
 function copySettings() {
-  const failed = () => { saveSettings(); toast('Copying is not allowed here, so it was saved as a file', 3500); };
+  const failed = () => { saveSettings(); toast(t('Copying is not allowed here, so it was saved as a file'), 3500); };
   if (!navigator.clipboard) { failed(); return; }
-  navigator.clipboard.writeText(settingsText()).then(() => toast('Settings copied. Paste them anywhere.'), failed);
+  navigator.clipboard.writeText(settingsText()).then(() => toast(t('Settings copied. Paste them anywhere.')), failed);
 }
 async function loadSettings(f) {
   try {
@@ -889,13 +904,28 @@ async function loadSettings(f) {
     change(v);
     if (all.view && all.view.f1 > all.view.f0) stage.setRange(+all.view.f0, +all.view.f1);
     if (sheetOpen()) openSettings();
-    toast('Settings loaded');
-  } catch (e) { toast('That file holds no Klankbeeld settings', 3500); }
+    toast(t('Settings loaded'));
+  } catch (e) { toast(t('That file holds no Klankbeeld settings'), 3500); }
+}
+
+// The steady tones of the sound on screen, as a list from low to high.
+function humSheet() {
+  const list = stage.hums(), body = el('div', { class: 'compact' });
+  const cells = (h) => [formatHz(h.f, true), KB.note(h.f, S.a4).name + ' ' + centsMark(h.cents), '+' + Math.round(h.gain) + ' dB'];
+  body.appendChild(el('p', {}, [list.length ? t('Tones that are there all the time, in the sound now on screen.') : t('None found yet. It takes about ten seconds of sound.')]));
+  if (list.length) {
+    body.appendChild(el('table', { class: 'tones' }, [el('tr', {}, ['Hz', t('Note'), t('Stands out')].map((s) => el('th', {}, [s])))].concat(list.map((h) => el('tr', {}, cells(h).map((s) => el('td', {}, [s])))))));
+    body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: () => {
+      const no = () => toast(t('Copying is not allowed here'));
+      if (!navigator.clipboard) no(); else navigator.clipboard.writeText(list.map((h) => cells(h).join('\t')).join('\n')).then(() => toast(t('List copied')), no);
+    } }, [t('Copy list')])]));
+  }
+  openSheet(t('Steady tones'), body, { low: true });
 }
 
 function openPalettes() {
   const take = stage.take, t1 = stage.t, t0 = Math.max(take.begins, t1 - S.span);
-  openSheet('Colours', paletteSheet({ take: t1 - t0 > 0.5 ? take : null, view: stage.view, t0: t0, t1: t1, look: stage.look(), lying: stage.side }), { low: true });
+  openSheet(t('Colours'), paletteSheet({ take: t1 - t0 > 0.5 ? take : null, view: stage.view, t0: t0, t1: t1, look: stage.look(), lying: stage.side }), { low: true });
 }
 
 $('open').addEventListener('click', () => $('file').click());
@@ -931,10 +961,11 @@ function freeze() {
 function toggleClean() {
   change({ clean: !S.clean });
   stage.resize();
-  if (S.clean) toast('Tap the eye to bring everything back', 1800);
+  if (S.clean) toast(t('Tap the eye to bring everything back'), 1800);
 }
 
 $('names').addEventListener('click', () => change({ graphNotes: !S.graphNotes }));
+tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Steady tones shown') : t('Steady tones hidden'), 1200); }, humSheet);
 tapAndHold($('legend'), () => cycle('graphMs'), () => openSettings('graphMs'));
 
 // Where the pointer is on the picture, in u and v.
@@ -967,7 +998,7 @@ function handle(node, o) {
     o.move(m.x, m.y, Object.assign({ x: 0, y: 0 }, o.start(null)));
   });
 }
-const levelText = () => toast(S.floor + ' to ' + S.top + ' dB', 900);
+const levelText = () => toast(t('{0} to {1} dB', S.floor, S.top), 900);
 handle($('axis-db'), {
   // The upper part moves the top, the lower part the bottom, the middle both.
   start: (e) => { const y = e ? onPicture(e).y / stage.graphH : 0.5; return { top: S.top, floor: S.floor, part: y < 0.3 ? 'top' : y > 0.7 ? 'floor' : 'both' }; },
@@ -985,7 +1016,7 @@ handle($('axis-hz'), {
 handle($('axis-time'), {
   // The moment that was grabbed stays under the pointer.
   start: (e) => ({ span: S.span, grab: e ? onPicture(e).y - stage.wfTop : 100 }),
-  move: (dx, dy, from) => { const y = Math.max(16, from.grab), v = from.span * y / Math.max(4, y + dy); change({ span: Math.round(Math.min(120, Math.max(3, v)) * 10) / 10 }); toast(Math.round(S.span) + ' seconds on screen', 900); },
+  move: (dx, dy, from) => { const y = Math.max(16, from.grab), v = from.span * y / Math.max(4, y + dy); change({ span: Math.round(Math.min(120, Math.max(3, v)) * 10) / 10 }); toast(t('{0} seconds on screen', Math.round(S.span)), 900); },
   reset: () => change({ span: defaultOf('span') })
 });
 
@@ -1036,7 +1067,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   const c = currentContext();
   if (c && c.state !== 'running' && (mic.stream || player.what)) {
-    if (recording) toast('The microphone was interrupted while the page was away', 4000);
+    if (recording) toast(t('The microphone was interrupted while the page was away'), 4000);
     c.resume();
   }
   keepAwake();
@@ -1072,16 +1103,18 @@ function frame(now) {
   drawStrips(now);
   updateTuner(now);
   if (file && player.what === file) updateTransport();
-  if (recording) $('route-text').textContent = 'Recording ' + formatTime(recording.length / recording.rate);
+  if (recording) $('route-text').textContent = t('Recording {0}', formatTime(recording.length / recording.rate));
 }
 
 if (window.ResizeObserver) new ResizeObserver(() => stage.resize()).observe($('stage'));
 window.addEventListener('resize', () => stage.resize());
+document.documentElement.lang = setLanguage(S.language);
+translatePage(document);
 applyPalette();
 stage.resize();
 updateRoute();
 stage.setTake(new Take(48000), true);
-hint('Waiting for the microphone');
+hint(t('Waiting for the microphone'));
 waitForTap();
 listen();
 requestAnimationFrame(frame);

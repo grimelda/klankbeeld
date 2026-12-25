@@ -18,10 +18,13 @@ Everything stays on your device.
 - **Frequency first**: each tone on the graph shows its hertz, and its note too if you switch
   that on. Point anywhere for the exact frequency, note, cents and level. The axis goes from
   1 Hz to 30 kHz, as far as the microphone reaches.
-- **What stays**: steady hums, broad peaks and dips are found over 20 seconds and marked
-  on the graph. Point at one to read its gain and Q.
-- **Notes**: a held tone gets one small name where it begins, with cents as a raised flat
-  or sharp. The letter is an outline that fills with colour as you get in tune. A tuner shows the strongest one.
+- **Steady tones**: hums, fans and transformers, however faint, are found in the quiet moments
+  and named along the far edge of the waterfall. Hold the button in the corner for a list.
+  Broad peaks and dips are marked on the graph.
+- **Notes** are named for the pitch they settle on, beside the later part of the note, so a
+  bend into a note counts as the note it became. The letter is an outline that fills with
+  colour as you get in tune, with the cents raised beside it. A tuner shows the strongest one.
+- **English and Dutch**, under Settings.
 - **Look back** through the last 10 minutes, select a stretch, bookmark it, or pin it as
   a strip to compare its tone with other sounds.
 - **Record** and watch it fill in, name it meanwhile, hear it back with a cursor over its picture, and save it to MP3 with the waterfall as album art, or to WAV with a PNG or JPG. Open
@@ -66,7 +69,8 @@ Meant for current Chrome, Edge, Firefox and Safari, and for Safari from iOS 13.
 | `js/audio.js` | Microphone, playback, filter check. The part a phone app replaces |
 | `js/take.js` | A stretch of sound with its analysed rows and marks |
 | `js/render.js`, `js/palettes.js` | Rows to pixels and curves; colours |
-| `js/features.js` | Finds steady hums, broad peaks and dips |
+| `js/features.js` | Finds steady tones, broad peaks and dips |
+| `js/i18n.js` | The Dutch texts |
 | `js/stage.js` | The main picture and its gestures |
 | `js/files.js`, `js/encode-worker.js` | WAV, MP3, album art and file names |
 | `js/settings.js` | Every setting with its explanation |

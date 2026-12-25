@@ -8,16 +8,20 @@
  * right, with the high notes at the top. NEWEST_LEFT turns that around. Shapes are drawn in u and v under
  * turned(); text is placed with spot() under flat(), so it stays upright.
  */
+import { t } from './i18n.js';
 import { settings as S, change } from './settings.js';
 import { getPalette, colourAt, pitchColour, css, makeLut, hueOf, LUT_SIZE } from './palettes.js';
 import { Take } from './take.js';
 import { Waterfall, Response, Held, curve, freqAt, xAt } from './render.js';
-import { longAverage, asPower, findHums, findShape, Steady } from './features.js';
+import { longAverage, asPower, LineFinder, findShape, Steady } from './features.js';
 
 const KB = self.KB;
 const NEWEST_LEFT = true;
 const AXIS = 22, SIDE_AXIS = 36;
-const STEADY_SECONDS = 20;       // how far back hums, peaks and dips are looked for
+const SHAPE_SECONDS = 20;        // how far back broad peaks and dips are looked for
+const HUM_SECONDS = [20, 120];   // steady tones: the time on screen, within these limits
+const CLEAR = 13;                // pixels between the graph and a label above it
+const CORNER = { w: 102, h: 52 }; // the buttons at the bottom right
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
 
 // The middle and width of the colour curve in dB. Live sound uses a fixed one, so
@@ -73,6 +77,8 @@ export class Stage {
     this.response = new Response();
     this.held = new Held();
     this.steady = new Steady();
+    this.lines = new LineFinder();
+    this.tips = new Map();       // where each label of the graph rests
     this.average = null;
     this.lookedAt = 0;
     this.lift = 0;               // how far the graph has made room above its top
@@ -245,13 +251,14 @@ export class Stage {
       } else if (this.playing) this.t = Math.min(take.end, this.playing());
     } else if (this.live) this.t = Math.max(this.t, Math.min(take.end, take.begins + 0.5));
 
-    if (S.steady && now - this.lookedAt > 250) {
+    if ((S.steady || S.hums) && now - this.lookedAt > 250) {
       this.lookedAt = now;
-      this.average = longAverage(take, this.t, STEADY_SECONDS);
-      let found = [];
-      if (this.average) { const hums = findHums(this.average); found = hums.concat(findShape(this.average, hums)); }
-      this.steady.update(found);
+      const hums = this.lines.find(take, this.t, Math.min(HUM_SECONDS[1], Math.max(HUM_SECONDS[0], S.span)));
+      this.average = S.steady && this.graphH ? longAverage(take, this.t, SHAPE_SECONDS) : null;
+      this.steady.update(hums.concat(this.average ? findShape(this.average, hums) : []));
     }
+    this.dt = dt;
+    this.points = [];
     this.steady.fade(dt);
 
     const px = this.px, lut = this.lut();
@@ -269,7 +276,7 @@ export class Stage {
     ctx.beginPath(); ctx.rect(0, this.wfTop, this.W, this.wfH); ctx.clip();
     this.drawTimes(ctx);
     if (S.notes) this.drawNotes(ctx);
-    if (!this.graphH && S.steady) this.drawSteady(ctx, () => this.wfTop + 12);
+    if (S.hums) this.drawHums(ctx);
     this.drawSelection(ctx);
     ctx.restore();
     this.drawCursor(ctx);
@@ -280,7 +287,9 @@ export class Stage {
     ctx.lineJoin = 'round';
     ctx.lineWidth = 2;
     ctx.strokeStyle = this.halo;
+    ctx.globalAlpha = Math.min(1, alpha * 3);
     ctx.strokeText(s, x, y);
+    ctx.globalAlpha = 1;
     ctx.fillStyle = `rgba(${this.ink},${alpha})`;
     ctx.fillText(s, x, y);
   }
@@ -367,7 +376,7 @@ export class Stage {
   drawTimes(ctx) {
     const step = [0.5, 1, 2, 5, 10, 20, 30].find((s) => S.span / s <= (this.side ? 10 : 6)) || 30;
     const from = this.timeAt(this.H), to = this.t, room = this.side ? 26 : 14;
-    const shown = (v) => v > this.wfTop + room && v < this.H - (this.side ? 18 : 8);
+    const shown = (v) => v > this.wfTop + room && v < this.H - (S.hums ? (this.side ? 60 : 30) : this.side ? 18 : 8);
     if (this.live) {
       // Live: seconds ago. A file: its own clock.
       const now = this.take.end;
@@ -415,7 +424,8 @@ export class Stage {
       // Nothing may leave through the top: make room at once, give it back slowly.
       let loud = -200;
       [main].concat(lines).forEach((c) => { for (let x = 0; x < n; x++) if (c[x] > loud) loud = c[x]; });
-      const need = Math.max(0, loud + 6 - S.top);
+      // Room for a label above it too.
+      const need = Math.max(0, loud + Math.min(14, 26 / H * (S.top - S.floor)) - S.top);
       this.lift = need > this.lift ? need : Math.max(need, this.lift - dt * 6);
     }
     const scale = this.scale(), lut = this.lut();
@@ -477,9 +487,10 @@ export class Stage {
         const slow = curve(asPower(this.average), view, n, 12, true);
         this.drawSteady(ctx, (x, item) => {
           const at = Math.min(n - 1, Math.max(0, Math.floor(x / W * n)));
-          // The bare line dances around its average; labels stay clear of it.
-          if (item.kind === 'hum') return this.gy(item.db, scale);
-          return this.gy(slow[at] + (item.kind === 'dip' ? -16 : 13), scale);
+          if (item.kind === 'dip') return this.gy(slow[at] - 16, scale);
+          // The bare line dances around its average; the label rests above its highest.
+          const wide = Math.round(16 * this.dpr), tip = Math.max.apply(null, main.subarray(Math.max(0, at - wide), at + wide + 1));
+          return Math.min(this.gy(slow[at] + 8, scale), this.rest(item, this.gy(tip, scale)));
         });
       }
     }
@@ -493,42 +504,84 @@ export class Stage {
     ctx.restore();
   }
 
-  /*
-   * Hums, peaks and dips on the slow average. A hum gets a small triangle pointing
-   * at its line, a broad peak or dip only its frequency.
-   */
+  // Where a label above the graph rests: it gives way at once and comes back slowly,
+  // so it neither touches the line nor dances along with it.
+  rest(id, y) {
+    const old = this.tips.get(id), now = this.last;
+    const at = !old || now - old.now > 400 ? y : Math.min(y, old.y + 45 * this.dt);
+    this.tips.set(id, { y: at, now: now });
+    if (this.tips.size > 200) this.tips.forEach((v, k) => { if (now - v.now > 400) this.tips.delete(k); });
+    return at;
+  }
+
+  // Broad peaks and dips on the slow average: only the frequency and a dot.
   drawSteady(ctx, yAt) {
-    const boxes = [], flat = !this.graphH, a = S.strength, end = flat ? this.H : this.graphH;
-    this.points = [];
-    const weight = (x) => (x.kind === 'hum' ? 100 : 0) + Math.abs(x.gain);
-    this.steady.list.slice().sort((p, q) => weight(q) - weight(p)).forEach((x) => {
-      if (x.alpha < 0.02 || flat && x.kind !== 'hum') return;
+    const boxes = [], a = S.strength, end = this.graphH;
+    this.steady.list.filter((x) => x.kind !== 'hum').sort((p, q) => Math.abs(q.gain) - Math.abs(p.gain)).forEach((x) => {
+      if (x.alpha < 0.02) return;
       const at = xAt(this.view, x.f) * this.W;
       if (at < 14 || at > this.W - 14) return;
-      // What sounds now goes before what always sounds.
-      if (!flat && (this.tones || []).some((u) => Math.abs(u - at) < (this.side ? 16 : 36))) return;
-      const hum = x.kind === 'hum', down = x.kind === 'dip', s = hum ? formatHz(x.f, true) : String(Math.round(x.f));
-      ctx.font = (hum ? 600 : 500) + ' ' + (hum ? 11 : 10) + 'px ' + FONT;
+      // What sounds now goes before the broad shape.
+      if ((this.tones || []).some((u) => at + (this.side ? 6 : 14) > u[0] && at - (this.side ? 6 : 14) < u[1])) return;
+      const down = x.kind === 'dip', s = String(Math.round(x.f));
+      ctx.font = '500 10px ' + FONT;
       // Half the size of the label along u and v.
-      const w = ctx.measureText(s).width / 2, hu = this.side ? 6 : w, hv = this.side ? w : 6, y0 = yAt(at, x);
-      const y = Math.max(hv + 2, Math.min(end - hv - 1, y0 + (down ? hv + 7 : hum ? -hv - 10 : -hv - 5)));
+      const w = ctx.measureText(s).width / 2, hu = this.side ? 6 : w, hv = this.side ? w : 6, y0 = yAt(at, x), dot = y0 + (down ? 5 : 4 - CLEAR);
+      const y = Math.max(hv + 2, Math.min(end - hv - 1, dot + (down ? hv + 6 : -hv - 5)));
       const mid = Math.max(hu + 2, Math.min(this.W - hu - 2, at)), box = [mid - hu - 3, y - hv, mid + hu + 3, y + hv];
       if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return;
       boxes.push(box);
-      this.points.push({ x: at, y: y0, item: x });
+      this.points.push({ x: at, item: x });
       const alpha = x.alpha * a, p = this.spot(mid, y);
       this.flat(ctx);
       ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-      this.text(ctx, s, p.x, p.y, alpha * (hum ? 1 : 0.8), hum ? 600 : 500, hum ? 11 : 10);
+      this.text(ctx, s, p.x, p.y, alpha * 0.8, 500, 10);
       this.turned(ctx);
       ctx.fillStyle = `rgba(${this.ink},${alpha})`;
-      ctx.beginPath();
-      if (hum) { ctx.moveTo(at - 3, y + hv + 2); ctx.lineTo(at + 3, y + hv + 2); ctx.lineTo(at, y + hv + 6); } else ctx.arc(at, y0, 1.5, 0, 7);
-      ctx.fill();
+      ctx.beginPath(); ctx.arc(at, dot, 1.5, 0, 7); ctx.fill();
     });
   }
 
-  isHum(f) { return S.steady && this.steady.list.some((x) => x.kind === 'hum' && x.times >= 3 && Math.abs(x.f / f - 1) < 0.02); }
+  /*
+   * Steady tones, along the far edge of the waterfall: each a frequency with a short
+   * line that points up along the tone. Where they crowd, the strongest stay lowest and
+   * the others stack behind them.
+   */
+  drawHums(ctx) {
+    const boxes = [], side = this.side, wide = side ? this.H : this.W, high = side ? this.W : this.H;
+    this.steady.list.filter((x) => x.kind === 'hum' && x.alpha > 0.02).sort((p, q) => q.gain - p.gain).forEach((x) => {
+      const at = xAt(this.view, x.f) * this.W;
+      if (at < 2 || at > this.W - 2) return;
+      const s = x.f < 1000 ? x.f.toFixed(1) : String(Math.round(x.f));
+      ctx.font = '600 11px ' + FONT;
+      const w = ctx.measureText(s).width / 2, hu = side ? 6.5 : w + 1, hv = side ? w + 1 : 7, mid = Math.max(hu + 3, Math.min(this.W - hu - 3, at));
+      for (let row = 0; row < 4; row++) {
+        let v = this.H - 5 - hv - row * (side ? 46 : 16);
+        const p = this.spot(mid, v);
+        if (p.x + (side ? hv : hu) > wide - CORNER.w && p.y + 7 > high - CORNER.h) v -= side ? CORNER.w : CORNER.h - 4;
+        const box = [mid - hu - 2, v - hv - 1, mid + hu + 2, v + hv + 1];
+        if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+        boxes.push(box);
+        this.points.push({ x: at, item: x });
+        const alpha = x.alpha * Math.min(1, S.strength * 1.7), q = this.spot(mid, v);
+        this.flat(ctx);
+        ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+        this.text(ctx, s, q.x, q.y, alpha, 600, 11);
+        this.turned(ctx);
+        ctx.fillStyle = `rgba(${this.ink},${alpha * 0.8})`;
+        ctx.fillRect(at - 0.5, v - hv - 9, 1, 7);
+        break;
+      }
+    });
+  }
+
+  // The steady tones found now, from low to high.
+  hums() {
+    return this.steady.list.filter((x) => x.kind === 'hum' && x.times >= 3).sort((a, b) => a.f - b.f).map((x) => ({ f: x.f, gain: x.gain, cents: KB.note(x.f, S.a4).cents }));
+  }
+
+  // Part of what always sounds, and not a note played over it.
+  isHum(f, db) { return S.hums && this.steady.list.some((x) => x.kind === 'hum' && x.times >= 3 && db < x.db + 12 && Math.abs(x.f / f - 1) < 0.02); }
 
   // The frequency of each tone that sounds now, beside the tip of its needle, and its
   // note after it for who wants that.
@@ -537,25 +590,30 @@ export class Stage {
     this.tones = [];
     if (!p) return;
     const list = [];
-    for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) list.push({ f: p[i + 1], n: p[i + 5] });
+    for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) list.push({ id: p[i], f: p[i + 1], db: p[i + 2], n: p[i + 5] });
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     const used = [];
     list.sort((a, b) => a.n - b.n || a.f - b.f).forEach((m) => {
       const x = xAt(this.view, m.f) * this.W;
-      if (x < 0 || x > this.W || m.f > 8500 || this.isHum(m.f)) return;
+      if (x < 0 || x > this.W || m.f > 8500 || this.isHum(m.f, m.db)) return;
       // The tip itself; the needle is left free of any mark.
       const at = Math.round(x / this.W * c.length), tip = Math.max.apply(null, c.subarray(Math.max(0, at - 4), at + 5));
-      const y = this.gy(tip, scale);
+      const y = this.rest(m.id, this.gy(tip, scale));
+      if (m.n > 1) this.tones.push([x - 14, x + 14]);
       if (m.n > 1 || used.some((u) => Math.abs(u - x) < 34)) return; // overtones speak for themselves
       used.push(x);
-      this.tones.push(x);
       const p = this.spot(x, y), alpha = Math.min(1, S.strength * 1.4), hz = formatHz(m.f, true);
       this.flat(ctx);
       ctx.font = '600 12px ' + FONT;
       const w = ctx.measureText(hz).width, note = S.graphNotes ? KB.note(m.f, S.a4) : null, all = w + (note ? 7 + this.noteText(ctx, note, 0, 0, 0, 14) : 0);
-      // Beside an upright needle, above a lying one.
-      const left = this.side ? (NEWEST_LEFT ? Math.max(5, p.x + 2) : Math.min(p.x, this.H - 2) - all) : p.x + 7 + all > this.W ? p.x - 7 - all : p.x + 7;
-      const top = Math.max(14, this.side ? p.y - 13 : p.y);
+      // Clear of the tip: above an upright needle, before a lying one. Without room
+      // there it stands beside the needle.
+      let left = Math.max(4, Math.min(this.W - all - 4, p.x - all / 2)), top = p.y - CLEAR - 5;
+      if (this.side) {
+        left = NEWEST_LEFT ? p.x - CLEAR - all : p.x + CLEAR; top = p.y;
+        if (left < 5 || left + all > this.H - 2) { left = NEWEST_LEFT ? 5 : this.H - 2 - all; top = Math.max(14, p.y - 15); }
+      } else if (top < 11) { top = 11; left = p.x + 12 + all > this.W ? p.x - 12 - all : p.x + 12; }
+      this.tones.push(this.side ? [x - 14, x + 18] : [Math.min(x, left) - 6, Math.max(x, left + all) + 6]);
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       this.text(ctx, hz, left, top, alpha, 600, 12);
       if (note) this.noteText(ctx, note, left + w + 7, top, alpha, 14);
@@ -563,20 +621,26 @@ export class Stage {
     });
   }
 
-  // Beside the start of each note, small and see-through. Overtones stay unlabelled.
+  // Beside the later part of each note, where it has settled. Overtones stay unlabelled.
   drawNotes(ctx) {
     const from = this.timeAt(this.H), marks = this.take.marks, boxes = [], list = [];
-    for (let i = marks.length - 1; i >= 0 && marks[i].t > from - 5; i--) {
+    for (let i = marks.length - 1; i >= 0; i--) {
       const m = marks[i];
       if (m.t <= this.t && m.t >= from && m.n === 1 && m.f < 8500) list.push(m);
     }
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     list.sort((a, b) => a.t - b.t).forEach((m) => {
       const u = xAt(this.view, m.f) * this.W;
-      if (u < 0 || u > this.W || this.isHum(m.f)) return;
-      const p = this.spot(u, this.yOf(m.t)), n = KB.note(m.f, S.a4), w = this.noteText(ctx, n, 0, 0, 0, 13);
-      const left = this.side && !NEWEST_LEFT ? Math.max(2, p.x - 7 - w) : p.x + 8 + w > (this.side ? this.H : this.W) ? p.x - 8 - w : p.x + 8, box = [left - 6, p.y - 9, left + w + 6, p.y + 9];
-      if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return;
+      if (u < 0 || u > this.W || this.isHum(m.f, m.db)) return;
+      // While a note sounds its mark moves along; glide with it.
+      m.at = m.at === undefined || Math.abs(m.t - m.at) > 1 ? m.t : m.at + (m.t - m.at) * Math.min(1, this.dt * 8);
+      const p = this.spot(u, this.yOf(m.at)), n = KB.note(m.f, S.a4), w = this.noteText(ctx, n, 0, 0, 0, 13);
+      // Beside the note on one side, or on the other where that is taken.
+      const right = p.x + 8, before = p.x - 8 - w, end = this.side ? this.H : this.W;
+      const free = (this.side && !NEWEST_LEFT ? [before, right] : [right, before]).map((x) => [x - 3, p.y - 9, x + w + 3, p.y + 9])
+        .filter((box) => box[0] >= 0 && box[2] <= end + 3 && !boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]));
+      if (!free.length) return;
+      const box = free[0], left = box[0] + 3;
       boxes.push(box);
       this.flat(ctx);
       this.noteText(ctx, n, left, p.y, Math.min(1, S.strength * 1.4), 13, true);
@@ -607,18 +671,20 @@ export class Stage {
   readout() {
     const c = this.cursor, f = freqAt(this.view, c.x / this.W);
     const out = { hz: formatHz(f, true), note: f > 16 && f < 12600 ? KB.note(f, S.a4) : null, db: '', more: '' };
+    let near = null;
     if (c.y < this.graphH) {
       const v = this.curveNow && this.curveNow[Math.min(this.curveNow.length - 1, Math.max(0, Math.floor(c.x / this.W * this.curveNow.length)))];
       if (v > -128) out.db = formatDb(v);
-      const near = (this.points || []).filter((p) => Math.abs(p.x - c.x) < 9).sort((a, b) => Math.abs(a.x - c.x) - Math.abs(b.x - c.x))[0];
-      if (near) {
-        const i = near.item;
-        out.more = i.kind === 'hum' ? 'Steady hum at ' + formatHz(i.f, true) + ', ' + formatDb(i.gain, true)
-          : (i.kind === 'dip' ? 'Dip' : 'Peak') + ' at ' + formatHz(i.f) + ', ' + formatDb(i.gain, true) + ', Q ' + (i.q < 10 ? i.q.toFixed(1) : Math.round(i.q));
-      }
+      near = this.points.filter((p) => p.item.kind !== 'hum' && Math.abs(p.x - c.x) < 9).sort((a, b) => Math.abs(a.x - c.x) - Math.abs(b.x - c.x))[0];
     } else {
-      const t = this.timeAt(c.y);
-      if (t >= this.take.begins && t <= this.take.end && this.take.segs.length) out.db = formatDb(this.levelAt(t, f));
+      const when = this.timeAt(c.y);
+      if (when >= this.take.begins && when <= this.take.end && this.take.segs.length) out.db = formatDb(this.levelAt(when, f));
+    }
+    if (!near) near = this.points.filter((p) => p.item.kind === 'hum' && Math.abs(p.x - c.x) < 5)[0];
+    if (near) {
+      const i = near.item, q = i.q < 10 ? i.q.toFixed(1) : Math.round(i.q);
+      out.more = i.kind === 'hum' ? t('Steady tone at {0}, {1}', formatHz(i.f, true), formatDb(i.gain, true))
+        : i.kind === 'dip' ? t('Dip at {0}, {1}, Q {2}', formatHz(i.f), formatDb(i.gain, true), q) : t('Peak at {0}, {1}, Q {2}', formatHz(i.f), formatDb(i.gain, true), q);
     }
     return out;
   }
@@ -680,7 +746,7 @@ export class Stage {
     const power = {}, roots = {};
     for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) {
       power[p[i + 4]] = (power[p[i + 4]] || 0) + Math.pow(10, p[i + 2] / 10);
-      if (p[i + 5] === 1 && !this.isHum(p[i + 1])) roots[p[i]] = p[i + 1];
+      if (p[i + 5] === 1 && !this.isHum(p[i + 1], p[i + 2])) roots[p[i]] = p[i + 1];
     }
     let best = null;
     Object.keys(roots).forEach((id) => { if (best === null || power[id] > power[best]) best = id; });

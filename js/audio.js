@@ -1,4 +1,5 @@
 /* The microphone, playback, and what is known about the way sound travels. */
+import { t } from './i18n.js';
 
 const Context = window.AudioContext || window.webkitAudioContext;
 let ctx = null, ctxRate = 0;
@@ -27,7 +28,7 @@ export class Microphone {
 
   async start(deviceId, rate) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      throw new Error(window.isSecureContext === false ? 'The microphone only works on a secure (https) page.' : 'This browser gives no access to the microphone.');
+      throw new Error(window.isSecureContext === false ? t('The microphone only works on a secure (https) page.') : t('This browser gives no access to the microphone.'));
     }
     this.stop();
     // Ask for the bare signal: call processing treats steady tones as noise.
@@ -77,7 +78,7 @@ export class Microphone {
   info() {
     if (!this.stream) return null;
     const s = this.track.getSettings ? this.track.getSettings() : {}, name = cleanName(this.track.label);
-    const names = { echoCancellation: 'echo cancellation', noiseSuppression: 'noise reduction', autoGainControl: 'automatic gain', voiceIsolation: 'voice isolation' };
+    const names = { echoCancellation: t('echo cancellation'), noiseSuppression: t('noise reduction'), autoGainControl: t('automatic gain'), voiceIsolation: t('voice isolation') };
     const on = Object.keys(names).filter((k) => s[k] && s[k] !== 'none').map((k) => names[k]);
     const silent = ['echoCancellation', 'noiseSuppression', 'autoGainControl'].filter((k) => s[k] === undefined).map((k) => names[k]);
     return { name: name, kind: kindOf(this.track.label), rate: this.rate, deviceRate: s.sampleRate, deviceId: s.deviceId, on: on, unknown: silent };
@@ -85,7 +86,7 @@ export class Microphone {
 }
 
 export function cleanName(label) {
-  return (label || '').replace(/^(Default|Standaard|Communications)\s*-\s*/i, '').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)/i, '') || 'Microphone';
+  return (label || '').replace(/^(Default|Standaard|Communications)\s*-\s*/i, '').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)/i, '') || t('Microphone');
 }
 
 export function kindOf(label) {
@@ -151,7 +152,7 @@ export function bufferFrom(samples, rate) {
 export async function decode(arrayBuffer) {
   const c = await audioContext();
   return new Promise((resolve, reject) => {
-    const p = c.decodeAudioData(arrayBuffer, resolve, (e) => reject(e || new Error('Unknown sound format')));
+    const p = c.decodeAudioData(arrayBuffer, resolve, (e) => reject(e || new Error(t('Unknown sound format'))));
     if (p && p.catch) p.catch(reject);
   });
 }
@@ -182,19 +183,19 @@ export async function playCheckTone() {
 export function judgeCheck(level) {
   const L = CHECK.loud, before = level(-1.2, -0.2), early = level(0.6, 1.2), late = level(L - 1, L - 0.2);
   const softEarly = level(L + 0.5, L + 1), softLate = level(L + CHECK.soft - 0.8, L + CHECK.soft - 0.2);
-  if (early - before < 20) return { result: 'unheard', text: 'The microphone barely heard the tone. Turn the volume up, use the speaker instead of headphones, and try again.' };
-  if (early - late > 5) return { result: 'filtered', text: 'The steady tone faded by ' + Math.round(early - late) + ' dB. Something is reducing noise, and it treats held notes as noise.' };
-  if (softEarly - before < 8) return { result: 'unsure', text: 'The steady tone stayed level, which is a good sign. The soft tone was too close to the background to check automatic gain.' };
-  if (softLate - softEarly > 4 || late - softLate < 12) return { result: 'filtered', text: 'The soft tone came back louder than it should. Automatic gain is changing your levels.' };
-  return { result: 'clean', text: 'Both tones arrived as they were sent. Nothing seems to be filtering the sound.' };
+  if (early - before < 20) return { result: 'unheard', text: t('The microphone barely heard the tone. Turn the volume up, use the speaker instead of headphones, and try again.') };
+  if (early - late > 5) return { result: 'filtered', text: t('The steady tone faded by {0} dB. Something is reducing noise, and it treats held notes as noise.', Math.round(early - late)) };
+  if (softEarly - before < 8) return { result: 'unsure', text: t('The steady tone stayed level, which is a good sign. The soft tone was too close to the background to check automatic gain.') };
+  if (softLate - softEarly > 4 || late - softLate < 12) return { result: 'filtered', text: t('The soft tone came back louder than it should. Automatic gain is changing your levels.') };
+  return { result: 'clean', text: t('Both tones arrived as they were sent. Nothing seems to be filtering the sound.') };
 }
 
 // One tip for this device.
 export function tip(kind) {
-  if (kind === 'bluetooth') return 'Bluetooth microphones often switch to call quality and lose treble. Use a built-in, wired or USB microphone, and keep Bluetooth for listening.';
+  if (kind === 'bluetooth') return t('Bluetooth microphones often switch to call quality and lose treble. Use a built-in, wired or USB microphone, and keep Bluetooth for listening.');
   const ua = navigator.userAgent;
-  if (/Android/.test(ua)) return 'Some Android phones filter the microphone before the browser gets it. The Klankbeeld app for Android, planned next, can ask for the unprocessed microphone.';
-  if (/iPhone|iPad/.test(ua)) return 'While Klankbeeld listens, open Control Centre and set Mic Mode to Standard, not Voice Isolation.';
-  if (/Mac/.test(ua)) return 'While Klankbeeld listens, click the microphone or video icon in the menu bar and set Mic Mode to Standard, not Voice Isolation.';
-  return 'Check the sound settings of your computer for “enhancements” or noise reduction, and switch them off.';
+  if (/Android/.test(ua)) return t('Some Android phones filter the microphone before the browser gets it. The Klankbeeld app for Android, planned next, can ask for the unprocessed microphone.');
+  if (/iPhone|iPad/.test(ua)) return t('While Klankbeeld listens, open Control Centre and set Mic Mode to Standard, not Voice Isolation.');
+  if (/Mac/.test(ua)) return t('While Klankbeeld listens, click the microphone or video icon in the menu bar and set Mic Mode to Standard, not Voice Isolation.');
+  return t('Check the sound settings of your computer for “enhancements” or noise reduction, and switch them off.');
 }

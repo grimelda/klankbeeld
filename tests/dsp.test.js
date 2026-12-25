@@ -129,6 +129,42 @@ test('a wavering whistle is named once', () => {
   assert.ok(marks.size >= 1 && marks.size <= 2, 'named ' + marks.size + ' times');
 });
 
+// The marks as they stand in the end: one of [id, f, db, held, root, n, stamp, t] per note.
+const notesOf = (r) => Array.from(r.marks.reduce((m, x) => m.set(x[0], x), new Map()).values()).filter((m) => m[5] === 1);
+// A voice that follows a pitch in semitones above 440 Hz; null is silence.
+const sing = (seconds, pitch, extra) => { let phase = 0, a = 0; return run(seconds, (t) => { const p = pitch(t); if (p !== null) phase += 2 * Math.PI * 440 * Math.pow(2, p / 12) / RATE; a += ((p === null ? 0 : 0.05) - a) * 0.002; return a * Math.sin(phase) + 0.0003 * noise(); }, extra); };
+const quick = { peaks: { minDb: -105, clarity: 16, max: 4, holdMs: 280 } };
+
+test('a note that is bent into is named for where it arrives, beside its later part', () => {
+  // From a fourth below, up in 0.4 s, then 0.8 s on the note with vibrato.
+  const n = notesOf(sing(2.4, (t) => (t < 0.5 || t > 1.7 ? null : t < 0.9 ? -5 * Math.pow(1 - (t - 0.5) / 0.4, 1.5) : 0.4 * Math.sin(2 * Math.PI * 5.5 * t)), quick));
+  assert.equal(n.length, 1, n.map((m) => m[1].toFixed(0)).join());
+  assert.ok(Math.abs(KB.cents(n[0][1], 440)) < 15, n[0][1] + ' Hz');
+  assert.ok(n[0][7] > 1.1 && n[0][7] < 1.75, 'shown at ' + n[0][7]);
+});
+
+test('a singer with vibrato is one note, in the middle of the swing', () => {
+  for (const at of [-17, -12, 0, 3]) {
+    const n = notesOf(sing(2, (t) => (t < 0.2 ? null : at + 0.6 * Math.sin(2 * Math.PI * 5.5 * t)), quick));
+    assert.equal(n.length, 1, n.map((m) => m[1].toFixed(1)).join());
+    assert.ok(Math.abs(KB.cents(n[0][1], 440) - at * 100) < 12, n[0][1] + ' Hz');
+  }
+});
+
+test('three notes in a row are three notes, also when one comes back', () => {
+  for (const list of [[12, 5, 9], [0, 0, 7], [24, 17, 21]]) {
+    // Whistled: each wavers a little by itself, with short rests between.
+    const n = notesOf(sing(3.6, (t) => { const i = Math.floor((t - 0.3) / 1); return i < 0 || i > 2 || (t - 0.3) % 1 > 0.6 ? null : list[i] + 0.35 * Math.sin(9 * t + i) + 0.15 * Math.sin(41 * t); }, quick));
+    assert.deepEqual(n.map((m) => Math.round(12 * Math.log2(m[1] / 440)) + 0), list);
+  }
+});
+
+test('an overtone that rings on after its note gets no name of its own', () => {
+  const env = (t, end) => Math.max(0, Math.min(1, (t - 0.2) * 50, (end - t) * 20));
+  const n = notesOf(run(2.5, (t) => 0.1 * env(t, 1.2) * Math.sin(2 * Math.PI * 523 * t) + 0.08 * env(t, 1.4) * Math.sin(2 * Math.PI * 1046 * t), quick));
+  assert.deepEqual(n.map((m) => KB.note(m[1]).name), ['C5']);
+});
+
 test('notes and cents', () => {
   assert.equal(KB.note(440).name, 'A4');
   assert.equal(KB.note(261.63).name, 'C4');

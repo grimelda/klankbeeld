@@ -5,6 +5,7 @@
  *
  * Times are in seconds from the start of the take.
  */
+import { t } from './i18n.js';
 import './dsp.js';
 
 const KB = self.KB;
@@ -106,7 +107,7 @@ export class Take {
       m = this.markIndex[key] = { key: key, seg: s.id, id: a[i], t: t, open: false };
       this.marks.push(m);
     }
-    m.f = a[i + 1]; m.db = a[i + 2]; m.held = !!a[i + 3]; m.root = a[i + 4]; m.n = a[i + 5];
+    m.t = t; m.f = a[i + 1]; m.db = a[i + 2]; m.held = !!a[i + 3]; m.root = a[i + 4]; m.n = a[i + 5];
   }
 
   get end() {
@@ -354,7 +355,7 @@ export function analyse(source, take, config, progress, keep) {
       if (progress) progress(Math.min(1, finished / total));
       if (finished >= total) stop(); else run();
     };
-    worker.onerror = (e) => { worker.terminate(); reject(new Error(e.message || 'The analysis stopped')); };
+    worker.onerror = (e) => { worker.terminate(); reject(new Error(e.message || t('The analysis stopped'))); };
     worker.postMessage({ type: 'start', seg: seg, config: config, skip: 2 * lead / config.hop });
     if (source.length) run(); else stop();
     take.cancel = stop;

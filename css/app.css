@@ -36,7 +36,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 
 /* A wide screen: time runs sideways, so the handles turn with the picture. */
 body.side #axis-db, body.side #axis-time, body.side #divider { cursor: ew-resize; } body.side #axis-hz { cursor: ns-resize; }
-body.side #tuner { left: auto; right: calc(60px + var(--right)); }
+body.side #tuner { left: auto; right: calc(106px + var(--right)); } body.hums:not(.side) #tuner { bottom: 60px; }
 body.side #divider::after { left: 5px; top: 26px; width: 4px; height: 36px; }
 body.side .strip .head { right: auto; bottom: 0; width: 2px; height: auto; }
 
@@ -53,6 +53,8 @@ body.side .strip .head { right: auto; bottom: 0; width: 2px; height: auto; }
 #tuner-text { font-size: 12px; color: rgba(var(--ink), .72); font-variant-numeric: tabular-nums; }
 
 .pill { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); height: 30px; padding: 0 15px; font-size: 13px; border-radius: 15px; background: var(--accent); color: var(--paper); font-weight: 600; }
+#hums { position: absolute; right: calc(52px + var(--right)); bottom: 6px; background: var(--panel); opacity: .5; } #hums.on { opacity: .85; color: var(--accent); }
+.tones { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } .tones td, .tones th { text-align: left; padding: 3px 8px 3px 0; font-weight: 500; font-size: 13px; } .tones th { opacity: .6; font-size: 12px; }
 #eye { position: absolute; right: calc(6px + var(--right)); bottom: 6px; background: var(--panel); opacity: .85; }
 .tools { position: absolute; left: 50%; bottom: 100px; transform: translateX(-50%); display: flex; background: var(--panel); border-radius: 22px; padding: 0 6px; box-shadow: inset 0 0 0 1px rgba(var(--ink), .16); }
 .tools button { height: 36px; padding: 0 11px; font-size: 13px; font-weight: 500; }
@@ -82,7 +84,7 @@ body.side .strip .head { right: auto; bottom: 0; width: 2px; height: auto; }
 #record i { width: 42px; height: 42px; border-radius: 21px; background: #ee4b45; transition: all .18s; }
 #record.on i { width: 22px; height: 22px; border-radius: 5px; }
 
-body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #tuner, body.clean .tools { display: none !important; }
+body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #hums, body.clean #tuner, body.clean .tools { display: none !important; }
 body.clean #eye { background: none; opacity: .4; bottom: calc(10px + var(--bottom)); }
 
 #hint { position: absolute; left: 24px; right: 24px; top: 58%; margin: 0; text-align: center; font-size: 14px; color: rgba(var(--ink), .55); pointer-events: none; }

@@ -1,4 +1,5 @@
 /* File names, WAV, MP3 with album art, and the picture that goes with a sound. */
+import { t } from './i18n.js';
 import { Take, analyse } from './take.js';
 import { analysisConfig, settings } from './settings.js';
 import { getPalette, colourAt, css, makeLut } from './palettes.js';
@@ -70,7 +71,7 @@ function encodeMp3(source, bitrate, progress) {
       w.postMessage({ type: 'pcm', samples: x }, [x.buffer]);
     };
     const fail = (e) => { w.terminate(); reject(e); };
-    w.onerror = (e) => fail(new Error(e.message || 'The MP3 encoder could not start'));
+    w.onerror = (e) => fail(new Error(e.message || t('The MP3 encoder could not start')));
     w.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'error') { fail(new Error(m.message)); return; }
@@ -134,7 +135,7 @@ export function readNotes(buffer) {
 
 /* ---------- The picture ---------- */
 
-const jpegOrPng = (canvas, type) => new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The picture could not be made'))), type, 0.92));
+const jpegOrPng = (canvas, type) => new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error(t('The picture could not be made')))), type, 0.92));
 
 /*
  * The colour curve that suits a finished take: its quiet parts dark but visible,

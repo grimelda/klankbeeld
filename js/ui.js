@@ -1,4 +1,5 @@
 /* Small building blocks for sheets, buttons and messages. */
+import { t } from './i18n.js';
 import { DEFS, PRESETS, settings, change, resetAll } from './settings.js';
 import { PALETTES, makeLut, colourAt, pitchColour, css } from './palettes.js';
 import { paintBlock } from './render.js';
@@ -39,12 +40,12 @@ export function setIcon(button, name) {
 
 let toastTimer = 0;
 export function toast(text, ms) {
-  const t = $('toast');
-  t.textContent = '';
-  t.appendChild(el('span', {}, [text]));
-  t.classList.toggle('on', !!text);
+  const box = $('toast');
+  box.textContent = '';
+  box.appendChild(el('span', {}, [text]));
+  box.classList.toggle('on', !!text);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('on'), ms || 2200);
+  toastTimer = setTimeout(() => box.classList.remove('on'), ms || 2200);
 }
 
 /* ---------- A tap does one thing, holding shows the explanation ---------- */
@@ -98,11 +99,11 @@ function control(d, refresh) {
   if (d.toggle) return el('input', { type: 'checkbox', checked: v, onchange: (e) => set(e.target.checked) });
   if (d.options) {
     return el('select', { onchange: (e) => set(d.options[e.target.selectedIndex][0]) },
-      d.options.map((o) => el('option', { selected: o[0] === v }, [o[1]])));
+      d.options.map((o) => el('option', { selected: o[0] === v }, [t(o[1])])));
   }
   if (d.many) {
     const flip = (x) => { const on = settings[d.id].split(',').filter(Boolean); set(d.many.map((o) => o[0]).filter((k) => (k === x) !== (on.indexOf(k) >= 0)).join(',')); };
-    return el('div', { class: 'tags' }, d.many.map((o) => el('button', { type: 'button', onclick: () => flip(o[0]) }, [o[1]])));
+    return el('div', { class: 'tags' }, d.many.map((o) => el('button', { type: 'button', onclick: () => flip(o[0]) }, [t(o[1])])));
   }
   // What takes work waits until the slider is let go.
   const c = el('input', { type: 'range', min: d.range[0], max: d.range[1], step: d.range[2], value: v,
@@ -120,38 +121,39 @@ export function settingsSheet(info, focusId, actions) {
   const refresh = () => { const i = info(); updates.forEach((f) => f(i)); };
   const button = (label, f) => el('button', { type: 'button', onclick: f }, [label]);
 
-  body.appendChild(el('div', { class: 'choices' }, PRESETS.map((p) => button(p.name, () => { change(p.set); refresh(); }))));
+  body.appendChild(el('div', { class: 'choices' }, PRESETS.map((p) => button(t(p.name), () => { change(p.set); refresh(); }))));
 
   let target = null;
   DEFS.forEach((d) => {
     if (d.group) {
-      const head = el('h3', {}, [d.group]);
+      const head = el('h3', {}, [t(d.group)]);
       if (d.group === 'Analysis') {
         const load = head.appendChild(el('small'));
-        updates.push((i) => { load.textContent = i.load === null ? '' : i.load > 0.7 ? 'too much work for this device' : 'uses ' + (i.load < 0.01 ? 'under 1' : Math.round(i.load * 100)) + '% of one core'; });
+        updates.push((i) => { load.textContent = i.load === null ? '' : i.load > 0.7 ? t('too much work for this device') : i.load < 0.01 ? t('uses under 1% of one core') : t('uses {0}% of one core', Math.round(i.load * 100)); });
       }
-      if (d.group === 'Picture') head.appendChild(button('Fit to this sound', () => { actions.fit(); refresh(); }));
+      if (d.group === 'Picture') head.appendChild(button(t('Fit to this sound'), () => { actions.fit(); refresh(); }));
       body.appendChild(head);
       return;
     }
     if (d.hidden) return;
     const c = control(d, refresh), value = d.range ? el('output') : null, note = el('small');
-    const more = d.more ? el('p', { hidden: true }, [d.more]) : null;
-    c.setAttribute('aria-label', d.label);
-    const name = el(more ? 'button' : 'span', more ? { type: 'button', class: 'name', 'aria-expanded': 'false', onclick: () => { more.hidden = !more.hidden; name.setAttribute('aria-expanded', String(!more.hidden)); } } : { class: 'name' }, [d.label, note]);
+    const more = d.more ? el('p', { hidden: true }, [t(d.more)]) : null;
+    c.setAttribute('aria-label', t(d.label));
+    const name = el(more ? 'button' : 'span', more ? { type: 'button', class: 'name', 'aria-expanded': 'false', onclick: () => { more.hidden = !more.hidden; name.setAttribute('aria-expanded', String(!more.hidden)); } } : { class: 'name' }, [t(d.label), note]);
     const row = el('div', { class: 'row' }, [el('div', { class: 'line' }, [name, d.many ? null : el('span', { class: 'set' }, [value, c])]), d.many ? c : null, more]);
     updates.push((i) => {
       const v = settings[d.id];
-      note.textContent = typeof d.note === 'function' ? d.note(settings, i.rate, i.bins) : d.note;
+      note.textContent = typeof d.note === 'function' ? d.note(settings, i.rate, i.bins) : t(d.note);
       if (d.many) Array.from(c.children).forEach((b, k) => b.setAttribute('aria-pressed', String(v.split(',').indexOf(d.many[k][0]) >= 0)));
       else if (value) { if (c.dataset.busy) return; value.textContent = d.show(v); c.value = v; } else if (d.toggle) c.checked = v; else c.selectedIndex = d.options.findIndex((o) => o[0] === v);
     });
     if (d.id === focusId) { target = row; row.className += ' focus'; if (more) more.hidden = false; }
     body.appendChild(row);
   });
-  body.appendChild(el('h3', {}, ['Share and reset']));
-  body.appendChild(el('div', { class: 'choices' }, [button('Copy settings', actions.copy), button('Save as file', actions.save), button('Load file', actions.load), button('Reset', () => { resetAll(); refresh(); toast('All settings are back to normal'); })]));
-  body.appendChild(el('p', {}, ['Klankbeeld 1.4. MP3s are made with LAME.']));
+  body.appendChild(el('h3', {}, [t('Share and reset')]));
+  body.appendChild(el('div', { class: 'choices' }, [button(t('Copy settings'), actions.copy), button(t('Save as file'), actions.save), button(t('Load file'), actions.load), button(t('Reset'), () => { resetAll(); refresh(); toast(t('All settings are back to normal')); })]));
+  body.appendChild(el('p', {}, ['Klankbeeld 1.5. ', t('MP3s are made with LAME.')]));
+  body.appendChild(el('p', {}, [el('a', { href: 'https://ko-fi.com/sillysystems', target: '_blank', rel: 'noopener' }, [t('Support development financially via Ko-fi')])]));
   refresh();
   const timer = setInterval(refresh, 700);
   return { body: body, target: target, stop: () => clearInterval(timer) };
@@ -171,7 +173,7 @@ export function paletteSheet(sample) {
       x.fillStyle = g;
       x.fillRect(0, 0, c.width, c.height);
     }
-    const b = el('button', { type: 'button', 'aria-pressed': String(p.id === settings.palette), onclick: () => { change({ palette: p.id }); mark(); } }, [c, p.name]);
+    const b = el('button', { type: 'button', 'aria-pressed': String(p.id === settings.palette), onclick: () => { change({ palette: p.id }); mark(); } }, [c, t(p.name)]);
     b.dataset.id = p.id;
     grid.appendChild(b);
     return b;
