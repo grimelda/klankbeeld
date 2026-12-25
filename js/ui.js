@@ -1,5 +1,6 @@
 /* Small building blocks for sheets, buttons and messages. */
-import { t } from './i18n.js';
+import { t, PLAY, appName } from './i18n.js';
+import { isPro, price, upgrade } from './edition.js';
 import { VERSION, DEFS, settings, change, resetAll } from './settings.js';
 import { PALETTES, getPalette, makeLut, colourAt, pitchColour, css, wheelOf } from './palettes.js';
 import { paintBlock } from './render.js';
@@ -127,7 +128,23 @@ export function settingsSheet(info, focusId, actions) {
   const refresh = () => { const i = info(); updates.forEach((f) => f(i)); };
   const button = (label, f) => el('button', { type: 'button', onclick: f }, [label]);
 
-  body.appendChild(el('p', { class: 'intro' }, [t('Klankbeeld is made with love by Silly Sound Systems. Enjoying it?'), ' ', el('a', { href: 'https://ko-fi.com/sillysystems', target: '_blank', rel: 'noopener' }, [t('Buy us a coffee.')])]));
+  const link = (href, label) => el('a', { href: href, target: '_blank', rel: 'noopener' }, [label]), code = 'https://github.com/grimelda/klankbeeld';
+  if (PLAY) {
+    // Google Play allows no link to another way to pay, so no coffee here.
+    body.appendChild(el('p', { class: 'intro' }, [t('{0} is called {1} in Dutch, which means “sound image”.', 'Soundfall', 'Klankbeeld'), ' ', link(code, t('See how it is made on GitHub.'))]));
+    const label = el('span'), cost = el('span', { class: 'cost' }), offer = el('button', { type: 'button', class: 'offer', onclick: upgrade }, [label, cost]), note = el('p', { class: 'intro' });
+    body.appendChild(offer);
+    body.appendChild(note);
+    updates.push(() => {
+      const pro = isPro();
+      offer.hidden = pro;
+      label.textContent = t('Upgrade to Pro');
+      if (!pro) cost.textContent = price();
+      note.textContent = pro ? t('This is Pro. Thank you for your support.') : t('A finer finish for the menus, and a way to support the makers. Everything else is the same.');
+    });
+  } else {
+    body.appendChild(el('p', { class: 'intro' }, [t('Klankbeeld is made with love by Silly Sound Systems. Enjoying it?'), ' ', link('https://ko-fi.com/sillysystems', t('Buy us a coffee.')), ' ', link(code, t('Or contribute on GitHub.'))]));
+  }
 
   let target = null;
   DEFS.forEach((d) => {
@@ -166,7 +183,7 @@ export function settingsSheet(info, focusId, actions) {
   });
   body.appendChild(el('h3', {}, [t('Share and reset')]));
   body.appendChild(el('div', { class: 'choices' }, [button(t('Copy settings'), actions.copy), button(t('Save as file'), actions.save), button(t('Load file'), actions.load), button(t('Reset'), () => { resetAll(); refresh(); toast(t('All settings are back to normal')); })]));
-  body.appendChild(el('p', {}, ['Klankbeeld ' + VERSION + '. ', t('MP3s are made with LAME.')]));
+  body.appendChild(el('p', {}, [appName() + ' ' + VERSION + '. ', t('MP3s are made with LAME.')]));
   refresh();
   const timer = setInterval(refresh, 700);
   return { body: body, target: target, stop: () => clearInterval(timer) };

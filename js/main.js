@@ -1,5 +1,6 @@
 /* Klankbeeld: ties the microphone, the analysis, the picture and the files together. */
 import { t, setLanguage, translatePage } from './i18n.js';
+import { applyEdition } from './edition.js';
 import { VERSION, settings as S, change, onChange, cycle, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS, AVERAGING } from './settings.js';
 import { getPalette, colourAt, css, wheelOf, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
@@ -148,6 +149,7 @@ onChange((ids) => {
   const has = (id) => ids.indexOf(id) >= 0;
   if (has('language')) applyLanguage();
   if (has('palette')) applyPalette();
+  if (has('pro')) applyEdition();
   if (has('graph') || has('graphSize') || has('clean')) stage.layout();
   if (has('hums')) placeControls();
   if (has('clean')) document.body.classList.toggle('clean', S.clean);
@@ -924,6 +926,7 @@ function applyPalette() {
   document.documentElement.style.colorScheme = p.light ? 'light' : 'dark';
   document.querySelector('meta[name=theme-color]').content = css(at(0));
   $('palette-chip').style.background = wheelOf(p);
+  document.body.classList.toggle('light', !!p.light);
 }
 
 let tunerTime = 0, tunerSeen = 0;
@@ -1268,6 +1271,8 @@ if (window.ResizeObserver) new ResizeObserver(() => stage.resize()).observe($('s
 window.addEventListener('resize', () => stage.resize());
 document.documentElement.lang = setLanguage(S.language);
 translatePage(document);
+applyEdition();
+window.addEventListener('shop', applyEdition); // Pro was bought, or returned
 applyPalette();
 stage.resize();
 updateRoute();

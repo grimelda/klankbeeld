@@ -41,6 +41,13 @@ Everything stays on your device.
 - **Switch microphone** and what you heard stays, with a line where the new one starts.
 - **Sound route**: which microphone, at what rate, and whether something filters it.
 
+## On Android
+
+- **Klankbeeld**: the APK is under [Releases](https://github.com/grimelda/klankbeeld/releases/latest).
+- **Soundfall** is the same app for Google Play, under its international name.
+
+Both are built from this repository: see [android](android/README.md).
+
 ## Touch and keys
 
 | Do this | To |
@@ -83,6 +90,7 @@ Meant for current Chrome, Edge, Firefox and Safari, and for Safari from iOS 13.
 | `js/render.js`, `js/palettes.js` | Rows to pixels and curves; colours |
 | `js/features.js` | Finds steady tones, broad peaks and troughs |
 | `js/i18n.js` | The Dutch texts |
+| `js/edition.js` | Klankbeeld or Soundfall, and the Pro look |
 | `js/stage.js` | The main picture and its gestures |
 | `js/files.js`, `js/encode-worker.js` | WAV, MP3, album art and file names |
 | `js/settings.js` | Every setting with its explanation |

@@ -1,7 +1,7 @@
 /* Every setting, its explanation, and where it is kept between visits. */
-import { t } from './i18n.js';
+import { t, PLAY } from './i18n.js';
 
-export const VERSION = '1.8'; // the same as in package.json and sw.js; a test checks it
+export const VERSION = '1.9'; // the same as in package.json and sw.js; a test checks it
 
 const hz = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' Hz';
 const ms = (v) => (v >= 1000 ? (v / 1000).toFixed(1) + ' s' : Math.round(v) + ' ms');
@@ -33,6 +33,7 @@ export const DEFS = [
   { id: 'high', label: 'Highest', def: 24000, notches: true, options: [5000, 10000, 16000, 20000, 24000, 30000, 48000].map((f) => [f, f / 1000 + ' kHz']),
     note: (s, r) => t('This sound reaches {0} kHz', +(r / 2000).toFixed(1)),
     more: 'Where the axis ends. The sound itself stops at half the sampling rate: 24 kHz for the usual 48 kHz. To see more, choose 96 kHz under Sound in and out, with a microphone that can do it.' },
+  { id: 'pro', label: 'Pro look', def: false, toggle: true, own: true, hidden: PLAY, note: 'A finer finish for the menus' },
 
   { group: 'Labels' },
   { id: 'hums', label: 'What stays, on the waterfall', def: true, toggle: true, note: 'Steady tones, peaks and troughs, at its end',

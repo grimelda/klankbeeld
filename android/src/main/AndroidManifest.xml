@@ -10,7 +10,7 @@
         android:allowBackup="true"
         android:enableOnBackInvokedCallback="false"
         android:icon="@mipmap/icon"
-        android:label="Klankbeeld"
+        android:label="@string/name"
         android:theme="@style/App">
         <!-- Turning the phone must not restart the page: that would end a recording. -->
         <activity

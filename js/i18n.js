@@ -123,7 +123,11 @@ export const NL = {
   'Fit to this sound': 'Pas aan op dit geluid', 'too much work for this device': 'te veel werk voor dit apparaat', 'uses under 1% of one core': 'gebruikt minder dan 1% van één kern', 'uses {0}% of one core': 'gebruikt {0}% van één kern',
   'Share and reset': 'Delen en herstellen', 'Copy settings': 'Kopieer instellingen', 'Save as file': 'Bewaar als bestand', 'Load file': 'Laad bestand', 'Reset': 'Herstel',
   'All settings are back to normal': 'Alle instellingen staan weer op normaal', 'MP3s are made with LAME.': 'MP3’s worden gemaakt met LAME.',
-  'Klankbeeld is made with love by Silly Sound Systems. Enjoying it?': 'Klankbeeld is met liefde gemaakt door Silly Sound Systems. Blij mee?', 'Buy us a coffee.': 'Trakteer ons op een koffie.',
+  'Klankbeeld is made with love by Silly Sound Systems. Enjoying it?': 'Klankbeeld is met liefde gemaakt door Silly Sound Systems. Blij mee?', 'Buy us a coffee.': 'Trakteer ons op een koffie.', 'Or contribute on GitHub.': 'Of werk mee op GitHub.',
+  'Pro look': 'Pro-uiterlijk', 'A finer finish for the menus': 'Een fijnere afwerking van de menu’s',
+  '{0} is called {1} in Dutch, which means “sound image”.': '{1} heet in andere talen {0}.', 'See how it is made on GitHub.': 'Bekijk op GitHub hoe het is gemaakt.',
+  'Upgrade to Pro': 'Upgrade naar Pro', 'This is Pro. Thank you for your support.': 'Dit is Pro. Bedankt voor je steun.',
+  'A finer finish for the menus, and a way to support the makers. Everything else is the same.': 'Een fijnere afwerking van de menu’s, en een manier om de makers te steunen. Verder is alles hetzelfde.',
   'Picture': 'Beeld', 'Labels': 'Labels', 'Analysis': 'Analyse', 'Language': 'Taal', 'Automatic': 'Automatisch', 'As your browser, or your own choice': 'Zoals je browser, of je eigen keuze',
   'Brightness': 'Helderheid', 'Lifts quiet sound': 'Tilt zacht geluid op',
   'Moves the middle of the colour curve. The curve works like a compressor: nothing is cut off at either end.': 'Verschuift het midden van de kleurkromme. De kromme werkt als een compressor: aan geen van beide kanten wordt iets afgekapt.',
@@ -167,6 +171,13 @@ export const NL = {
 
 let dutch = false;
 
+/*
+ * The app from Google Play is called Soundfall, except in Dutch. It is told apart by the
+ * shop that Android adds to the page; everywhere else this is Klankbeeld.
+ */
+export const PLAY = typeof self !== 'undefined' && !!self.AndroidShop;
+export const appName = () => (PLAY && !dutch ? 'Soundfall' : 'Klankbeeld');
+
 // 'auto' follows the browser.
 export function setLanguage(id) {
   const wish = id === 'auto' ? (typeof navigator === 'undefined' ? 'en' : navigator.language || 'en') : id;
@@ -175,7 +186,7 @@ export function setLanguage(id) {
 }
 
 export function t(text) {
-  const values = arguments, s = dutch && Object.prototype.hasOwnProperty.call(NL, text) ? NL[text] : text;
+  const values = arguments, s = (dutch && Object.prototype.hasOwnProperty.call(NL, text) ? NL[text] : text).replace(/Klankbeeld/g, appName());
   return values.length < 2 ? s : s.replace(/\{(\d)\}/g, (all, i) => values[+i + 1]);
 }
 

@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
         "wasm", "application/wasm", "webmanifest", "application/manifest+json");
 
     private WebView web;
+    private Shop shop;
     private PermissionRequest microphone;
     private ValueCallback<Uri[]> chosen;
 
@@ -45,6 +46,7 @@ public final class MainActivity extends Activity {
         web.setBackgroundColor(getColor(R.color.night));
         web.setKeepScreenOn(true);
         web.addJavascriptInterface(new Files(this), "AndroidFiles");
+        shop = new Shop(this, web);
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Requests());
         WebSettings s = web.getSettings();
@@ -70,7 +72,14 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        shop.refresh();
+    }
+
+    @Override
     protected void onDestroy() {
+        shop.close();
         web.destroy();
         super.onDestroy();
     }

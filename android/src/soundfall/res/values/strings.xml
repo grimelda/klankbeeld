@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="name">Soundfall</string>
+    <string name="no_shop">Google Play cannot be reached right now. Please try again later.</string>
+    <string name="pending">Your payment is on its way. Pro switches on when it arrives.</string>
+</resources>

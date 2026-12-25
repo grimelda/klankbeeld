@@ -1,0 +1,9 @@
+Klankbeeld (Dutch for "sound image") shows the sound around you as a waterfall of colour, with a sharp response graph above it.
+
+* Exact frequencies, note names and cents, and a tuner
+* Finds steady hums, broad peaks and troughs, with the Q and gain for an equalizer
+* Look back through the last minutes, and pin pieces to compare them
+* Record to MP3 with the waterfall as album art, or to WAV with a picture
+* Fourteen colour palettes, in English and Dutch
+
+It works offline and has no internet permission: what you record stays on your phone.

@@ -1,5 +1,6 @@
 /* File names, WAV, MP3 with album art, and the picture that goes with a sound. */
 import { t } from './i18n.js';
+import { appName } from './i18n.js';
 import { Take, analyse } from './take.js';
 import { analysisConfig, settings } from './settings.js';
 import { getPalette, colourAt, css, makeLut } from './palettes.js';
@@ -19,7 +20,7 @@ const stamp = (t) => Math.floor(t / 60) + 'm' + two(Math.floor(t % 60));
 // Klankbeeld 2026-12-25 12.36 Kitchen speaker 0m42-0m58
 export function fileName(started, title, section) {
   const d = started;
-  return ['Klankbeeld', d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()), two(d.getHours()) + '.' + two(d.getMinutes()),
+  return [appName(), d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()), two(d.getHours()) + '.' + two(d.getMinutes()),
     clean(title || ''), section ? stamp(section[0]) + '-' + stamp(section[1]) : ''].filter(Boolean).join(' ');
 }
 
@@ -96,7 +97,7 @@ function textFrame(id, s) {
 // ID3v2.3 tag: title, date, cover picture, and our notes in a private field.
 export function makeTag(title, date, jpeg, notes) {
   const frames = [].concat(
-    textFrame('TIT2', title), textFrame('TPE1', 'Klankbeeld'), textFrame('TSSE', 'Klankbeeld, LAME'),
+    textFrame('TIT2', title), textFrame('TPE1', appName()), textFrame('TSSE', 'Klankbeeld, LAME'),
     frame('TYER', [ascii('\0' + date.getFullYear())]), frame('TDAT', [ascii('\0' + two(date.getDate()) + two(date.getMonth() + 1))]),
     jpeg ? frame('APIC', [ascii('\0image/jpeg\0\x03\0'), jpeg]) : [],
     frame('PRIV', [ascii('klankbeeld\0'), packNotes(notes)]));
@@ -217,7 +218,7 @@ function fit(ctx, s, width) {
  */
 export async function save(what, format, progress) {
   const name = fileName(what.started, what.title, what.section), src = what.source, seconds = src.length / src.rate;
-  const title = what.title || name.replace(/^Klankbeeld /, '');
+  const title = what.title || name.slice(appName().length + 1);
   const notes = {
     app: 'Klankbeeld', version: 1, title: what.title || '', started: what.started.toISOString(), bookmarks: what.bookmarks || [],
     settings: ['fftSize', 'decimations', 'window', 'interval', 'scale', 'a4', 'palette'].reduce((o, k) => { o[k] = settings[k]; return o; }, {})

@@ -210,3 +210,42 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
   .strip { height: 46px; } body.side .strip { height: auto; } .strip .side { top: 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* The offer in the app from Google Play. */
+.offer { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 40px; margin: 8px 0 4px; padding: 0 13px; border-radius: 10px; font-size: 13.5px; font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
+.offer .cost { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--accent); }
+
+/*
+ * Pro: the same menus with a finer finish. A hairline of brass that catches the light,
+ * engraved sound rings, and headings set like the face of an instrument. The picture
+ * itself is left alone.
+ */
+body.pro { --brass: #d6b87c; --trim: linear-gradient(115deg, #8d6f3e, #e9d3a0 22%, #a98650 46%, #f2e2bb 63%, #94753f 82%, #cfb074); --fill: linear-gradient(#ecd9ad, #c8a566); --rings: rgba(214,184,124,.05); }
+body.pro.light { --brass: #80601f; --trim: linear-gradient(115deg, #6d5120, #b8954f 22%, #7d6029 46%, #c7a661 63%, #6d5120 82%, #9b7b3c); --fill: linear-gradient(#d8b974, #b8924a); --rings: rgba(128,96,31,.07); }
+.pro #sheet, .pro #popup { border: 1px solid transparent; background:
+  repeating-radial-gradient(circle at 100% 0, var(--rings) 0 1px, transparent 1px 9px) padding-box,
+  linear-gradient(var(--panel), var(--panel)) padding-box, var(--trim) border-box; }
+.pro #sheet { border-bottom: 0; }
+.pro #sheet-head { position: relative; padding-top: 5px; padding-bottom: 4px; }
+.pro #sheet-head::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 0; height: 1px; background: var(--trim); opacity: .55; }
+.pro #sheet h2 { font: 500 18px/1.3 "Iowan Old Style", "Palatino Linotype", Palatino, "Noto Serif", Georgia, serif; letter-spacing: .01em; }
+.pro #sheet h3 { display: flex; align-items: center; color: var(--brass); font-size: 10.5px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; }
+.pro #sheet h3::after { content: ""; flex: 1; order: 1; height: 1px; margin-left: 12px; background: linear-gradient(90deg, var(--brass), transparent); opacity: .5; }
+.pro #sheet h3 > * { order: 2; letter-spacing: 0; text-transform: none; }
+.pro #sheet h3 > small { order: 0; }
+.pro .row { border-top-color: transparent; background: linear-gradient(90deg, rgba(var(--ink), .1), transparent 85%) 0 0 / 100% 1px no-repeat; }
+.pro h3 + .row { background: none; }
+.pro #sheet .row.focus { background: rgba(var(--ink), .06); }
+.pro .row output, .pro .tags button[aria-pressed=true], .pro .item .act, .pro .intro a, .pro .choices button.on { color: var(--brass); }
+.pro .tags button[aria-pressed=true] { background: none; box-shadow: inset 0 0 0 1px var(--brass); }
+.pro .choices button { border-radius: 14px; padding: 4px 12px; }
+.pro .choices button.on { box-shadow: inset 0 0 0 1px var(--brass); }
+.pro .row input[type=range], .pro #seek { accent-color: var(--brass); }
+.pro .compact input.notched::-webkit-slider-thumb { background: var(--fill); }
+.pro .compact input.notched::-moz-range-thumb { background: var(--fill); }
+.pro .row input[type=checkbox]:checked { background: var(--fill); }
+.pro #popup .save { background: var(--fill); color: #1c1407; }
+.pro #record { border: 2.5px solid transparent; box-shadow: none; background: linear-gradient(var(--paper), var(--paper)) padding-box, var(--trim) border-box; }
+.pro #palette-chip { box-shadow: 0 0 0 1.5px var(--brass); }
+.pro .pots button[aria-pressed=true] i { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--brass); }
+.pro .swatches canvas { box-shadow: 0 0 0 1px var(--brass); }
