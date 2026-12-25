@@ -18,3 +18,6 @@ adb exec-out screencap -p > shots/4-sideways.png
 node .github/try.mjs after
 adb shell input keyevent 4; sleep 2; adb shell pidof $P; adb shell dumpsys activity activities | grep -m1 -i resumed
 adb logcat -d | grep -iE "klankbeeld|chromium.*(error|console)|AndroidRuntime" | tail -60
+set +x
+sudo apt-get install -y -q imagemagick >/dev/null 2>&1
+convert shots/*.png -resize 640x640 +append -quality 75 all.jpg; echo SHOT; base64 -w 3000 all.jpg | sed 's/^/B64:/'

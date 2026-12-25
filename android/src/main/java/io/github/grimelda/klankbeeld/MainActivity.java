@@ -65,6 +65,7 @@ public final class MainActivity extends Activity {
             });
         }
         setContentView(frame);
+        web.requestFocus(); // copying settings needs it
         web.loadUrl("https://" + HOST + "/index.html");
     }
 

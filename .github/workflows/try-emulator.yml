@@ -10,8 +10,6 @@ jobs:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - run: |
-          git config user.name x; git config user.email x@x
-          git merge --no-edit origin/claude/project-thread-6ozcj6
           cd android && ./gradlew --no-daemon --console=plain assembleDebug assembleRelease
           ls -l build/outputs/apk/*/*.apk; unzip -l build/outputs/apk/release/*.apk
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
