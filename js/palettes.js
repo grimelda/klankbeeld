@@ -5,6 +5,10 @@
  */
 
 export const PALETTES = [
+  // The two well-known scales of matplotlib (public domain, CC0), on a black silence and with a white peak.
+  // They are bright by nature; deep keeps quiet sound in their dark end.
+  { id: 'plasma', name: 'Plasma', deep: 1.7, note: '#8ff0e6', stops: ['#020106', '#0d0887', '#43039e', '#6a00a8', '#8f0da4', '#b12a90', '#cc4778', '#e16462', '#f1834c', '#fca636', '#fcce25', '#f0f921', '#fffff2'] },
+  { id: 'viridis', name: 'Viridis', deep: 1.7, note: '#ffb3a1', stops: ['#030106', '#440154', '#482576', '#414487', '#355f8d', '#2a788e', '#21918c', '#22a884', '#42be71', '#7ad151', '#bddf26', '#fde725', '#fffff2'] },
   // Here the colour follows the pitch; the stops only dress the buttons and lines.
   { id: 'spectrum', name: 'Synesthesia', note: '#ffffff', byPitch: true, stops: ['#020206', '#12123a', '#2b3fa8', '#4b8cf2', '#9fd8f5', '#ffffff'] },
   { id: 'deep-water', name: 'Deep water', note: '#ffb870', stops: ['#04070e', '#0a1c36', '#0d4562', '#1b8488', '#7acbab', '#f4f7dc'] },
@@ -82,7 +86,7 @@ export function tone(db, look) {
 export const HUES = 128;
 const LOW = 30, HIGH = 16000;
 // Hue in degrees, from violet lows by way of blue, green and yellow to red highs.
-const WHEEL = [308, 288, 266, 246, 212, 172, 146, 124, 102, 80, 58, 38, 22];
+const WHEEL = [308, 288, 266, 244, 210, 170, 144, 122, 108, 98, 84, 54, 26];
 
 // Which of the hues belongs to a frequency. A pitch keeps its colour at any zoom.
 export function hueOf(f) {
@@ -147,7 +151,7 @@ export function makeLut(palette, look) {
   const hues = palette.byPitch ? HUES : 1, lut = new Uint32Array(LUT_SIZE * hues), all = hues > 1 ? pitchColours() : null;
   for (let i = 0; i < LUT_SIZE; i++) {
     const x = tone(MIN - MIN * i / (LUT_SIZE - 1), look);
-    if (!all) { const c = colourAt(palette, x); lut[i] = (255 << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0; continue; }
+    if (!all) { const c = colourAt(palette, Math.pow(x, palette.deep || 1)); lut[i] = (255 << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0; continue; }
     const p = x * (STEPS - 1), n = Math.min(STEPS - 2, Math.floor(p)), u = p - n;
     for (let h = 0; h < hues; h++) {
       const o = (h * STEPS + n) * 3, mix = (k) => Math.round(all[o + k] + (all[o + k + 3] - all[o + k]) * u);

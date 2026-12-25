@@ -5,7 +5,7 @@ globalThis.self = globalThis;
 await import('../js/dsp.js');
 const { Take } = await import('../js/take.js');
 const { longAverage, findHums, findShape } = await import('../js/features.js');
-const { tone, hueOf, makeLut, getPalette, LUT_SIZE, HUES } = await import('../js/palettes.js');
+const { tone, colourAt, PALETTES, hueOf, makeLut, getPalette, LUT_SIZE, HUES } = await import('../js/palettes.js');
 const KB = globalThis.KB, RATE = 48000;
 
 let seed = 5;
@@ -104,4 +104,14 @@ test('colour by pitch: black to white for every pitch, always lighter when loude
     if (h) for (let i = 0; i < LUT_SIZE; i += 64) for (const k of [0, 8, 16]) assert.ok(Math.abs((row[i] >> k & 255) - (lut[(h - 1) * LUT_SIZE + i] >> k & 255)) < 30, 'jump at hue ' + h);
   }
   assert.ok(hueOf(60) < hueOf(500) && hueOf(500) < hueOf(5000));
+});
+
+test('every palette runs evenly from its silence to its peak', () => {
+  const light = (c) => 0.2126 * Math.pow(c[0] / 255, 2.2) + 0.7152 * Math.pow(c[1] / 255, 2.2) + 0.0722 * Math.pow(c[2] / 255, 2.2);
+  PALETTES.forEach((p) => {
+    for (let x = 0.05; x <= 1; x += 0.05) {
+      const step = light(colourAt(p, x)) - light(colourAt(p, x - 0.05));
+      assert.ok((p.light ? -step : step) > -0.002, p.name + ' turns back at ' + x.toFixed(2));
+    }
+  });
 });
