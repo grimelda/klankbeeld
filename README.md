@@ -103,6 +103,13 @@ calibrated sound pressure.
 
 MP3 encoding uses LAME, built from source; see `vendor/README.md`.
 
+## Licence
+
+Copyright (C) 2026 grimelda. Klankbeeld and Soundfall are free software under the
+[GNU General Public License, version 3](LICENSE): use, study, change and share them, and
+keep what you make from them open under the same licence. There is no warranty. LAME, in
+`vendor/`, has its own licence, the LGPL.
+
 ## Credits
 
 Created by [grimelda](https://github.com/grimelda), who came up with Klankbeeld and
