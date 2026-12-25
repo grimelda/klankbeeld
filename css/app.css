@@ -47,8 +47,8 @@ body.side .strip .head { right: auto; bottom: 0; width: 2px; height: auto; }
 #tuner { position: absolute; left: calc(10px + var(--left)); bottom: 8px; width: 146px; padding: 6px 12px 8px; cursor: pointer; border-radius: 14px; background: var(--panel); box-shadow: inset 0 0 0 1px rgba(var(--ink), .1); } #tuner.quiet > * { opacity: .4; }
 #offer { background: var(--panel); color: rgb(var(--ink)); box-shadow: inset 0 0 0 1px rgba(var(--ink), .3); font-weight: 500; animation: come .3s; } #offer b { color: var(--accent); margin-left: 5px; } @keyframes come { 0% { opacity: 0; } }
 #tuner-top { display: flex; align-items: baseline; justify-content: space-between; }
-#tuner-note { display: flex; font-size: 26px; line-height: 30px; font-weight: 700; color: var(--note); }
-#tuner-note b { font-weight: 700; -webkit-text-stroke: 1px currentColor; }
+#tuner-note { display: flex; font-size: 26px; line-height: 30px; font-weight: 700; }
+#tuner-note b { font-weight: 600; }
 #tuner-note span { display: flex; flex-direction: column; justify-content: space-between; margin-left: 1px; font-size: 13px; line-height: 14px; font-weight: 400; }
 #tuner-note sup, #tuner-note sub { font-size: inherit; line-height: inherit; vertical-align: baseline; min-height: 14px; }
 #tuner-scale { position: relative; height: 14px; margin: 2px 0; background: linear-gradient(rgba(var(--ink), .25), rgba(var(--ink), .25)) center/100% 1px no-repeat; }

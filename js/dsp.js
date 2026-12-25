@@ -533,6 +533,7 @@
     // Follows the pitch of a voice; returns its track while it sounds.
     sing(t, v, found) {
       let k = this.tracks.find(function (x) { return x.voice; });
+      if (!v || v.fit < 0.85 || v.f > 700) v = this.whistle(found) || v;
       if (v && v.fit > (k ? 0.75 : 0.85) && v.db > -80) {
         const p = { f: v.f, db: v.db, df: 3 }, far = k ? Math.abs(cents(p.f, k.raw)) : 0;
         // While it rests, the spectrum reads it more exactly.
@@ -542,14 +543,17 @@
         if (k && far > 250 && ++k.slips < 3) { k.last = t; return k; }
         // While a string is let go or the next one is struck, the sound hardly repeats and
         // its pitch means little: the note keeps the pitch it had.
+        // A whistle that dies away wobbles in pitch; what counts is how it sounded.
+        if (k && v.pure && far <= 250 && p.db < k.loud - 12 && ++k.blurs < 6) { k.last = t; return k; }
         if (k && k.still && far <= 250 && v.fit < k.fit - 0.06 && ++k.blurs < 6) { k.last = t; return k; }
         if (k && far > 250) { this.drop(k); k = null; }
-        if (k) this.follow(k, t, p); else { k = this.start(t, p); k.voice = true; k.vouched = 0; k.looks = 0; k.fit = v.fit;
+        if (k) this.follow(k, t, p); else { k = this.start(t, p); k.voice = true; k.vouched = 0; k.looks = 0; k.fit = v.fit; k.loud = v.db;
           // Right after a note its overtone may ring on alone; that has to last longer to be a note.
           const was = this.sung, n = was && t - was.t < 0.3 ? p.f / was.f : 0;
           k.echo = n > 1.5 && Math.abs(cents(n, Math.round(n))) < 40 && p.db < was.db + 3;
         }
         k.slips = k.blurs = 0;
+        k.pure = !!v.pure; k.loud = Math.max(k.loud - 0.5, p.db);
         k.fit += (v.fit - k.fit) * 0.3;
         if (k.held && !k.echo) this.sung = { t: t, f: k.mean, db: k.db };
         k.looks++;
@@ -561,6 +565,19 @@
         k.real = k.vouched > 0.3;
       }
       return k && t - k.last <= 0.1 ? k : null;
+    }
+
+    // A whistle is nearly one pure tone, too high for the pitch of a voice. Where one
+    // high peak stands alone, apart from its overtones, that is what sounds.
+    whistle(found) {
+      let top = null;
+      found.forEach(function (q) { if (!top || q.db > top.db) top = q; });
+      if (!top || top.f < 700 || top.f > 5000) return null;
+      const alone = found.every(function (q) {
+        const n = Math.round(q.f / top.f);
+        return q === top || q.db < top.db - 15 || n > 1 && q.db < top.db - 6 && Math.abs(cents(q.f, n * top.f)) < 60;
+      });
+      return alone ? { f: top.f, fit: 1, db: top.db, pure: true } : null;
     }
 
     start(t, p) {
@@ -664,7 +681,7 @@
       const past = k.past;
       past.push({ t: t, c: cents(p.f, 1), db: p.db });
       while (past[0].t < t - TAIL) past.shift();
-      const run = k.voice && !k.echo ? this.flat(past, t) : null;
+      const run = k.voice && !k.echo ? (k.pure ? this.flat(past, t, 0.14, 75) : this.flat(past, t, STILL, LEVEL)) : null;
       // A string or a key jumps from note to note and stays there: a new note at once,
       // without waiting for the average to follow. A voice that wavers or slides never
       // lies this still.
@@ -688,15 +705,15 @@
       }
       k.anchor *= Math.pow(2, (now - cents(k.anchor, 1)) / 1200 * Math.min(1, this.dt / 0.4));
       // Low notes come from a longer slice of sound, so give them longer to settle.
-      if (run) k.held = k.still = true;
-      if (!k.held && t - k.steady >= (k.voice ? 0.22 : Math.max(this.cfg.holdMs / 1000, 1 / p.df)) - 1e-6 && (k.voice || this.even(k, t))) k.held = true;
+      if (run) { k.held = true; k.still = !k.pure; }
+      if (!k.held && !(k.voice && k.pure) && t - k.steady >= (k.voice ? 0.22 : Math.max(this.cfg.holdMs / 1000, 1 / p.df)) - 1e-6 && (k.voice || this.even(k, t))) k.held = true;
     }
 
     // The readings of the last moment, when they all lie at one pitch: { c, n }.
-    flat(past, t) {
+    flat(past, t, still, level) {
       let lo = Infinity, hi = -Infinity, sum = 0, n = 0;
-      for (let i = past.length - 1; i >= 0 && past[i].t > t - STILL - 1e-6; i--) { const c = past[i].c; lo = Math.min(lo, c); hi = Math.max(hi, c); sum += c; n++; }
-      return n >= 4 && n * this.dt > 0.95 * STILL && hi - lo < LEVEL ? { c: sum / n, n: n } : null;
+      for (let i = past.length - 1; i >= 0 && past[i].t > t - still - 1e-6; i--) { const c = past[i].c; lo = Math.min(lo, c); hi = Math.max(hi, c); sum += c; n++; }
+      return n >= 4 && n * this.dt > 0.95 * still && hi - lo < level ? { c: sum / n, n: n } : null;
     }
 
     // Which part of all sound a tone is, with its overtones.

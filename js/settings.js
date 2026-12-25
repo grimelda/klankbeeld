@@ -1,7 +1,7 @@
 /* Every setting, its explanation, and where it is kept between visits. */
 import { t } from './i18n.js';
 
-export const VERSION = '1.7'; // the same as in package.json and sw.js; a test checks it
+export const VERSION = '1.8'; // the same as in package.json and sw.js; a test checks it
 
 const hz = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' Hz';
 const ms = (v) => (v >= 1000 ? (v / 1000).toFixed(1) + ' s' : Math.round(v) + ' ms');
@@ -35,9 +35,9 @@ export const DEFS = [
     more: 'Where the axis ends. The sound itself stops at half the sampling rate: 24 kHz for the usual 48 kHz. To see more, choose 96 kHz under Sound in and out, with a microphone that can do it.' },
 
   { group: 'Labels' },
-  { id: 'hums', label: 'Steady tones', def: true, toggle: true, note: 'With peaks and troughs, at the end of the waterfall',
+  { id: 'hums', label: 'What stays, on the waterfall', def: true, toggle: true, note: 'Steady tones, peaks and troughs, at its end',
     more: 'A line marks a tone that never stops, such as mains hum, a fan or a transformer. A ∧ marks a broad peak, a ∨ a trough. Tones are looked for in the quiet moments of the sound on screen, at least the last 20 seconds. Hold the button in the corner for a list with the Q and gain of each.' },
-  { id: 'steady', label: 'Peaks and troughs', def: true, toggle: true, note: 'The broad shape, on the graph',
+  { id: 'steady', label: 'What stays, on the graph', def: true, toggle: true, note: 'The same finds, at their place on the line',
     more: 'Splits the average of the last 20 seconds into the bands of a parametric equalizer. The small number is the Q to dial in: higher is narrower. Three to eight are shown, the clearest first; a fainter label is less certain. Point at one for its gain.' },
   { id: 'notes', label: 'Notes on the waterfall', def: true, toggle: true, note: 'Named for the pitch it settles on' },
   { id: 'graphNotes', label: 'Notes on the graph', def: true, toggle: true, note: 'Beside the frequency' },
