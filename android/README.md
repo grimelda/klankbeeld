@@ -12,6 +12,7 @@ side by side:
 | Pro look | A switch in the settings | A one-time purchase |
 | Settings mention | Ko-fi and GitHub | The Dutch name, GitHub and the upgrade |
 | Libraries | None | Google Play Billing |
+| Internet | No permission | Only for the purchase; the page itself stays offline |
 
 Pro is only a finer finish of the menus (`body.pro` in `css/app.css`), never a feature.
 What differs is in `src/klankbeeld` and `src/soundfall`; the page itself notices the shop

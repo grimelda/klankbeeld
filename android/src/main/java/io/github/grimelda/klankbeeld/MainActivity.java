@@ -54,6 +54,7 @@ public final class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
+        s.setBlockNetworkLoads(true); // the page is in the app; Soundfall is online only for its shop
         s.setAllowContentAccess(true); // files picked with Open
 
         FrameLayout frame = new FrameLayout(this);
