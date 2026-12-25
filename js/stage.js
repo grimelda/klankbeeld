@@ -94,11 +94,13 @@ export class Stage {
     this.setRange(this.f0, this.f1);
   }
 
-  maxFreq() {
-    const half = (this.take ? this.take.rate : 48000) / 2;
-    return half > 24000 ? half : Math.min(20000, half);
+  // The limits come from the settings. Dragging an end of the axis goes past them, down
+  // to 1 Hz and up to 30 kHz, until the next reset.
+  maxFreq() { return Math.max(S.high, this.reach ? this.reach.high : 0); }
+  minFreq() {
+    const lo = Math.min(S.low, this.reach ? this.reach.low : 1e9);
+    return S.scale === 'linear' && lo <= 20 ? 0 : lo;
   }
-  minFreq() { return S.scale === 'linear' ? 0 : 20; }
 
   get view() { return { f0: this.f0, f1: this.f1, linear: S.scale === 'linear' }; }
 
@@ -115,7 +117,7 @@ export class Stage {
     }
     this.f0 = f0; this.f1 = Math.min(hi, f1);
   }
-  resetRange() { this.setRange(this.minFreq(), this.maxFreq()); }
+  resetRange() { this.reach = null; this.setRange(this.minFreq(), this.maxFreq()); }
 
   // Moves the view by a part of its width without changing the zoom.
   panFrom(start, part) {
@@ -132,6 +134,9 @@ export class Stage {
    */
   dragAxis(start, from, to) {
     const linear = S.scale === 'linear', u = linear ? (f) => f : Math.log, f = linear ? (v) => v : Math.exp;
+    const now = this.reach || { low: S.low, high: S.high }, half = this.take ? this.take.rate / 2 : 24000;
+    if (from < 0.2) this.reach = { low: 1, high: now.high };
+    if (from > 0.8) this.reach = { low: now.low, high: Math.max(30000, half, S.high) };
     const lo = u(this.minFreq()), hi = u(this.maxFreq());
     let a = u(Math.max(this.minFreq(), start.f0)), b = u(start.f1);
     const g = a + (b - a) * from, x = Math.min(0.98, Math.max(0.02, to));
@@ -142,6 +147,9 @@ export class Stage {
       if (a < lo) { a = lo; upper(); } else if (b > hi) { b = hi; lower(); }
     }
     this.setRange(f(Math.max(lo, a)), f(Math.min(hi, b)));
+    // Only as far as it was dragged.
+    if (from < 0.2) this.reach = { low: Math.max(1, Math.min(now.low, this.f0)), high: now.high };
+    if (from > 0.8) this.reach = { low: now.low, high: Math.max(now.high, this.f1) };
   }
   // Zooms by k (above 1 is out) around position x, from 0 to 1.
   zoomFrom(start, x, k) {
@@ -224,7 +232,7 @@ export class Stage {
   /* ---------- drawing ---------- */
 
   frame(now) {
-    const dt = Math.min(0.1, (now - (this.last || now)) / 1000);
+    const dt = Math.max(0, Math.min(0.1, (now - (this.last || now)) / 1000));
     this.last = now;
     const ctx = this.ctx, take = this.take, d = this.dpr;
     if (!this.W || !take) return;
@@ -326,7 +334,7 @@ export class Stage {
       for (let f = Math.ceil(v.f0 / step) * step; f <= v.f1; f += step) out.push({ f: f, s: label(f), strong: true });
       return out;
     }
-    for (let p = 10; p < v.f1; p *= 10) [1, 2, 3, 4, 5, 6, 7, 8, 9].forEach((k) => {
+    for (let p = 1; p < v.f1; p *= 10) [1, 2, 3, 4, 5, 6, 7, 8, 9].forEach((k) => {
       if (k * p >= v.f0 && k * p <= v.f1) out.push({ f: k * p, s: label(k * p), strong: k === 1 || k === 2 || k === 5 });
     });
     return out;
@@ -475,7 +483,7 @@ export class Stage {
           return this.gy(slow[at] + (item.kind === 'dip' ? -16 : 13), scale);
         });
       }
-      if (S.notes) this.drawLiveNotes(ctx, main, scale);
+      this.drawTones(ctx, main, scale);
     }
     // Which colour each level has in the waterfall.
     const hue = this.palette.byPitch ? hueOf(this.cursor ? freqAt(view, this.cursor.x / W) : 200) * LUT_SIZE : 0;
@@ -522,8 +530,9 @@ export class Stage {
 
   isHum(f) { return S.steady && this.steady.list.some((x) => x.kind === 'hum' && x.times >= 3 && Math.abs(x.f / f - 1) < 0.02); }
 
-  // The name of the note that sounds now, beside the tip of its needle.
-  drawLiveNotes(ctx, c, scale) {
+  // The frequency of each tone that sounds now, beside the tip of its needle, and its
+  // note after it for who wants that.
+  drawTones(ctx, c, scale) {
     const p = this.take.peaksAt(this.t);
     if (!p) return;
     const list = [];
@@ -538,12 +547,16 @@ export class Stage {
       const y = this.gy(tip, scale);
       if (m.n > 1 || used.some((u) => Math.abs(u - x) < 34)) return; // overtones speak for themselves
       used.push(x);
-      const note = KB.note(m.f, S.a4);
-      const p = this.spot(x, y), alpha = Math.min(1, S.strength * 1.4);
+      const p = this.spot(x, y), alpha = Math.min(1, S.strength * 1.4), hz = formatHz(m.f, true);
       this.flat(ctx);
+      ctx.font = '600 12px ' + FONT;
+      const w = ctx.measureText(hz).width, note = S.graphNotes ? KB.note(m.f, S.a4) : null, all = w + (note ? 7 + this.noteText(ctx, note, 0, 0, 0, 14) : 0);
       // Beside an upright needle, above a lying one.
-      if (this.side) this.noteText(ctx, note, NEWEST_LEFT ? Math.max(5, p.x + 2) : Math.min(p.x, this.H - 2) - this.noteText(ctx, note, 0, 0, 0, 14), Math.max(14, p.y - 13), alpha, 14);
-      else this.noteText(ctx, note, p.x + 7, Math.max(14, p.y), alpha, 14);
+      const left = this.side ? (NEWEST_LEFT ? Math.max(5, p.x + 2) : Math.min(p.x, this.H - 2) - all) : p.x + 7 + all > this.W ? p.x - 7 - all : p.x + 7;
+      const top = Math.max(14, this.side ? p.y - 13 : p.y);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      this.text(ctx, hz, left, top, alpha, 600, 12);
+      if (note) this.noteText(ctx, note, left + w + 7, top, alpha, 14);
       this.turned(ctx);
     });
   }
@@ -611,8 +624,17 @@ export class Stage {
   drawCursor(ctx) {
     const c = this.cursor;
     if (!c || c.x < 0 || c.x > this.W || c.y < 0 || c.y > this.H) return;
-    ctx.fillStyle = `rgba(${this.ink},0.45)`;
-    ctx.fillRect(Math.round(c.x), 0, 1, this.H);
+    // A wide, clear band that lifts what is under it instead of covering it.
+    const light = this.palette.light, u = Math.round(c.x), band = 11;
+    ctx.fillStyle = `rgba(${this.ink},${light ? 0.03 : 0.045})`;
+    ctx.fillRect(u - band / 2, 0, band, this.H);
+    ctx.globalCompositeOperation = light ? 'color-burn' : 'color-dodge';
+    ctx.fillStyle = light ? 'rgb(195,195,195)' : 'rgb(105,105,105)';
+    ctx.fillRect(u - band / 2, 0, band, this.H);
+    ctx.globalCompositeOperation = 'source-over';
+    // The exact place, only on the axis.
+    ctx.fillStyle = `rgba(${this.ink},0.9)`;
+    if (this.axisH) ctx.fillRect(u, this.graphH, 1, 5);
     this.flat(ctx);
     const p = this.spot(c.x, c.y), right = this.side ? this.H : this.W;
     const r = this.readout(), wide = (s) => ctx.measureText(s).width;

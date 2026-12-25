@@ -172,7 +172,7 @@ export async function drawPicture(source, o, progress) {
   const take = new Take(source.rate);
   await analyse(source, take, c, progress).done;
   const palette = getPalette(settings.palette), l = fitLook(take);
-  const linear = settings.scale === 'linear', view = { f0: linear ? 0 : 20, f1: Math.min(20000, source.rate / 2), linear: linear };
+  const linear = settings.scale === 'linear', view = { f0: linear ? 0 : settings.low, f1: Math.min(settings.high, source.rate / 2), linear: linear };
   paintBlock(plot, take, view, 0, Math.max(0.01, take.end), makeLut(palette, { mid: l.mid - settings.brightness, width: l.width / settings.contrast }), settings.sharpness, true);
 
   const ctx = canvas.getContext('2d'), ink = css(colourAt(palette, 1)), dim = css(colourAt(palette, 1), 0.6);

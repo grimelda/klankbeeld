@@ -15,14 +15,16 @@ Everything stays on your device.
 - **Response graph** that shows the bare, instant sound, where a note is a needle. Fainter
   lines hold the loudest raw level of the last 3, 20 and 120 seconds. Smoothing lays a calm
   line on top; the raw sound stays visible.
-- **Exact frequency** with note, cents and level wherever you point.
+- **Frequency first**: each tone on the graph shows its hertz, and its note too if you switch
+  that on. Point anywhere for the exact frequency, note, cents and level. The axis goes from
+  1 Hz to 30 kHz, as far as the microphone reaches.
 - **What stays**: steady hums, broad peaks and dips are found over 20 seconds and marked
   on the graph. Point at one to read its gain and Q.
 - **Notes**: a held tone gets one small name where it begins, with cents as a raised flat
   or sharp. The letter is an outline that fills with colour as you get in tune. A tuner shows the strongest one.
 - **Look back** through the last 10 minutes, select a stretch, bookmark it, or pin it as
   a strip to compare its tone with other sounds.
-- **Record**, hear it back with a cursor over its picture, and save it to MP3 with the waterfall as album art, or to WAV with a PNG or JPG. Open
+- **Record** and watch it fill in, name it meanwhile, hear it back with a cursor over its picture, and save it to MP3 with the waterfall as album art, or to WAV with a PNG or JPG. Open
   such a file in Klankbeeld and it is a living waterfall again, bookmarks included.
 - **Settings** of one line each, which you can copy or save as a file, and load again.
 - **Sound route**: which microphone, at what rate, and whether something filters it.

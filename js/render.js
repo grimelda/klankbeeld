@@ -114,51 +114,102 @@ export class Painter {
   }
 }
 
+const BUDGET = 7;            // milliseconds of painting per frame while the picture changes
+
 /*
- * The flowing picture. The canvas is used as a ring: a pixel row is painted once
- * and then only moves, until the view changes.
+ * The flowing picture. A canvas is used as a ring: a pixel row is painted once and
+ * then only moves, until the view changes. Repainting all of it takes several frames.
+ * Meanwhile the last finished picture is shown stretched into place, on top of a
+ * coarse one for the parts it does not reach, so dragging an axis stays fluent.
  */
 export class Waterfall {
   constructor() {
-    this.canvas = document.createElement('canvas');
-    this.ctx = this.canvas.getContext('2d', { alpha: false });
+    this.ring = this.makeRing();
+    this.back = this.makeRing();
+    this.coarse = document.createElement('canvas');
     this.painter = new Painter();
-    this.key = '';
+    this.cost = 0.05;          // milliseconds per painted row, measured
+  }
+
+  makeRing() {
+    const canvas = document.createElement('canvas');
+    return { canvas: canvas, ctx: canvas.getContext('2d', { alpha: false }), key: '', look: '', ids: new Float64Array(0), whole: false };
   }
 
   // Shows the rows up to number `top`, each lasting px seconds, newest at the top.
   draw(target, take, view, top, px, lut, lutKey, x, y, w, h, sharp) {
     this.painter.sharp = sharp || 0;
     if (w < 1 || h < 1) return;
-    if (this.canvas.width !== w || this.canvas.height !== h) {
-      this.canvas.width = w; this.canvas.height = h;
-      this.ids = new Float64Array(h);
-      this.key = '';
+    const look = [take.key, take.version, lutKey, sharp, view.linear, w, h].join('|'), key = [look, view.f0, view.f1, px].join('|');
+    const fresh = key !== this.ring.key;
+    if (fresh) {
+      if (this.ring.whole) { const r = this.ring; this.ring = this.back; this.back = r; }
+      const r = this.ring;
+      if (r.canvas.width !== w || r.canvas.height !== h) { r.canvas.width = w; r.canvas.height = h; r.ids = new Float64Array(h); }
+      r.ids.fill(NaN);
+      Object.assign(r, { key: key, look: look, view: { f0: view.f0, f1: view.f1, linear: view.linear }, px: px, whole: false });
     }
-    const key = [take.key, take.version, view.f0, view.f1, view.linear, px, lutKey, sharp].join('|');
-    if (key !== this.key) { this.ids.fill(NaN); this.key = key; }
-    const slot = (k) => h - 1 - (((k % h) + h) % h);
-    let run = [];
-    const flush = () => {
-      if (!run.length) return;
-      const image = this.ctx.createImageData(w, run.length), out = new Uint32Array(image.data.buffer);
-      const start = slot(run[0]) - (run.length - 1);
-      run.forEach((k, i) => { this.painter.paint(take, view, w, k * px, px, lut, out, (run.length - 1 - i) * w); this.ids[slot(k)] = k; });
-      this.ctx.putImageData(image, 0, start);
-      run = [];
-    };
-    for (let k = top - h + 1; k <= top; k++) {
-      if (this.ids[slot(k)] === k) { flush(); continue; }
-      if (run.length && slot(k) !== slot(run[run.length - 1]) - 1) flush();
-      run.push(k);
+    const r = this.ring, slot = (k) => h - 1 - (((k % h) + h) % h), missing = [];
+    for (let k = top; k > top - h; k--) if (r.ids[slot(k)] !== k) missing.push(k);
+
+    const all = this.back.look !== look || missing.length * this.cost < BUDGET * 1.3;
+    // A picture that changes again next frame is not worth the start of a sharp one.
+    const count = all ? missing.length : fresh ? 0 : Math.max(8, Math.floor(BUDGET / this.cost));
+    if (count) this.fill(r, take, view, missing.slice(0, count), px, lut, w, slot);
+    r.top = top;
+    r.whole = count >= missing.length;
+    if (r.whole) { this.show(target, r, x, y, w, h, 1, 0, w); return; }
+
+    target.save();
+    target.beginPath(); target.rect(x, y, w, h); target.clip();
+    const at = (t) => y + top + 1 - t / px, b = this.back, x0 = x + xAt(view, b.view.f0) * w, x1 = x + xAt(view, b.view.f1) * w;
+    const newest = at((b.top + 1) * b.px), oldest = at((b.top + 1 - h) * b.px);
+    // Where the last picture does not reach: everything, or only some rows.
+    const sides = x0 > x + 0.5 || x1 < x + w - 0.5, from = !sides && newest <= y + 0.5 ? Math.min(h, Math.max(0, Math.floor(oldest - y))) : 0;
+    const to = !sides && oldest >= y + h - 0.5 ? Math.max(0, Math.min(h, Math.ceil(newest - y))) : h;
+    if (to > from) this.rough(target, take, view, top, px, lut, x, y, w, from, to);
+    this.show(target, b, x, newest, w, h, b.px / px, x0 - x, x1 - x0);
+    for (let k = top; k > top - h; k--) {
+      if (r.ids[slot(k)] !== k) continue;
+      const first = k;
+      while (k - 1 > top - h && r.ids[slot(k - 1)] === k - 1 && slot(k - 1) === slot(k) + 1) k--;
+      target.drawImage(r.canvas, 0, slot(first), w, first - k + 1, x, y + top - first, w, first - k + 1);
     }
-    flush();
-    const split = slot(top);
-    target.drawImage(this.canvas, 0, split, w, h - split, x, y, w, h - split);
-    if (split) target.drawImage(this.canvas, 0, 0, w, split, x, y + h - split, w, split);
+    target.restore();
   }
 
-  invalidate() { this.key = ''; }
+  // Paints rows, given from new to old, into a ring.
+  fill(r, take, view, rows, px, lut, w, slot) {
+    const t0 = performance.now();
+    for (let i = 0; i < rows.length;) {
+      let n = 1;
+      while (i + n < rows.length && rows[i + n] === rows[i] - n && slot(rows[i + n]) === slot(rows[i]) + n) n++;
+      const image = r.ctx.createImageData(w, n), out = new Uint32Array(image.data.buffer);
+      for (let j = n - 1; j >= 0; j--) { this.painter.paint(take, view, w, rows[i + j] * px, px, lut, out, j * w); r.ids[slot(rows[i + j])] = rows[i + j]; }
+      r.ctx.putImageData(image, 0, slot(rows[i]));
+      i += n;
+    }
+    if (rows.length > 30) this.cost += ((performance.now() - t0) / rows.length - this.cost) * 0.5;
+  }
+
+  // Draws a ring, stretched by `scale` in time and from left over `wide` in pitch.
+  show(target, r, x, y, w, h, scale, left, wide) {
+    const split = h - 1 - (((r.top % h) + h) % h), n = h - split;
+    target.drawImage(r.canvas, 0, split, w, n, x + left, y, wide, n * scale);
+    if (split) target.drawImage(r.canvas, 0, 0, w, split, x + left, y + n * scale, wide, split * scale);
+  }
+
+  // A quick picture of pixel rows from to to, with as many rows as time allows.
+  rough(target, take, view, top, px, lut, x, y, w, from, to) {
+    const n = Math.max(12, Math.min(to - from, Math.floor(BUDGET / this.cost))), step = (to - from) / n, c = this.coarse;
+    if (c.width !== w || c.height < n) { c.width = w; c.height = Math.max(n, 64); }
+    const ctx = c.getContext('2d', { alpha: false }), image = ctx.createImageData(w, n), out = new Uint32Array(image.data.buffer);
+    for (let i = n - 1; i >= 0; i--) this.painter.paint(take, view, w, (top - from - (i + 0.5) * step) * px, px, lut, out, i * w);
+    ctx.putImageData(image, 0, 0);
+    target.drawImage(c, 0, 0, w, n, x, y + from, w, to - from);
+  }
+
+  invalidate() { this.ring.key = this.back.key = this.back.look = ''; this.ring.whole = false; }
 }
 
 /*
@@ -190,6 +241,7 @@ export function curve(spectrum, view, n, octaves, mean) {
   const db = (p) => (p > 1e-13 ? 10 * Math.log10(p) : -130);
   if (!octaves) {
     for (let x = 0; x < n; x++) {
+      if (freqAt(view, x / n) > layout.rate / 2) { out[x] = -130; continue; }
       const p0 = binAt(layout, freqAt(view, x / n)), p1 = binAt(layout, freqAt(view, (x + 1) / n));
       const lo = Math.ceil(p0), hi = Math.ceil(p1) - 1;
       if (hi >= lo) { let v = 0; for (let b = lo; b <= hi; b++) if (P[b] > v) v = P[b]; out[x] = db(v); } else {
@@ -206,7 +258,9 @@ export function curve(spectrum, view, n, octaves, mean) {
   const upTo = (p) => { const q = Math.min(bins - 1e-6, Math.max(0, p + 0.5)), i = Math.floor(q); return sum[i] + (sum[i + 1] - sum[i]) * (q - i); };
   const half = Math.pow(2, 0.5 / octaves);
   for (let x = 0; x < n; x++) {
-    const f = freqAt(view, (x + 0.5) / n), mid = binAt(layout, f);
+    const f = freqAt(view, (x + 0.5) / n);
+    if (f > layout.rate / 2) { out[x] = -130; continue; }
+    const mid = binAt(layout, f);
     const p0 = Math.min(binAt(layout, f / half), mid - 1.5), p1 = Math.max(binAt(layout, f * half), mid + 1.5);
     out[x] = db((upTo(p1) - upTo(p0)) / (mean ? p1 - p0 : 1));
   }

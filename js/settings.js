@@ -23,6 +23,12 @@ export const DEFS = [
     more: 'Every tone spreads over a few neighbouring frequencies. This darkens that spread and leaves the tone itself as it is. 0 shows the bare analysis.' },
   { id: 'scale', label: 'Frequency axis', def: 'log', options: SCALES, note: 'Drag the axis to zoom' },
 
+  { id: 'low', label: 'Lowest', def: 20, options: [1, 2, 5, 10, 20, 50, 100].map((f) => [f, f + ' Hz']), note: 'Or drag the low end of the axis',
+    more: 'Where the axis starts. Very low sound needs more decimations to show detail, and many microphones hear little below 20 Hz.' },
+  { id: 'high', label: 'Highest', def: 20000, options: [5000, 10000, 16000, 20000, 24000, 30000, 48000].map((f) => [f, f / 1000 + ' kHz']),
+    note: (s, r) => 'This sound reaches ' + +(r / 2000).toFixed(1) + ' kHz',
+    more: 'Where the axis ends. The sound itself stops at half the sampling rate: 24 kHz for the usual 48 kHz. To see more, choose 96 kHz under Sound in and out, with a microphone that can do it.' },
+
   { group: 'Graph' },
   { id: 'octaves', label: 'Smoothing', def: 0, options: SMOOTHING, note: 'Or tap the chip on the graph',
     more: 'Lays a calm line over the graph: the average within a band of a musical width. The raw sound stays visible underneath, and the held levels never change with it.' },
@@ -33,7 +39,8 @@ export const DEFS = [
   { group: 'Labels' },
   { id: 'steady', label: 'Hums, peaks and dips', def: true, toggle: true, note: 'What stays, marked on the graph',
     more: 'Finds steady lines and the broad shape in the average of the last 20 seconds. Point at one for its gain and Q.' },
-  { id: 'notes', label: 'Held notes', def: true, toggle: true, note: 'One small name where a note begins' },
+  { id: 'notes', label: 'Notes on the waterfall', def: true, toggle: true, note: 'A small name where one begins' },
+  { id: 'graphNotes', label: 'Notes on the graph', def: false, toggle: true, note: 'Beside the frequency' },
   { id: 'tuner', label: 'Tuner', def: true, toggle: true, note: 'Strongest held note, with cents' },
   { id: 'strength', label: 'Label strength', def: 0.6, range: [0.2, 1, 0.05], show: (v) => Math.round(v * 100) + '%', note: 'How visible they are' },
   { id: 'a4', label: 'A4', def: 440, range: [415, 466, 0.5], show: (v) => v + ' Hz', note: 'Reference pitch' },

@@ -142,7 +142,7 @@ export function settingsSheet(info, focusId, actions) {
   });
   body.appendChild(el('h3', {}, ['Share and reset']));
   body.appendChild(el('div', { class: 'choices' }, [button('Copy settings', actions.copy), button('Save as file', actions.save), button('Load file', actions.load), button('Reset', () => { resetAll(); refresh(); toast('All settings are back to normal'); })]));
-  body.appendChild(el('p', {}, ['Klankbeeld 1.2. MP3s are made with LAME.']));
+  body.appendChild(el('p', {}, ['Klankbeeld 1.3. MP3s are made with LAME.']));
   refresh();
   const timer = setInterval(refresh, 700);
   return { body: body, target: target, stop: () => clearInterval(timer) };
