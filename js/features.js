@@ -91,7 +91,7 @@ export class LineFinder {
       list.push(L);
     }
     if (this.looks.size > 400) this.looks.clear();
-    return list.length * LOOK < 8 ? [] : LineFinder.judge(s.layout, list);
+    return list.length * LOOK < 8 ? [] : LineFinder.judge(s.layout, list, s.window === 'flat-top');
   }
 
   // The mean level in dB of each bin in one second, how much it flickers, and the level around it.
@@ -113,7 +113,7 @@ export class LineFinder {
     return { mean: mean, flicker: flicker, around: around };
   }
 
-  static judge(layout, looks) {
+  static judge(layout, looks, blunt) {
     const F = layout.freqs, bins = layout.bins, n = looks.length, last = bins - 1, found = [];
     const PIECES = Math.min(6, Math.floor(n / 2)), A = new Float32Array(bins), Q = new Float32Array(bins), weight = new Float32Array(n), level = new Float32Array(n);
     const pieces = Array.from({ length: PIECES }, () => new Float32Array(bins)), heard = pieces.map(() => new Float32Array(Math.ceil(bins / BAND))), total = new Float32Array(Math.ceil(bins / BAND));
@@ -150,7 +150,9 @@ export class LineFinder {
         min = Math.min(min, v); max = Math.max(max, v);
       });
       if (judged < 3 || missed > (judged > 4 ? 1 : 0) || max - min > 12) continue;
-      const bend = A[k - 1] - 2 * A[k] + A[k + 1], off = bend < 0 ? 0.5 * (A[k - 1] - A[k + 1]) / bend : 0;
+      // A window with a flat top needs the points further down its sides.
+      const step = blunt ? 2 : 1, a = A[k - step], b = A[k], c = A[k + step], bend = a - 2 * b + c;
+      const off = bend < 0 ? Math.max(-0.6, Math.min(0.6, step * 0.5 * (a - c) / bend)) : 0;
       found.push({ kind: 'hum', f: F[k] + off * (F[k + 1] - F[k]), db: A[k], gain: gain, tone: tone, b0: k - GAP + 1, b1: k + GAP - 1 });
     }
     return found.sort((a, b) => b.gain - a.gain).filter((h, i, all) => !all.slice(0, i).some((x) => Math.abs(x.f / h.f - 1) < 0.012)).slice(0, 24);

@@ -19,6 +19,7 @@ const KB = self.KB;
 const NEWEST_LEFT = true;
 const AXIS = 22, SIDE_AXIS = 36;
 const SHAPE_SECONDS = 20;        // how far back broad peaks and dips are looked for
+const BAND = 13;                  // width of the highlighter under the cursor
 const HUM_SECONDS = [20, 120];   // steady tones: the time on screen, within these limits
 const CLEAR = 13;                // pixels between the graph and a label above it
 const CORNER = { w: 194, h: 52 }; // the buttons at the bottom right
@@ -71,7 +72,7 @@ export class Stage {
     this.selection = null;       // { t0, t1 }
     this.cursor = null;          // { x, y, touch }
     this.base = null;            // the look of a file; null means the live one
-    this.f0 = 20; this.f1 = 20000;
+    this.f0 = S.low; this.f1 = S.high;
     this.fresh();
     this.setPalette();
     this.gestures();
@@ -273,6 +274,10 @@ export class Stage {
     this.turned(ctx, 1);
     ctx.imageSmoothingEnabled = false;
     this.waterfall.draw(ctx, take, this.view, top, px, lut, this.lutKey, 0, y0, w, h - y0, S.sharpness);
+    if (this.cursor && !S.clean) {
+      const at = Math.round(this.cursor.x * d), half = Math.round(BAND / 2 * d);
+      this.waterfall.band(ctx, this.view, lut, Math.max(0, at - half), Math.min(w, at + half), 0, y0);
+    }
     this.turned(ctx);
     if (S.clean) return;
     this.curveNow = null;
@@ -679,8 +684,12 @@ export class Stage {
     const s = this.selection;
     if (!s) return;
     const a = this.yOf(Math.max(s.t0, s.t1)), b = this.yOf(Math.min(s.t0, s.t1));
-    ctx.fillStyle = `rgba(${this.ink},0.12)`;
-    ctx.fillRect(0, a, this.W, b - a);
+    // What is outside it steps back; the piece itself keeps its own colours.
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = this.paper;
+    ctx.fillRect(0, this.wfTop, this.W, a - this.wfTop);
+    ctx.fillRect(0, b, this.W, this.H - b);
+    ctx.globalAlpha = 1;
     ctx.fillStyle = `rgba(${this.ink},0.9)`;
     ctx.fillRect(0, a, this.W, 1);
     ctx.fillRect(0, b, this.W, 1);
@@ -741,14 +750,13 @@ export class Stage {
   drawCursor(ctx) {
     const c = this.cursor;
     if (!c || c.x < 0 || c.x > this.W || c.y < 0 || c.y > this.H) return;
-    // A wide, clear band that lifts what is under it instead of covering it.
-    const light = this.palette.light, u = Math.round(c.x), band = 11;
-    ctx.fillStyle = `rgba(${this.ink},${light ? 0.03 : 0.045})`;
-    ctx.fillRect(u - band / 2, 0, band, this.H);
-    ctx.globalCompositeOperation = light ? 'color-burn' : 'color-dodge';
-    ctx.fillStyle = light ? 'rgb(195,195,195)' : 'rgb(105,105,105)';
-    ctx.fillRect(u - band / 2, 0, band, this.H);
-    ctx.globalCompositeOperation = 'source-over';
+    // The waterfall has more contrast under the band; faint edges keep it in sight anywhere.
+    const u = Math.round(c.x);
+    ctx.fillStyle = `rgba(${this.ink},0.07)`;
+    ctx.fillRect(u - BAND / 2, 0, BAND, this.graphH);
+    ctx.fillStyle = `rgba(${this.ink},0.3)`;
+    ctx.fillRect(u - BAND / 2 - 0.5, 0, 0.5, this.H);
+    ctx.fillRect(u + BAND / 2, 0, 0.5, this.H);
     // The exact place, only on the axis.
     ctx.fillStyle = `rgba(${this.ink},0.9)`;
     if (this.axisH) ctx.fillRect(u, this.graphH, 1, 5);

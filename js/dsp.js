@@ -621,7 +621,7 @@
         if (k.n > 1) k.over = { t: t, root: k.root, n: k.n };
         else if (k.over && t - k.over.t < 0.4) { k.root = k.over.root; k.n = k.over.n; }
         if (k.n === 1 && budget-- <= 0) continue;
-        peaks.push(k.id, k.f, k.db, t - k.steady > 0.6 && (k.voice || this.share(k, all) > 0.4) ? 2 : 1, k.root, k.n);
+        peaks.push(k.id, k.f, k.db, t - k.steady > 0.6 && (k.voice || this.share(k, all) > 0.8) ? 2 : 1, k.root, k.n);
         // No names above the highest note of a piano, nor for the faintest sound.
         if (k.f > 4500 || k.db < Math.max(-88, shown[0].db - 40)) continue;
         // Beside a voice only what is about as loud.

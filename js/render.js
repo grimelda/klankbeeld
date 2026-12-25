@@ -200,6 +200,36 @@ export class Waterfall {
     target.restore();
   }
 
+  /*
+   * A band of columns from u0 to u1 with more contrast: every level moves away from the
+   * average around it in the same row, up or down. So a peak gets lighter and a trough
+   * darker. The push is soft and never reaches the end of the scale, so nothing clips.
+   */
+  band(target, view, lut, u0, u1, x, y) {
+    const r = this.ring, w = r.canvas.width, h = r.canvas.height, n = u1 - u0, PUSH = 112; // 14 dB
+    if (n < 1 || !r.view || r.view.f0 !== view.f0 || r.view.f1 !== view.f1) return;
+    if (!this.strip) this.strip = document.createElement('canvas');
+    const c = this.strip;
+    if (c.width !== n || c.height !== h) { c.width = n; c.height = h; }
+    const ctx = c.getContext('2d'), image = ctx.createImageData(n, h), out = new Uint32Array(image.data.buffer), levels = r.levels;
+    const reach = Math.round(w * 0.07), a = Math.max(0, u0 - reach), b = Math.min(w, u1 + reach), hue = new Uint32Array(n);
+    if (lut.length > LUT_SIZE) for (let i = 0; i < n; i++) hue[i] = hueOf(freqAt(view, (u0 + i + 0.5) / w)) * LUT_SIZE;
+    let calm = -1;
+    for (let j = 0; j < h; j++) {
+      const k = r.top - j, slot = h - 1 - (((k % h) + h) % h), o = slot * w;
+      if (r.ids[slot] !== k) continue; // not painted yet: the plain picture shows
+      let sum = 0, count = 0;
+      for (let i = a; i < b; i += 3, count++) sum += levels[o + i];
+      calm = calm < 0 ? sum / count : calm + (sum / count - calm) * 0.2;
+      for (let i = 0; i < n; i++) {
+        const v = levels[o + u0 + i], off = v - calm, push = Math.min(PUSH, (off > 0 ? LUT_SIZE - 1 - v : v) / 2);
+        out[j * n + i] = lut[hue[i] + ((v + push * Math.tanh(off / 64)) | 0)];
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+    target.drawImage(c, x + u0, y);
+  }
+
   // Paints rows, given from new to old, into a ring.
   fill(r, take, view, rows, px, lut, w, slot) {
     const t0 = performance.now();

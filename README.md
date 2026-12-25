@@ -8,7 +8,7 @@ Everything stays on your device.
 
 ## What it does
 
-- **Waterfall** in fourteen colour palettes, from Viridis, Plasma and Synesthesia, where the
+- **Waterfall** in fourteen colour palettes, from Plasma, Viridis and Synesthesia, where the
   colour follows the pitch and loudness runs from black to white, to Ink on paper. Drawn sharp, on a log-like colour curve that clips nothing and never jumps.
 - **On a wide screen** new sound comes in at the left and rolls away to the right, with the
   high notes on top. Held upright, it falls down. Saved pictures read left to right.

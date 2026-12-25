@@ -76,7 +76,7 @@ export class Take {
 
   begin(id, t0, config) {
     this.segs.push({
-      id: id, t0: t0, dt: config.hop / config.rate, layout: KB.makeLayout(config.rate, config.fftSize, config.decimations),
+      id: id, window: config.window, t0: t0, dt: config.hop / config.rate, layout: KB.makeLayout(config.rate, config.fftSize, config.decimations),
       noise: KB.noiseBandwidth(config.window), chunks: [], peaks: [], first: 0, count: 0, markShift: 0
     });
   }
