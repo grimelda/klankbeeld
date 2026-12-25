@@ -19,17 +19,20 @@ Everything stays on your device.
   that on. Point anywhere for the exact frequency, note, cents and level. The axis goes from
   1 Hz to 30 kHz, as far as the microphone reaches.
 - **Steady tones**: hums, fans and transformers, however faint, are found in the quiet moments
-  and named along the far edge of the waterfall, with the clearest broad peaks (▲) and
-  troughs (▽). Hold the button in the corner for a list with the Q and gain of each:
+  and named along the far edge of the waterfall, with the three to eight clearest broad
+  peaks (∧) and troughs (∨), each at its place on the curve. Hold the button in the corner for a list with the Q and gain of each:
   they are the bands of a parametric equalizer, so you can dial them in.
 - **Notes** are named for the pitch they settle on, beside the later part of the note, so a
   bend into a note counts as the note it became. The letter is an outline that fills with
-  colour as you get in tune, with the cents raised beside it. A tuner comes up
-  for one clear, held note.
+  colour as you get in tune, with the cents raised beside it. Hold one clear note
+  and a small button offers the tuner.
 - **English and Dutch**, under Settings.
-- **Look back** through the last 10 minutes, select a piece with the button at the
-  bottom right, drag its edges, and bookmark, save or pin it. Pinned pieces stack on the far
-  side, up to five, to compare.
+- **Look back** through the last 10 minutes while it keeps rolling; only Freeze stops it, and a
+  button brings you back to live. Bookmark a stretch by clicking where it starts and
+  double-clicking where it ends, or by dragging over it. It rolls along with the picture, and
+  its menu plays, pins, saves or removes it. Pinned pieces stack on the far side, up to
+  five, to compare.
+- **Test sounds**: pink, brown and white noise and rain, behind the speaker button.
 - **Record** and watch it fill in, name it meanwhile, hear it back with a cursor over its picture, and save it to MP3 with the waterfall as album art, or to WAV with a PNG or JPG. Open
   such a file in Klankbeeld and it is a living waterfall again, bookmarks included.
 - **Settings** of one line each, which you can copy or save as a file, and load again.
@@ -45,10 +48,12 @@ Everything stays on your device.
 | Drag the frequency axis | Along to move, its ends to stretch, across to zoom (double-tap resets) |
 | Drag the level axis | Middle to move, ends to stretch (double-tap resets) |
 | Drag the time axis | Stretch time |
-| Drag the waterfall up or down | Move through time |
-| Hold, then drag on the waterfall | Select a section; drag its edges or middle to change it |
+| Scroll, or drag the waterfall with one finger | Look back in time while it keeps rolling |
+| Click the waterfall, then double-click | Start a bookmark, and end it |
+| Drag along the time of the waterfall (by touch: hold first) | Bookmark that stretch; drag its edges to change it |
+| Right-click a bookmark, or hold it | Play, pin, save or remove it |
 | Tap the name of a setting | Read more about it |
-| Space, R, G, H, C, L, M | Freeze, record, graph, only the waterfall, colours, library, settings |
+| Space, R, G, H, C, L, M, T | Freeze, record, graph, only the waterfall, colours, library, settings, test sounds |
 
 ## Run it
 
@@ -71,6 +76,7 @@ Meant for current Chrome, Edge, Firefox and Safari, and for Safari from iOS 13.
 | `js/dsp.js` | All analysis. Knows nothing of the browser, so apps can reuse it |
 | `js/analysis-worker.js` | Runs the analysis away from the screen |
 | `js/audio.js` | Microphone, playback, filter check. The part a phone app replaces |
+| `js/sounds.js` | Makes the test sounds |
 | `js/take.js` | A stretch of sound with its analysed rows and marks |
 | `js/render.js`, `js/palettes.js` | Rows to pixels and curves; colours |
 | `js/features.js` | Finds steady tones, broad peaks and troughs |

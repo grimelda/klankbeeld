@@ -40,11 +40,12 @@ body.side .strip .name { right: 0; bottom: 44px; padding: 5px 6px; } body.side .
 
 /* A wide screen: time runs sideways, so the handles turn with the picture. */
 body.side #axis-db, body.side #axis-time, body.side #divider { cursor: ew-resize; } body.side #axis-hz { cursor: ns-resize; }
-body.side #tuner { left: auto; right: calc(290px + var(--right)); } body:not(.side) #tuner { bottom: 102px; } body:not(.side) #live { bottom: 106px; } body:not(.side) .tools { bottom: 150px; }
+body.side #tuner { left: auto; right: calc(290px + var(--right)); } body:not(.side) #offer { bottom: 60px; } body:not(.side) #tuner { bottom: 102px; } body:not(.side) #live { bottom: 106px; }
 body.side #divider::after { left: 5px; top: 26px; width: 4px; height: 36px; }
 body.side .strip .head { right: auto; bottom: 0; width: 2px; height: auto; }
 
-#tuner { position: absolute; left: calc(10px + var(--left)); bottom: 8px; width: 146px; padding: 6px 12px 8px; pointer-events: none; border-radius: 14px; background: var(--panel); box-shadow: inset 0 0 0 1px rgba(var(--ink), .1); }
+#tuner { position: absolute; left: calc(10px + var(--left)); bottom: 8px; width: 146px; padding: 6px 12px 8px; cursor: pointer; border-radius: 14px; background: var(--panel); box-shadow: inset 0 0 0 1px rgba(var(--ink), .1); } #tuner.quiet > * { opacity: .4; }
+#offer { background: var(--panel); color: rgb(var(--ink)); box-shadow: inset 0 0 0 1px rgba(var(--ink), .3); font-weight: 500; animation: come .3s; } #offer b { color: var(--accent); margin-left: 5px; } @keyframes come { 0% { opacity: 0; } }
 #tuner-top { display: flex; align-items: baseline; justify-content: space-between; }
 #tuner-note { display: flex; font-size: 26px; line-height: 30px; font-weight: 700; color: var(--note); }
 #tuner-note b { font-weight: 700; -webkit-text-stroke: 1px currentColor; }
@@ -58,14 +59,18 @@ body.side .strip .head { right: auto; bottom: 0; width: 2px; height: auto; }
 
 .pill { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); height: 30px; padding: 0 15px; font-size: 13px; border-radius: 15px; background: var(--accent); color: var(--paper); font-weight: 600; }
 /* The buttons for the picture, bottom right. */
-#corner { position: absolute; right: calc(6px + var(--right)); bottom: 6px; display: flex; gap: 3px; } #corner .icon { background: var(--panel); opacity: .85; margin: 0; } body:not(.side) #corner .icon { width: 35px; border-radius: 10px; }
-#corner #hums, #corner #tune, #corner #notes { opacity: .5; } #corner #hums.on, #corner #tune.on, #corner #notes.on { opacity: .85; color: var(--accent); }
+#corner { position: absolute; right: calc(6px + var(--right)); bottom: 6px; display: flex; gap: 3px; } #corner .icon { background: var(--panel); opacity: .85; margin: 0; } /* Held upright they stack, above the labels of what stays. When the waterfall is low, a second column starts. */
+body:not(.side) #corner { flex-flow: column-reverse wrap-reverse; } body.hums:not(.side) #corner { bottom: 40px; } body:not(.side) #corner .icon { width: 38px; height: 38px; border-radius: 11px; }
+#corner #hums, #corner #tune, #corner #notes { opacity: .5; } #corner #piece.on { color: var(--accent); } #corner #hums.on, #corner #tune.on, #corner #notes.on { opacity: .85; color: var(--accent); }
 .glyph { font-size: 17px; line-height: 1; } .glyph b { font-weight: 700; } .glyph sub { font-size: 10px; vertical-align: -3px; margin-left: 1px; }
 #names .glyph { font-size: 12px; margin-left: 2px; opacity: .4; } #names .glyph sub { font-size: 8px; vertical-align: -2px; } #names.on .glyph { opacity: 1; color: var(--accent); }
 .tones { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } .tones td, .tones th { text-align: left; padding: 3px 8px 3px 0; font-weight: 500; font-size: 13px; } .tones th { opacity: .6; font-size: 12px; }
-.tools { position: absolute; left: 50%; bottom: 100px; transform: translateX(-50%); display: flex; background: var(--panel); border-radius: 22px; padding: 0 6px; box-shadow: inset 0 0 0 1px rgba(var(--ink), .16); }
-.tools small { position: absolute; left: -40px; right: -40px; bottom: 42px; text-align: center; font-size: 12px; pointer-events: none; text-shadow: 0 0 4px var(--paper), 0 0 4px var(--paper); }
+.tools { position: absolute; z-index: 3; display: flex; background: var(--panel); border-radius: 22px; padding: 0 6px; box-shadow: inset 0 0 0 1px rgba(var(--ink), .16); }
 .tools button { height: 36px; padding: 0 11px; font-size: 13px; font-weight: 500; }
+#noise { top: calc(46px + var(--top)); right: calc(8px + var(--right)); align-items: center; flex-wrap: wrap; max-width: calc(100% - 16px); border-radius: 16px; } #noise button[aria-pressed=true] { color: var(--accent); }
+#noise input { width: 96px; margin: 0 8px; }
+#range { position: absolute; left: 0; top: 0; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--panel); box-shadow: inset 0 0 0 1px rgba(var(--ink), .25); }
+#live { display: flex; align-items: center; gap: 4px; } #live[hidden] { display: none; } #live svg { width: 16px; height: 16px; } body:not(.side) #live svg { transform: rotate(90deg); }
 #toast { position: absolute; left: 16px; right: 16px; bottom: 104px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .25s; }
 #toast span { display: inline-block; max-width: 420px; padding: 9px 16px; border-radius: 18px; background: var(--panel); box-shadow: inset 0 0 0 1px rgba(var(--ink), .14); font-size: 13.5px; }
 #toast.on { opacity: 1; }
@@ -93,7 +98,7 @@ body.side .strip .head { right: auto; bottom: 0; width: 2px; height: auto; }
 #record i { width: 42px; height: 42px; border-radius: 21px; background: #ee4b45; transition: all .18s; }
 #record.on i { width: 22px; height: 22px; border-radius: 5px; }
 
-body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #corner .icon:not(#eye), body.clean #tuner, body.clean .tools { display: none !important; }
+body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #corner .icon:not(#eye), body.clean #tuner, body.clean #offer, body.clean .tools, body.clean #range { display: none !important; }
 body.clean #eye { background: none; opacity: .4; bottom: calc(10px + var(--bottom)); }
 
 #hint { position: absolute; left: 24px; right: 24px; top: 58%; margin: 0; text-align: center; font-size: 14px; color: rgba(var(--ink), .55); pointer-events: none; }

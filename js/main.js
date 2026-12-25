@@ -5,7 +5,8 @@ import { getPalette, colourAt, css, wheelOf, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
 import { Stage, PIN_COLOURS, centsMark, inTune, formatHz, shortHz, formatTime, loudness } from './stage.js';
 import { paintBlock } from './render.js';
-import { Microphone, Player, audioContext, currentContext, bufferFrom, cleanName, kindOf, decode, devices, canChooseOutput, setOutput, playCheckTone, judgeCheck, CHECK, tip } from './audio.js';
+import { SOUNDS } from './sounds.js';
+import { Microphone, Player, TestSound, audioContext, currentContext, bufferFrom, cleanName, kindOf, decode, devices, canChooseOutput, setOutput, playCheckTone, judgeCheck, CHECK, tip } from './audio.js';
 import { save, download, readNotes, fitLook, fileName, clean, LABELS } from './files.js';
 import { $, el, icon, setIcon, toast, tapAndHold, openSheet, closeSheet, sheetOpen, settingsSheet, paletteSheet } from './ui.js';
 
@@ -18,17 +19,22 @@ let recording = null;
 let verdict = null;       // outcome of the filter check: { result, text }
 let cutoff = false;       // the treble looks cut off
 let starting = false;
+let tunerOpen = false;
 const library = [];       // { kind: 'recording' | 'section', name, saved, ... }
 
-const player = new Player(() => { updateRoute(); updateTransport(); drawStripButtons(); });
+const player = new Player(() => {
+  if (player.what) testSound.stop(); // one sound at a time
+  updateRoute(); updateTransport(); drawStripButtons();
+});
+const testSound = new TestSound(() => { updateRoute(); drawSounds(); });
 const mic = new Microphone(onSamples, () => { toast(t('The microphone was disconnected'), 4000); if (recording) stopRecording(); updateRoute(); });
 
 const stage = new Stage($('picture'), {
   onLayout: placeControls,
   onHold: () => { if (file && player.what === file) player.stop(); updateLive(); },
-  onLive: goLive,
   onSeek: () => { if (file) { file.fresh = false; updateTransport(); } },
-  onSelect: showSelection
+  onRange: rangeChanged,
+  onMenu: rangeMenu
 });
 
 /* ---------- Listening ---------- */
@@ -63,6 +69,7 @@ async function listen(deviceId) {
     if (file || liveTake) toast(text, 5000); else hint(text);
   }
   starting = false;
+  testSound.carryOn();
   updateRoute(); updateTransport(); updateLabels();
 }
 
@@ -95,7 +102,7 @@ function startAnalysis(t0) {
 function firstHint() {
   if (S.seenHints >= 2) return;
   change({ seenHints: 2 });
-  setTimeout(() => toast(t('Drag the axes to move and stretch them. Hold and drag on the waterfall to select a piece.'), 6000), 4000);
+  setTimeout(() => toast(t('Drag the axes to move and stretch them. Click the waterfall to start a bookmark, double-click to end it, or drag.'), 6000), 4000);
 }
 
 let tidy = 0;
@@ -134,6 +141,7 @@ onChange((ids) => {
   if (has('language')) applyLanguage();
   if (has('palette')) applyPalette();
   if (has('graph') || has('graphSize') || has('clean')) stage.layout();
+  if (has('hums')) placeControls();
   if (has('clean')) document.body.classList.toggle('clean', S.clean);
   if (has('scale') && stage.take) {
     const whole = stage.f0 <= stage.minFreq() + 21 && stage.f1 >= stage.maxFreq() * 0.99;
@@ -149,6 +157,7 @@ onChange((ids) => {
 function applyLanguage() {
   document.documentElement.lang = setLanguage(S.language);
   translatePage(document);
+  $('noise').textContent = ''; // made anew in the new language
   if (!$('hint').hidden) hint(t('Waiting for the microphone'));
   updateRoute();
   updateLabels();
@@ -539,25 +548,55 @@ window.addEventListener('beforeunload', (e) => {
 
 /* ---------- Sections: select, bookmark, pin, play ---------- */
 
-function showSelection(s) {
-  const box = $('select');
-  box.hidden = !s;
-  updateLive();
-  if (!s) return;
-  box.textContent = '';
-  const button = (label, f) => box.appendChild(el('button', { type: 'button', onclick: () => {
-    const item = makeSection(s);
-    stage.selection = null;
-    showSelection(null);
-    if (item) f(item);
-  } }, [label]));
-  button(t('Pin'), (i) => pin(i));
-  button(t('Play'), (i) => playSection(i));
-  button(t('Bookmark'), (i) => { keep(i); toast(t('Bookmarked. Find it in the library.')); });
-  button(t('Save'), (i) => { keep(i); savePopup(i); });
-  box.appendChild(el('button', { type: 'button', 'aria-label': t('Cancel'), onclick: () => { stage.selection = null; showSelection(null); } }, ['✕']));
-  box.appendChild(el('small', {}, [t('Drag the edges to change it, the middle to move it')]));
+/*
+ * A finished range on the waterfall is a bookmark: it is in the library at once, and
+ * follows when its edges are moved. Its menu opens with a right click, by holding it, or
+ * with the button that rolls along with it.
+ */
+function rangeChanged(r, gone) {
+  closeRangeMenu();
+  updateLabels();
+  if (r.open) return;
+  const old = r.item, used = old && (old.saved || stage.pins.some((p) => p.item === old) || player.what === old);
+  if (old && !used && library.indexOf(old) >= 0) library.splice(library.indexOf(old), 1);
+  r.item = null;
+  if (!gone) { r.item = makeSection(r); if (r.item) keep(r.item); }
+  updateCount();
 }
+function closeRangeMenu() { const was = !$('select').hidden; $('select').hidden = true; return was; }
+function rangeMenu(r, x, y) {
+  const was = closeRangeMenu();
+  if (!r) return was;
+  if (r.open) stage.endRange();
+  if (stage.take.ranges.indexOf(r) < 0) return was;
+  const box = $('select'), field = $('stage').getBoundingClientRect();
+  box.textContent = '';
+  const button = (label, f) => box.appendChild(el('button', { type: 'button', onclick: () => { closeRangeMenu(); if (!r.item) r.item = makeSection(r); if (r.item) f(r.item); } }, [label]));
+  button(t('Play'), (i) => playSection(i));
+  button(t('Pin'), (i) => pin(i));
+  button(t('Save'), (i) => { keep(i); savePopup(i); });
+  box.appendChild(el('button', { type: 'button', onclick: () => { closeRangeMenu(); stage.dropRange(r); } }, [t('Remove')]));
+  box.hidden = false;
+  box.style.left = Math.max(4, Math.min(field.width - box.offsetWidth - 4, x - field.left - box.offsetWidth / 2)) + 'px';
+  box.style.top = Math.max(4, Math.min(field.height - 44, y - field.top + 14)) + 'px';
+  return was;
+}
+// The button of the range in use rolls along with the picture.
+function placeChip() {
+  const c = !S.clean && stage.chip, box = $('range');
+  box.hidden = !c;
+  if (!c) return;
+  const text = c.seconds.toFixed(1) + ' s' + (c.open ? ' ■' : ' ⋯');
+  if (box.textContent !== text) box.textContent = text;
+  box.style.transform = 'translate(' + Math.round(c.x) + 'px,' + Math.round(c.y) + 'px) translate(-50%,-50%)';
+}
+$('range').addEventListener('click', () => {
+  const r = stage.selection;
+  if (!r) return;
+  if (r.open) { stage.endRange(); return; }
+  const b = $('range').getBoundingClientRect();
+  if (!$('select').hidden) closeRangeMenu(); else rangeMenu(r, b.left + b.width / 2, b.bottom - 6);
+});
 
 function makeSection(s, name) {
   const from = stage.take, take = from.section(s.t0, s.t1);
@@ -642,7 +681,7 @@ function librarySheet() {
     if (marks.length) {
       body.appendChild(el('h3', {}, [t('Bookmarks in this file')]));
       marks.forEach((m) => body.appendChild(el('div', { class: 'item' }, [
-        el('button', { type: 'button', class: 'what', onclick: () => { closeSheet(); stage.hold(); stage.seek(m.t1); } }, [el('b', {}, [m.name]), el('small', {}, [t('{0} to {1}', formatTime(m.t0), formatTime(m.t1))])]),
+        el('button', { type: 'button', class: 'what', onclick: () => { closeSheet(); stage.lookBack(m.t1); } }, [el('b', {}, [m.name]), el('small', {}, [t('{0} to {1}', formatTime(m.t0), formatTime(m.t1))])]),
         el('button', { type: 'button', class: 'act', onclick: () => { const i = makeSection(m, m.name); if (i) { pin(i); closeSheet(); } } }, [t('Pin')])])));
     }
     const group = (title, kind) => {
@@ -659,7 +698,7 @@ function librarySheet() {
     };
     group(t('Recordings'), 'recording');
     group(t('Bookmarks'), 'section');
-    if (!body.children.length) body.appendChild(el('p', {}, [t('Recordings and bookmarks of this visit appear here. To bookmark a stretch of sound, press and hold on the waterfall, then drag up or down.')]));
+    if (!body.children.length) body.appendChild(el('p', {}, [t('Recordings and bookmarks of this visit appear here. To bookmark a stretch of sound, click the waterfall where it starts and double-click where it ends, or drag over it. By touch, hold first and then drag.')]));
     else body.appendChild(el('p', {}, [t('Tap a recording to open it again, or a bookmark to hear it. What you do not save disappears when you close the page.')]));
   };
   const remove = (x) => {
@@ -691,12 +730,13 @@ function inputState() {
 }
 
 function updateRoute() {
-  const dot = $('route-dot'), i = inputState(), playing = player.what ? t('playing') : t('silent');
+  const dot = $('route-dot'), i = inputState(), playing = testSound.kind ? soundName(testSound.kind).toLowerCase() : player.what ? t('playing') : t('silent');
   dot.className = '';
   let text = t('Not listening');
   if (file) text = t('In: {0}', file.name);
   else if (i) { text = t('In: {0}', i.name + ', ' + +(i.rate / 1000).toFixed(1) + ' kHz, ' + t(i.state)); dot.className = i.state === 'unfiltered' ? 'good' : i.state === 'filtered' ? 'warn' : ''; }
-  $('route-text').textContent = t('{0}. Out: {1}', text, playing);
+  // What sounds goes first, so that a narrow screen shows it too.
+  $('route-text').textContent = testSound.kind || player.what ? t('Out: {0}. {1}', playing, text) : t('{0}. Out: {1}', text, playing);
 }
 
 // The microphone and its rate, as rows for the settings.
@@ -764,6 +804,7 @@ async function runCheck(button, out) {
   button.disabled = true;
   button.textContent = t('Listening…');
   const take = liveTake, t0 = take.end;
+  testSound.stop();
   await playCheckTone();
   await new Promise((r) => setTimeout(r, 400));
   // The highest tone level near the check frequency, averaged over a stretch.
@@ -804,6 +845,7 @@ function placeControls() {
   const edge = Math.max(stage.spot(0, 0).x, stage.spot(0, g).x);
   ['chips', 'reset-max'].forEach((id) => { $(id).style.right = stage.side ? H - edge + 8 + 'px' : ''; });
   $('compare').style.left = stage.side ? edge - g + 8 + 'px' : '';
+  $('corner').style.maxHeight = stage.side ? '' : Math.max(42, stage.wfH - (S.hums ? 46 : 12)) + 'px';
   updateLabels();
 }
 
@@ -818,10 +860,11 @@ function updateLabels() {
   $('compare').textContent = stage.difference ? (stage.pins.length > 1 ? t('Difference of two pins') : t('Difference with pin')) : t('Curves');
   $('axis-db').hidden = !stage.graphH;
   document.body.classList.toggle('hums', S.hums);
+  $('piece').classList.toggle('on', !!stage.openRange);
   $('notes').classList.toggle('on', S.notes);
   $('notes').setAttribute('aria-pressed', String(S.notes));
-  $('tune').classList.toggle('on', S.tuner);
-  $('tune').setAttribute('aria-pressed', String(S.tuner));
+  $('tune').classList.toggle('on', tunerOpen);
+  $('tune').setAttribute('aria-pressed', String(tunerOpen));
   $('hums').classList.toggle('on', S.hums);
   $('hums').setAttribute('aria-pressed', String(S.hums));
   $('record').classList.toggle('on', !!recording);
@@ -834,7 +877,7 @@ function updateLabels() {
 
 function updateLive() {
   const button = $('freeze'), text = button.querySelector('span');
-  $('live').hidden = !!file || stage.follow || !stage.take || !!stage.selection;
+  $('live').hidden = !!file || stage.follow && !stage.behind || !stage.take;
   if (file || !mic.stream && !starting) { text.textContent = t('Listen'); setIcon(button, 'mic'); button.classList.remove('on'); } else {
     text.textContent = stage.follow ? t('Freeze') : t('Frozen'); setIcon(button, 'pause'); button.classList.toggle('on', !stage.follow);
   }
@@ -842,9 +885,9 @@ function updateLive() {
 
 function goLive() {
   stage.follow = true;
-  stage.selection = null;
+  stage.behind = 0;
   if (liveTake) stage.t = liveTake.end;
-  showSelection(null);
+  updateLive();
 }
 
 function updateTransport() {
@@ -871,11 +914,56 @@ function applyPalette() {
 }
 
 let tunerTime = 0, tunerSeen = 0;
+
+function openTuner(open) {
+  tunerOpen = open;
+  offer.end = 0;
+  offer.next = performance.now() + 120000; // it was just used, so it need not be offered
+  offer.ignored = 0;
+  $('offer').hidden = true;
+  $('tuner').hidden = true; // until there is a note
+  tunerSeen = 0;
+  if (open) toast(t('Tuner on. Play or sing a note.'), 1500);
+  updateLabels();
+}
+
+/*
+ * One clear note that is held for a while brings up a small button that offers the tuner.
+ * It goes away by itself. Who leaves it alone sees it again after five minutes at the
+ * earliest, and after the second time not any more.
+ */
+const offer = { since: 0, seen: 0, name: '', end: 0, next: 0, ignored: 0 };
+function offerTuner(now) {
+  const box = $('offer');
+  if (offer.end) {
+    if (now < offer.end && S.tuner && !S.clean) return;
+    offer.end = 0;
+    offer.next = now + 300000;
+    offer.ignored++;
+    box.hidden = true;
+  }
+  const n = S.tuner && !S.clean && !popup && !sheetOpen() && offer.ignored < 2 && now > offer.next ? stage.tunerNote(true) : null;
+  if (!n) { if (now - offer.seen > 250) offer.since = 0; return; }
+  offer.seen = now;
+  if (!offer.since || n.name !== offer.name) { offer.since = now; offer.name = n.name; }
+  if (now - offer.since < 600) return;
+  offer.since = 0;
+  offer.end = now + 7000;
+  box.textContent = '';
+  box.appendChild(document.createTextNode(t('Open the tuner?')));
+  box.appendChild(el('b', {}, [n.name]));
+  box.hidden = false;
+}
+
 function updateTuner(now) {
   if (now - tunerTime < 80) return;
   tunerTime = now;
-  const n = S.tuner && !S.clean ? stage.tunerNote() : null, box = $('tuner');
-  if (!n) { if (now - tunerSeen > 700 || !S.tuner) box.hidden = true; return; }
+  const box = $('tuner');
+  if (!tunerOpen) { offerTuner(now); return; }
+  const n = S.clean ? null : stage.tunerNote(false);
+  // Between two notes the last one stays, dimmed.
+  box.classList.toggle('quiet', !n && now - tunerSeen > 300);
+  if (!n) return;
   tunerSeen = now;
   box.hidden = false;
   box.classList.toggle('in-tune', Math.abs(n.cents) < 3);
@@ -966,6 +1054,27 @@ $('marks').addEventListener('click', librarySheet);
 $('menu').addEventListener('click', () => openSettings());
 $('palette').addEventListener('click', openPalettes);
 $('route').addEventListener('click', routeSheet);
+$('sounds').addEventListener('click', toggleSounds);
+
+/* ---------- Test sounds ---------- */
+
+const soundName = (kind) => ({ pink: t('Pink'), brown: t('Brown'), white: t('White'), rain: t('Rain') })[kind];
+function drawSounds() {
+  const box = $('noise');
+  $('sounds').classList.toggle('on', !!testSound.kind);
+  $('sounds').setAttribute('aria-expanded', String(!box.hidden));
+  Array.from(box.querySelectorAll('button')).forEach((b) => b.setAttribute('aria-pressed', String(b.value === testSound.kind)));
+}
+function toggleSounds() {
+  const box = $('noise');
+  if (!box.firstChild) {
+    SOUNDS.forEach((kind) => box.appendChild(el('button', { type: 'button', value: kind, onclick: () => { if (testSound.kind === kind) testSound.stop(); else { player.stop(); testSound.play(kind); } } }, [soundName(kind)])));
+    box.appendChild(el('input', { type: 'range', min: '0', max: '1', step: '0.01', value: String(testSound.volume), 'aria-label': t('Volume'), title: t('Volume'), oninput: (e) => testSound.setVolume(+e.target.value) }));
+  }
+  box.hidden = !box.hidden;
+  drawSounds();
+}
+document.addEventListener('pointerdown', (e) => { if (!$('noise').hidden && !e.target.closest('#noise, #sounds')) toggleSounds(); });
 $('live').addEventListener('click', goLive);
 $('graph').addEventListener('click', () => change({ graph: !S.graph }));
 $('eye').addEventListener('click', toggleClean);
@@ -995,10 +1104,13 @@ function toggleClean() {
 $('names').addEventListener('click', () => { change({ graphNotes: !S.graphNotes }); toast(S.graphNotes ? t('Hertz and note names on the graph') : t('Only hertz on the graph'), 1200); });
 tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Shown: what stays') : t('Hidden: what stays'), 1200); }, humSheet);
 $('notes').addEventListener('click', () => { change({ notes: !S.notes }); toast(S.notes ? t('Note names on the waterfall') : t('No note names on the waterfall'), 1200); });
-$('tune').addEventListener('click', () => { change({ tuner: !S.tuner }); toast(S.tuner ? t('Tuner on') : t('Tuner off'), 1200); });
+$('tune').addEventListener('click', () => openTuner(!tunerOpen));
+$('tuner').addEventListener('click', () => openTuner(false));
+$('offer').addEventListener('click', () => openTuner(true));
 $('piece').addEventListener('click', () => {
-  if (stage.selection) { stage.selection = null; showSelection(null); return; }
-  if (!stage.selectPiece()) toast(t('There is no sound there yet'));
+  // Starts a bookmark at this moment; the next tap ends it.
+  if (stage.openRange) stage.endRange();
+  else if (!stage.startRange(stage.t)) toast(t('There is no sound there yet'));
 });
 tapAndHold($('legend'), () => cycle('graphMs'), () => openSettings('graphMs'));
 
@@ -1071,11 +1183,11 @@ handle($('axis-time'), {
 })();
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (popup) popup.close(); else if (sheetOpen()) closeSheet(); else if (S.clean) toggleClean(); else if (stage.selection) { stage.selection = null; showSelection(null); } return; }
+  if (e.key === 'Escape') { if (popup) popup.close(); else if (sheetOpen()) closeSheet(); else if (!$('noise').hidden) toggleSounds(); else if (S.clean) toggleClean(); else if (closeRangeMenu()) return; else if (stage.openRange) stage.dropRange(stage.openRange); else stage.selection = null; return; }
   if (sheetOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
   if (document.activeElement && document.activeElement.type === 'text') return;
   const onButton = /^(BUTTON|INPUT)$/.test(document.activeElement && document.activeElement.tagName);
-  const keys = { r: toggleRecording, g: () => change({ graph: !S.graph }), h: toggleClean, m: () => openSettings(), c: openPalettes, l: librarySheet, ' ': () => (file ? togglePlay() : freeze()) };
+  const keys = { r: toggleRecording, g: () => change({ graph: !S.graph }), h: toggleClean, m: () => openSettings(), t: toggleSounds, c: openPalettes, l: librarySheet, ' ': () => (file ? togglePlay() : freeze()) };
   const f = keys[e.key.toLowerCase()];
   if (!f || e.key === ' ' && onButton) return;
   e.preventDefault();
@@ -1134,6 +1246,7 @@ function waitForTap() {
 function frame(now) {
   requestAnimationFrame(frame);
   stage.frame(now);
+  placeChip();
   drawStrips(now);
   updateTuner(now);
   if (file && player.what === file) updateTransport();

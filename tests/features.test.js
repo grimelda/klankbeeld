@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 globalThis.self = globalThis;
 await import('../js/dsp.js');
 const { Take } = await import('../js/take.js');
-const { longAverage, LineFinder, findShape } = await import('../js/features.js');
+const { longAverage, LineFinder, findShape, Steady } = await import('../js/features.js');
 const { tone, colourAt, PALETTES, hueOf, makeLut, getPalette, LUT_SIZE, HUES } = await import('../js/palettes.js');
 const KB = globalThis.KB, RATE = 48000;
 
@@ -166,6 +166,7 @@ test('calmer held levels follow what lasts, not a short peak', async () => {
   } finally { Take.row = row; Take.rowIndex = index; }
 });
 
+const strong = (list) => list.filter((x) => x.strong);
 const mark = (list) => list.map((x) => x.kind + ' ' + x.f.toFixed(0) + '/' + x.gain.toFixed(1) + '/Q' + x.q.toFixed(1)).join(' ');
 test('broad and narrow bands that overlap are told apart, with the Q of an equalizer', () => {
   const truth = [[140, 10, 8], [158, -10, 6], [330, 8, 10], [1500, -9, 8], [4000, 6, 1.4]], filters = truth.map((x) => peaking(...x));
@@ -175,12 +176,25 @@ test('broad and narrow bands that overlap are told apart, with the Q of an equal
     assert.ok(x, f + ' missing in ' + mark(found));
     assert.ok(Math.abs(x.gain - g) < 3.5 && x.q / q < 1.9 && q / x.q < 1.9, f + ' is off in ' + mark(found));
   });
-  assert.ok(found.length <= 8, mark(found));
+  assert.ok(strong(found).length <= 8, mark(strong(found)));
 });
 
 test('plain noise and a melody have no broad peaks or troughs', () => {
-  assert.deepEqual(findShape(listen(20, () => 0.01 * noise()), []).map((x) => x.kind), []);
+  assert.deepEqual(strong(findShape(listen(20, () => 0.01 * noise()), [])).map((x) => x.kind), []);
   const notes = [262, 330, 392, 294, 349, 440, 523, 392, 330, 294];
   const found = findShape(listen(20, (t) => 0.001 * noise() + 0.05 * Math.sin(2 * Math.PI * notes[Math.floor(t * 1.3) % 10] * t)), []);
-  assert.ok(found.filter((x) => x.sure > 0.4).length <= 2, mark(found));
+  assert.ok(strong(found).length <= 2, mark(found));
+});
+
+test('never more than eight peaks and troughs are shown, and three when none is clear', () => {
+  const shown = (strong, weak) => {
+    const s = Object.create(Steady.prototype);
+    s.list = Array.from({ length: strong + weak }, (_, i) => ({ kind: i % 2 ? 'dip' : 'peak', times: 3, rank: 20 - i, strong: i < strong }));
+    s.choose(3, 8);
+    return s.list.filter((x) => x.shown).length;
+  };
+  assert.equal(shown(12, 2), 8);
+  assert.equal(shown(5, 4), 5);
+  assert.equal(shown(0, 6), 3);
+  assert.equal(shown(0, 1), 1);
 });

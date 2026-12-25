@@ -53,6 +53,7 @@ export class Take {
     this.marks = [];
     this.markIndex = {};
     this.bookmarks = [];
+    this.ranges = [];      // marked on the waterfall: { t0, t1, open }
     this.pcm = [];         // Int16Array pieces of PCM_CHUNK samples
     this.pcmStart = 0;     // number of pieces already forgotten
     this.length = 0;       // samples received
@@ -187,6 +188,8 @@ export class Take {
     this.eras.forEach((e) => { while (e.pcm.length && (e.pcmStart + 1) * PCM_CHUNK < t * e.rate) { e.pcm.shift(); e.pcmStart++; } });
     while (this.eras.length && (this.eras[0].to < t || !this.eras[0].pcm.length)) this.eras.shift();
     this.breaks = this.breaks.filter((b) => b.t1 >= t);
+    this.ranges = this.ranges.filter((r) => r.open || r.t1 >= t);
+    this.ranges.forEach((r) => { r.t0 = Math.max(r.t0, t); });
     while (this.pcm.length > 1 && (this.pcmStart + 1) * PCM_CHUNK < t * this.rate) { this.pcm.shift(); this.pcmStart++; }
     while (this.segs.length > 1 && this.segs[1].t0 < t) { this.segs.shift(); this.version++; }
     const s = this.segs[0];

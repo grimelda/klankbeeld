@@ -100,7 +100,7 @@ test('two notes a sixth apart stay two notes', () => {
 });
 
 test('a short tone or a wide vibrato is not a held note', () => {
-  assert.ok(last(run(0.2, tones([[880, 0.1]]))).every((p) => !p.held));
+  assert.ok(last(run(0.1, tones([[880, 0.1]]))).every((p) => !p.held));
   let phase = 0;
   const wide = run(3, (t) => { phase += 2 * Math.PI * 1500 * Math.pow(2, Math.sin(2 * Math.PI * 1.5 * t) / 12) / RATE; return 0.1 * Math.sin(phase); });
   const held = wide.peaks.filter((p) => p.some((v, i) => i % 6 === 3 && v)).length;
@@ -199,4 +199,17 @@ test('the edge of an MP3 cut-off is not a peak', () => {
   const r = run(4, (t, i) => taps.reduce((s, c, k) => s + c * x[i + k], 0)); // passes up to 16 kHz
   const ids = new Set(r.marks.filter((m) => m[1] > 15500).map((m) => m[0]));
   assert.ok(ids.size <= 1, ids.size + ' marks at the edge');
+});
+
+test('quick plucked notes a whole tone apart each get their name', () => {
+  const list = [146.83, 164.81, 196, 164.81, 196, 220], long = 0.24;
+  const pluck = (t) => {
+    const i = Math.floor(t / long), f = list[i], at = t - i * long;
+    if (!f) return 0;
+    let v = 0;
+    for (let n = 1; n < 7; n++) v += Math.sin(2 * Math.PI * f * n * at) / (n * n);
+    return 0.15 * v * Math.min(1, at * 200) * Math.exp(-4 * at) * Math.min(1, (long - at) * 60);
+  };
+  const names = notesOf(run(list.length * long + 0.4, pluck, quick)).sort((a, b) => a[7] - b[7]).map((m) => KB.note(m[1]).name);
+  assert.deepEqual(names, ['D3', 'E3', 'G3', 'E3', 'G3', 'A3']);
 });

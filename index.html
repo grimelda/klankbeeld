@@ -17,6 +17,7 @@
 <div id="app">
   <header id="bar">
     <button id="route" type="button" aria-label="Sound in and out"><span id="route-dot"></span><span id="route-text">Klankbeeld</span></button>
+    <button id="sounds" type="button" class="icon" aria-label="Test sounds" title="Test sounds (T)" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.3a8 8 0 0 1 0 11.4"/></svg></button>
     <button id="menu" type="button" class="icon" aria-label="Settings" title="Settings (M)"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
   </header>
 
@@ -30,14 +31,16 @@
     <button id="axis-hz" type="button" class="axis" aria-label="Frequency axis: drag, or use the arrow keys" title="Drag along to move, across to zoom. Double-click to reset"></button>
     <button id="axis-time" type="button" class="axis" aria-label="Time on screen: drag, or use the arrow keys" title="Drag to stretch time. Double-click to reset"></button>
     <button id="divider" type="button" aria-label="Drag to resize the response graph"></button>
-    <div id="tuner" hidden><div id="tuner-top"><div id="tuner-note"></div><div id="tuner-text"></div></div><div id="tuner-scale"><i></i><b id="tuner-needle"></b></div></div>
-    <button id="live" type="button" class="pill" hidden>Live</button>
+    <button id="offer" type="button" class="pill" hidden></button>
+    <div id="tuner" title="Tap to close" hidden><div id="tuner-top"><div id="tuner-note"></div><div id="tuner-text"></div></div><div id="tuner-scale"><i></i><b id="tuner-needle"></b></div></div>
+    <button id="live" type="button" class="pill" title="Back to live" hidden><svg viewBox="0 0 24 24"><path d="M19 12H9M13 7l-5 5 5 5M5 6v12"/></svg><span>Live</span></button>
     <div id="select" class="tools" hidden></div>
+    <button id="range" type="button" title="Tap for more" hidden></button>
     <div id="corner">
     <button id="palette" type="button" class="icon" aria-label="Colours" title="Colours (C)"><span id="palette-chip"></span></button>
-    <button id="piece" type="button" class="icon" aria-label="Select a piece: to compare, bookmark or save" title="Select a piece: to compare, bookmark or save"><svg viewBox="0 0 24 24"><path d="M8 5H5v3M16 5h3v3M8 19H5v-3M16 19h3v-3M9 12h6M12 9v6"/></svg></button>
+    <button id="piece" type="button" class="icon" aria-label="Bookmark: tap to start, tap again to end" title="Bookmark: tap to start, tap again to end"><svg viewBox="0 0 24 24"><path d="M8 5H5v3M16 5h3v3M8 19H5v-3M16 19h3v-3M9 12h6M12 9v6"/></svg></button>
     <button id="notes" type="button" class="icon" aria-label="Note names on the waterfall" title="Note names on the waterfall"><span class="glyph" aria-hidden="true"><b>A</b><sub>4</sub></span></button>
-    <button id="tune" type="button" class="icon" aria-label="Tuner: comes up for one clear, held note" title="Tuner: comes up for one clear, held note"><svg viewBox="0 0 24 24"><path d="M8 4v6a4 4 0 0 0 8 0V4M12 14v6"/></svg></button>
+    <button id="tune" type="button" class="icon" aria-label="Tuner" title="Tuner"><svg viewBox="0 0 24 24"><path d="M8 4v6a4 4 0 0 0 8 0V4M12 14v6"/></svg></button>
     <button id="hums" type="button" class="icon" aria-label="What stays: tap to show or hide steady tones, peaks and troughs, hold for the list" title="What stays: tap to show or hide steady tones, peaks and troughs, hold for the list"><svg viewBox="0 0 24 24"><path d="M7 4v11M12 4v11M17 4v11M5.5 19h3M10.5 19h3M15.5 19h3"/></svg></button>
     <button id="eye" type="button" class="icon" aria-label="Show only the waterfall" title="Only the waterfall (H)"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
     </div>
@@ -47,6 +50,8 @@
 
   <section id="strips" aria-label="Pinned sections"></section>
   </div>
+
+  <section id="noise" class="tools" role="dialog" aria-label="Test sounds" hidden></section>
 
   <section id="popup" role="dialog" aria-label="Save this sound" hidden></section>
 

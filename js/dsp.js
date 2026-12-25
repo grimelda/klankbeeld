@@ -515,6 +515,8 @@
   const SWING = 0.2;    // seconds over which a pitch is averaged
   const REST = 60;      // cents that the averaged pitch may wander within one note
   const TAIL = 2.4;     // seconds of a note that are kept, to name it by
+  const STILL = 0.12;   // seconds that a plucked note keeps to one pitch before it counts
+  const LEVEL = 32;     // cents between its highest and lowest reading in that time
 
   const middle = function (a) { a.sort(function (x, y) { return x - y; }); return a.length % 2 ? a[a.length >> 1] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2; };
 
@@ -538,15 +540,25 @@
         if (exact) p.f = exact.f;
         // One look that differs is a slip, three are another note.
         if (k && far > 250 && ++k.slips < 3) { k.last = t; return k; }
+        // While a string is let go or the next one is struck, the sound hardly repeats and
+        // its pitch means little: the note keeps the pitch it had.
+        if (k && k.still && far <= 250 && v.fit < k.fit - 0.06 && ++k.blurs < 6) { k.last = t; return k; }
         if (k && far > 250) { this.drop(k); k = null; }
-        if (k) this.follow(k, t, p); else { k = this.start(t, p); k.voice = true; k.vouched = 0; k.looks = 0; }
-        k.slips = 0;
+        if (k) this.follow(k, t, p); else { k = this.start(t, p); k.voice = true; k.vouched = 0; k.looks = 0; k.fit = v.fit;
+          // Right after a note its overtone may ring on alone; that has to last longer to be a note.
+          const was = this.sung, n = was && t - was.t < 0.3 ? p.f / was.f : 0;
+          k.echo = n > 1.5 && Math.abs(cents(n, Math.round(n))) < 40 && p.db < was.db + 3;
+        }
+        k.slips = k.blurs = 0;
+        k.fit += (v.fit - k.fit) * 0.3;
+        if (k.held && !k.echo) this.sung = { t: t, f: k.mean, db: k.db };
         k.looks++;
         // Notes that sound together can fit a period far below them all. A real voice has
         // its pitch itself in the spectrum, or odd overtones that such a mix lacks.
         const has = function (n) { return found.some(function (q) { return Math.abs(cents(q.f, n * p.f)) < 90 / Math.sqrt(n); }); };
-        if (has(1) || has(2) && has(3) && has(5) && has(7)) k.vouched++;
-        k.real = k.vouched > 0.3 * k.looks;
+        // The last few looks decide, because the spectrum is slower to show a new note.
+        k.vouched += ((has(1) || has(2) && has(3) && has(5) && has(7) ? 1 : 0) - k.vouched) / Math.min(k.looks + 1, 6);
+        k.real = k.vouched > 0.3;
       }
       return k && t - k.last <= 0.1 ? k : null;
     }
@@ -629,7 +641,7 @@
         if (!k.note) {
           // After a short interruption it is still the same note; the longer it has
           // sounded, the longer it may be away.
-          const again = this.named.find(function (n) { return n.owner !== k && t - n.t < 3 && k.steady - n.t < (k.voice ? 0.15 : Math.min(2.5, Math.max(0.15, 0.5 * (n.t - n.t0) - 0.3))) && Math.abs(cents(k.f, n.f)) < REST; });
+          const again = this.named.find(function (n) { return n.owner !== k && t - n.t < 3 && k.steady - n.t < (k.still ? 0.06 : k.voice ? 0.15 : Math.min(2.5, Math.max(0.15, 0.5 * (n.t - n.t0) - 0.3))) && Math.abs(cents(k.f, n.f)) < REST; });
           if (again && !shown.some(function (o) { return o !== k && o.note === again; })) { k.note = again; again.owner = k; } else {
             k.note = { id: k.id, t0: k.steady, t: t, f: k.f, owner: k };
             this.named.push(k.note);
@@ -652,6 +664,16 @@
       const past = k.past;
       past.push({ t: t, c: cents(p.f, 1), db: p.db });
       while (past[0].t < t - TAIL) past.shift();
+      const run = k.voice && !k.echo ? this.flat(past, t) : null;
+      // A string or a key jumps from note to note and stays there: a new note at once,
+      // without waiting for the average to follow. A voice that wavers or slides never
+      // lies this still.
+      if (run && Math.abs(run.c - cents(k.anchor, 1)) > 70) {
+        past.splice(0, past.length - run.n);
+        k.still = false;
+        k.anchor = k.f = k.mean = Math.pow(2, run.c / 1200); k.steady = past[0].t; k.count = run.n;
+        if (k.held) { k.held = false; k.note = null; k.over = null; k.sent = ''; k.id = this.nextId++; }
+      }
       let sum = 0, n = 0;
       for (let i = past.length - 1; i >= 0 && past[i].t > t - SWING; i--) { sum += past[i].c; n++; }
       const now = sum / n;
@@ -666,7 +688,15 @@
       }
       k.anchor *= Math.pow(2, (now - cents(k.anchor, 1)) / 1200 * Math.min(1, this.dt / 0.4));
       // Low notes come from a longer slice of sound, so give them longer to settle.
+      if (run) k.held = k.still = true;
       if (!k.held && t - k.steady >= (k.voice ? 0.22 : Math.max(this.cfg.holdMs / 1000, 1 / p.df)) - 1e-6 && (k.voice || this.even(k, t))) k.held = true;
+    }
+
+    // The readings of the last moment, when they all lie at one pitch: { c, n }.
+    flat(past, t) {
+      let lo = Infinity, hi = -Infinity, sum = 0, n = 0;
+      for (let i = past.length - 1; i >= 0 && past[i].t > t - STILL - 1e-6; i--) { const c = past[i].c; lo = Math.min(lo, c); hi = Math.max(hi, c); sum += c; n++; }
+      return n >= 4 && n * this.dt > 0.95 * STILL && hi - lo < LEVEL ? { c: sum / n, n: n } : null;
     }
 
     // Which part of all sound a tone is, with its overtones.

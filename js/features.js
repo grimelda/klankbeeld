@@ -208,12 +208,14 @@ function add(r, x, sign, lo, hi) {
 }
 
 /*
- * Broad peaks and troughs: [{ kind: 'peak' | 'dip', f, db, gain, q, sure }].
+ * Broad peaks and troughs: [{ kind: 'peak' | 'dip', f, db, gain, q, sure, rank, strong }].
  *
  * The average is split into a slow slope and a set of equalizer bands, broad and narrow
  * ones, each the best for what the others leave over. A band counts when it is there in
  * most of the eight parts of the time, at about the same strength: a room or a
  * microphone does the same to every moment, a melody does not. `sure` goes from 0 to 1.
+ * Treble shapes are shallower and just as audible, so there a smaller gain counts. The
+ * list is in order of `rank`; what is not `strong` is only worth showing for want of better.
  */
 export function findShape(average, hums) {
   // Take the hums out first, or each would count as a peak.
@@ -249,12 +251,13 @@ export function findShape(average, hums) {
     }
     return top;
   };
-  for (let m = 0; m < 16; m++) {
+  const take = (count, least) => { for (let m = 0; m < count; m++) {
     const x = search(lo + 2, hi - 2);
-    if (!x || Math.abs(x.gain) < 1.5) break;
+    if (!x || Math.abs(x.gain) < least) break;
     bands.push(x);
     add(rest, x, -1, lo, hi);
-  }
+  } };
+  take(16, 1.5);
   // Each once more, now that the others and the slope are known better.
   for (let pass = 0; pass < 3; pass++) {
     const shape = new Float32Array(n);
@@ -264,6 +267,8 @@ export function findShape(average, hums) {
     bands.forEach((x, m) => { add(rest, x, 1, lo, hi); bands[m] = search(Math.max(lo + 2, x.i - 3), Math.min(hi - 2, x.i + 3)); add(rest, bands[m], -1, lo, hi); });
   }
 
+  take(8, 1); // the shallow ones, once the clear ones are right
+
   // The same bands in each part of the time, on the same slope.
   const parts = average.parts.map((p) => { const v = line(p); for (let j = lo; j <= hi; j++) v[j] += rest[j] - c[j]; return v; });
   const out = [];
@@ -272,16 +277,18 @@ export function findShape(average, hums) {
     const mean = g.reduce((a, b) => a + b, 0) / g.length, wander = Math.sqrt(g.reduce((a, b) => a + (b - mean) * (b - mean), 0) / (g.length - 1));
     const there = g.filter((y) => y * x.gain > 0 && Math.abs(y) > 0.4 * Math.abs(x.gain)).length / g.length;
     const size = Math.abs(x.gain), sure = Math.min(1, Math.max(0, (size / (wander + 0.4) - 1.2) / 2.5)) * Math.min(1, Math.max(0, (there - 0.6) / 0.35));
-    if (size < 2.5 || sure < 0.15) return;
+    if (size < 1.2 || sure < 0.05) return;
     // Between two steps: a parabola through the scores beside it.
     add(rest, x, 1, lo, hi);
     const score = (i, k) => fit(rest, Math.min(hi, Math.max(lo, i)), BELLS[k], lo, hi).score, tip = (a, b, d) => { const e = a - 2 * b + d; return e < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (a - d) / e)) : 0; };
     const f = at(x.i + tip(score(x.i - 1, x.k), x.score, score(x.i + 1, x.k)));
     const u = x.k > 0 && x.k < QS.length - 1 ? tip(score(x.i, x.k - 1), x.score, score(x.i, x.k + 1)) : 0;
     add(rest, x, -1, lo, hi);
-    out.push({ kind: x.gain > 0 ? 'peak' : 'dip', f: f, db: c[x.i], gain: x.gain, q: QS[x.k] * Math.pow(1.42, u), sure: sure });
+    const high = Math.min(1, Math.max(0, Math.log2(f / 1000) / 2)); // from 1 to 4 kHz
+    out.push({ kind: x.gain > 0 ? 'peak' : 'dip', f: f, db: c[x.i], gain: x.gain, q: QS[x.k] * Math.pow(1.42, u), sure: sure,
+      rank: size * (0.3 + 0.7 * sure) * (1 + high), strong: sure > 0.4 && size > 2.8 - 0.9 * high });
   });
-  return out.sort((a, b) => Math.abs(b.gain) * b.sure - Math.abs(a.gain) * a.sure).slice(0, 12);
+  return out.sort((a, b) => b.rank - a.rank).slice(0, 16);
 }
 
 /* Keeps labels calm: they fade in once confirmed, drift gently, and fade out. */
@@ -297,13 +304,25 @@ export class Steady {
       old.seen = true;
       old.times++;
       const ease = 0.3;
-      ['f', 'db', 'gain', 'q', 'sure'].forEach((k) => { if (f[k] !== undefined) old[k] += (f[k] - old[k]) * ease; });
+      ['f', 'db', 'gain', 'q', 'sure', 'rank'].forEach((k) => { if (f[k] !== undefined) old[k] += (f[k] - old[k]) * ease; });
+      old.strong = f.strong;
     });
     this.list.forEach((x) => { if (!x.seen) x.times = Math.min(3, x.times) - 1; });
     this.list = this.list.filter((x) => x.times > 0 || x.alpha > 0.02);
+    this.choose(3, 8);
+  }
+
+  // Never more shapes than an equalizer has bands, and a few even when none is clear.
+  // One that is shown stays, unless another is clearly better.
+  choose(min, max) {
+    const shapes = this.list.filter((x) => x.kind !== 'hum' && x.times >= 3), worth = (x) => x.rank * (x.shown ? 1.35 : 1);
+    shapes.sort((a, b) => (b.strong || b.shown) - (a.strong || a.shown) || worth(b) - worth(a));
+    const clear = shapes.filter((x) => x.strong).length, count = Math.min(max, Math.max(min, clear));
+    this.list.forEach((x) => { if (x.kind !== 'hum') x.shown = false; });
+    shapes.slice(0, count).forEach((x) => { x.shown = true; });
   }
 
   fade(dt) {
-    this.list.forEach((x) => { const to = x.times >= 3 ? 1 : x.times <= 0 ? 0 : x.alpha; x.alpha += Math.sign(to - x.alpha) * Math.min(Math.abs(to - x.alpha), dt / 0.7); });
+    this.list.forEach((x) => { const to = x.kind !== 'hum' ? (x.shown ? 1 : 0) : x.times >= 3 ? 1 : x.times <= 0 ? 0 : x.alpha; x.alpha += Math.sign(to - x.alpha) * Math.min(Math.abs(to - x.alpha), dt / 0.7); });
   }
 }
