@@ -1,7 +1,7 @@
 name: Android app
 
-# Every change on main becomes a new APK under Releases. Pull requests get a test APK on
-# their run page. "Run workflow" in the Actions tab builds one by hand.
+# Every change on main becomes a new Klankbeeld under Releases. Soundfall, for Google Play,
+# is on the page of each run, and pull requests get test versions of both there. "Run workflow" in the Actions tab builds one by hand.
 on:
   push:
     branches: [main]
@@ -40,20 +40,36 @@ jobs:
       - name: Build
         id: build
         run: |
-          (cd android && ./gradlew --no-daemon --console=plain assembleRelease)
+          (cd android && ./gradlew --no-daemon --console=plain assembleRelease bundleSoundfallRelease)
           version=$(jq -r .version package.json)
-          file="Klankbeeld-$version-build$BUILD_NUMBER${{ steps.key.outputs.own != 'true' && '-testkey' || '' }}.apk"
-          mv android/build/outputs/apk/release/*-release.apk "$file"
-          ls -l "$file"
-          echo "file=$file" >> "$GITHUB_OUTPUT"
+          end="$version-build$BUILD_NUMBER${{ steps.key.outputs.own != 'true' && '-testkey' || '' }}"
+          out=android/build/outputs
+          mkdir play
+          mv $out/apk/klankbeeld/release/*-release.apk "Klankbeeld-$end.apk"
+          mv $out/apk/soundfall/release/*-release.apk "play/Soundfall-$end.apk"
+          mv $out/bundle/soundfallRelease/*.aab "play/Soundfall-$end.aab"
+          ls -l *.apk play
+          echo "file=Klankbeeld-$end.apk" >> "$GITHUB_OUTPUT"
+          echo "end=$end" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Klankbeeld holds no payment code
+        run: |
+          unzip -p "${{ steps.build.outputs.file }}" 'classes*.dex' > "$RUNNER_TEMP/code"
+          if grep -aqE 'billingclient|android\.vending' "$RUNNER_TEMP/code"; then echo "::error::Google's payment code ended up in Klankbeeld"; exit 1; fi
 
       - uses: actions/upload-artifact@v7
         with:
           path: ${{ steps.build.outputs.file }}
           archive: false
 
-      - name: Release
+      # The .aab goes to the Play Console, the .apk is to try it on a phone.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Soundfall-${{ steps.build.outputs.end }}
+          path: play
+
+      - name: Release Klankbeeld
         if: github.ref == 'refs/heads/main' && steps.key.outputs.own == 'true'
         env:
           GH_TOKEN: ${{ github.token }}

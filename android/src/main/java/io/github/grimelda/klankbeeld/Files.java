@@ -57,7 +57,7 @@ final class Files {
         }
 
         Saving s = new Saving();
-        s.folder = folder + "/Klankbeeld";
+        s.folder = folder + "/" + activity.getString(R.string.name);
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
         values.put(MediaStore.MediaColumns.MIME_TYPE, mime);

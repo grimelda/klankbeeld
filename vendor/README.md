@@ -1,11 +1,10 @@
 # Third-party code
 
-`WasmMediaEncoder.min.js` and `mp3.wasm` come unchanged from
-[wasm-media-encoders 0.7.0](https://www.npmjs.com/package/wasm-media-encoders)
-by arseneyr, under the MIT licence (see `LICENSE-wasm-media-encoders.txt`).
+`mp3.wasm` is the MP3 encoder: [LAME](https://lame.sourceforge.io/) 3.100, unchanged, with
+the few lines of `lame/encoder.c` that `js/encode-worker.js` calls. LAME is licensed under
+the GNU Library General Public License (LGPL), see `lame/COPYING`.
 
-`mp3.wasm` contains [LAME](https://lame.sourceforge.io/), which is licensed under
-the GNU Library General Public License (LGPL). Its source is available from the LAME
-site, and the build scripts from the
-[wasm-media-encoders repository](https://github.com/arseneyr/wasm-media-encoders).
-You may replace `mp3.wasm` with your own build; it is loaded as a separate file.
+Build it from source with `lame/build.sh`, which downloads LAME and checks it. With the
+Emscripten of Ubuntu 24.04 the result is the same file, byte for byte; the action
+`mp3.yml` checks that whenever something here changes. You may replace `mp3.wasm` with your
+own build; it is loaded as a separate file.

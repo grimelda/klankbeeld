@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No internet permission on purpose: whatever you record cannot leave the phone by itself. -->
+<!--
+    No internet permission on purpose: whatever you record cannot leave the phone by itself.
+    In Soundfall, Google's payment library adds it, but the page still cannot go online.
+-->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -10,7 +13,7 @@
         android:allowBackup="true"
         android:enableOnBackInvokedCallback="false"
         android:icon="@mipmap/icon"
-        android:label="Klankbeeld"
+        android:label="@string/name"
         android:theme="@style/App">
         <!-- Turning the phone must not restart the page: that would end a recording. -->
         <activity
