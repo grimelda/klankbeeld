@@ -1,6 +1,6 @@
 /* Small building blocks for sheets, buttons and messages. */
 import { DEFS, PRESETS, settings, change, resetAll } from './settings.js';
-import { PALETTES, makeLut } from './palettes.js';
+import { PALETTES, makeLut, colourAt, pitchColour, css } from './palettes.js';
 import { paintBlock } from './render.js';
 
 export const $ = (id) => document.getElementById(id);
@@ -42,7 +42,7 @@ export function toast(text, ms) {
   const t = $('toast');
   t.textContent = '';
   t.appendChild(el('span', {}, [text]));
-  t.classList.add('on');
+  t.classList.toggle('on', !!text);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('on'), ms || 2200);
 }
@@ -69,14 +69,18 @@ export function openSheet(title, body, options) {
   b.textContent = '';
   b.appendChild(body);
   b.scrollTop = 0;
-  $('sheet').className = o.low ? 'low' : '';
-  $('sheet').hidden = $('shade').hidden = false;
+  $('sheet').className = o.low ? 'low' : o.dock ? 'dock' : '';
+  // Docked, the picture stays visible and usable beside the settings.
+  document.body.classList.toggle('docked', !!o.dock);
+  $('sheet').hidden = false;
+  $('shade').hidden = !!o.dock;
   onClose = o.onClose || null;
   $('sheet-close').focus({ preventScroll: true });
 }
 export function closeSheet() {
   if ($('sheet').hidden) return;
   $('sheet').hidden = $('shade').hidden = true;
+  document.body.classList.remove('docked');
   $('sheet-body').textContent = '';
   const f = onClose;
   onClose = null;
@@ -99,52 +103,49 @@ function control(d, refresh) {
   return el('input', { type: 'range', min: d.range[0], max: d.range[1], step: d.range[2], value: v, oninput: (e) => set(+e.target.value) });
 }
 
-// info() gives { rate, bins, load }; focusId scrolls to one setting.
-export function settingsSheet(info, focusId, locked) {
-  const body = el('div'), updates = [];
-  const refresh = () => updates.forEach((f) => f());
+/*
+ * One line per setting; tapping its name shows more. info() gives { rate, bins,
+ * load }, focusId opens one setting, actions are { copy, save, load, fit }.
+ */
+export function settingsSheet(info, focusId, actions) {
+  const body = el('div', { class: 'compact' }), updates = [];
+  const refresh = () => { const i = info(); updates.forEach((f) => f(i)); };
+  const button = (label, f) => el('button', { type: 'button', onclick: f }, [label]);
 
-  body.appendChild(el('h3', {}, ['Presets']));
-  body.appendChild(el('div', { class: 'choices' }, PRESETS.map((p) => el('button', { type: 'button', onclick: () => { change(p.set); openSheetAgain(); toast(p.name + ' preset'); } }, [p.name, el('small', {}, [p.note])]))));
-  const openSheetAgain = () => openSheet('Settings', settingsSheet(info, null, locked).body, { onClose: stop });
-
-  const bar = el('i'), text = el('p');
-  body.appendChild(el('div', { class: 'row' }, [el('div', { class: 'top' }, [el('span', {}, ['Work for this device'])]), el('div', { class: 'meter' }, [bar]), text]));
-  const meter = () => {
-    const l = info().load;
-    bar.style.width = Math.min(100, Math.max(1, l * 100)) + '%';
-    text.textContent = l === null ? 'Starts when Klankbeeld listens.' : 'The analysis uses ' + (l * 100 < 1 ? 'less than 1' : Math.round(l * 100)) + '% of one processor core. ' + (l > 0.7 ? 'That is too much for a smooth picture: try a longer interval or a smaller FFT.' : 'Plenty of room left.');
-  };
-  meter();
-  const timer = setInterval(meter, 600), stop = () => clearInterval(timer);
+  body.appendChild(el('div', { class: 'choices' }, PRESETS.map((p) => button(p.name, () => { change(p.set); refresh(); }))));
 
   let target = null;
   DEFS.forEach((d) => {
-    if (d.group) { body.appendChild(el('h3', {}, [d.group])); return; }
+    if (d.group) {
+      const head = el('h3', {}, [d.group]);
+      if (d.group === 'Analysis') {
+        const load = head.appendChild(el('small'));
+        updates.push((i) => { load.textContent = i.load === null ? '' : i.load > 0.7 ? 'too much work for this device' : 'uses ' + (i.load < 0.01 ? 'under 1' : Math.round(i.load * 100)) + '% of one core'; });
+      }
+      if (d.group === 'Picture') head.appendChild(button('Fit to this sound', () => { actions.fit(); refresh(); }));
+      body.appendChild(head);
+      return;
+    }
     if (d.hidden) return;
-    const c = control(d, refresh), slider = !!d.range, value = slider ? el('output') : null, live = d.live ? el('p', { class: 'live' }) : null;
-    if (d.restart && locked) c.disabled = true;
-    const row = el('div', { class: 'row' }, [
-      el('label', {}, [el('span', {}, [d.label]), slider ? value : c]), slider ? c : null, live,
-      d.what ? el('p', {}, [d.what]) : null,
-      d.more ? el('p', {}, [(slider || d.options.length > 2 ? 'If you raise it: ' : 'If on: ') + d.more.charAt(0).toLowerCase() + d.more.slice(1)]) : null,
-      d.cost ? el('p', {}, ['Performance cost: ' + d.cost.charAt(0).toLowerCase() + d.cost.slice(1)]) : null]);
-    if (slider) c.setAttribute('aria-label', d.label);
-    updates.push(() => {
-      const i = info();
-      if (value) value.textContent = d.show(settings[d.id]);
-      if (live) live.textContent = d.live(settings, i.rate, i.bins);
-      if (d.when) row.hidden = !d.when(settings);
-      if (slider) c.value = settings[d.id];
+    const c = control(d, refresh), value = d.range ? el('output') : null, note = el('small');
+    const more = d.more ? el('p', { hidden: true }, [d.more]) : null;
+    c.setAttribute('aria-label', d.label);
+    const name = el(more ? 'button' : 'span', more ? { type: 'button', class: 'name', 'aria-expanded': 'false', onclick: () => { more.hidden = !more.hidden; name.setAttribute('aria-expanded', String(!more.hidden)); } } : { class: 'name' }, [d.label, note]);
+    const row = el('div', { class: 'row' }, [el('div', { class: 'line' }, [name, el('span', { class: 'set' }, [value, c])]), more]);
+    updates.push((i) => {
+      const v = settings[d.id];
+      note.textContent = typeof d.note === 'function' ? d.note(settings, i.rate, i.bins) : d.note;
+      if (value) { value.textContent = d.show(v); c.value = v; } else if (d.toggle) c.checked = v; else c.selectedIndex = d.options.findIndex((o) => o[0] === v);
     });
-    if (d.id === focusId) { target = row; row.className += ' focus'; }
+    if (d.id === focusId) { target = row; row.className += ' focus'; if (more) more.hidden = false; }
     body.appendChild(row);
   });
-  body.appendChild(el('h3', {}, ['Start over']));
-  body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: () => { resetAll(); openSheetAgain(); toast('All settings are back to normal'); } }, ['Reset all settings'])]));
-  body.appendChild(el('p', {}, ['Klankbeeld 1.0. MP3s are made with LAME.']));
+  body.appendChild(el('h3', {}, ['Share and reset']));
+  body.appendChild(el('div', { class: 'choices' }, [button('Copy settings', actions.copy), button('Save as file', actions.save), button('Load file', actions.load), button('Reset', () => { resetAll(); refresh(); toast('All settings are back to normal'); })]));
+  body.appendChild(el('p', {}, ['Klankbeeld 1.1. MP3s are made with LAME.']));
   refresh();
-  return { body: body, target: target, stop: stop };
+  const timer = setInterval(refresh, 700);
+  return { body: body, target: target, stop: () => clearInterval(timer) };
 }
 
 /* ---------- Colours ---------- */
@@ -154,7 +155,13 @@ export function paletteSheet(sample) {
   const grid = el('div', { class: 'swatches' });
   const buttons = PALETTES.map((p) => {
     const c = el('canvas', { width: 220, height: 136 });
-    paintBlock(c, sample.take, sample.view, sample.t0, sample.t1, makeLut(p, sample.levels.floor, sample.levels.top, settings.contrast));
+    if (sample.take) paintBlock(c, sample.take, sample.view, sample.t0, sample.t1, makeLut(p, sample.look), settings.sharpness, sample.lying);
+    else {
+      const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, c.width, 0);
+      for (let i = 0; i <= 12; i++) g.addColorStop(i / 12, css(p.byPitch ? pitchColour(p, 30 * Math.pow(500, i / 12), 0.6) : colourAt(p, i / 12)));
+      x.fillStyle = g;
+      x.fillRect(0, 0, c.width, c.height);
+    }
     const b = el('button', { type: 'button', 'aria-pressed': String(p.id === settings.palette), onclick: () => { change({ palette: p.id }); mark(); } }, [c, p.name]);
     b.dataset.id = p.id;
     grid.appendChild(b);

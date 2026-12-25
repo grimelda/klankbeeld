@@ -5,17 +5,19 @@
  */
 
 export const PALETTES = [
-  { id: 'deep-water', name: 'Deep water', stops: ['#04070e', '#0a1c36', '#0d4562', '#1b8488', '#7acbab', '#f4f7dc'] },
-  { id: 'ember', name: 'Ember', stops: ['#090506', '#320c1c', '#80182c', '#d04e2b', '#f4a347', '#fff2d2'] },
-  { id: 'aurora', name: 'Aurora', stops: ['#05060f', '#1d1b48', '#23587a', '#2f9f80', '#a4da7c', '#fbfbda'] },
-  { id: 'dusk', name: 'Dusk', stops: ['#07060f', '#221843', '#66296b', '#bc496b', '#ef9071', '#fdeac8'] },
-  { id: 'delft', name: 'Delft', stops: ['#040812', '#0e2256', '#224da3', '#6a91d4', '#c0d4ee', '#fcfbf6'] },
-  { id: 'orchid', name: 'Orchid', stops: ['#08060d', '#2a113d', '#66297d', '#b159a8', '#e9a4be', '#fff1ed'] },
-  { id: 'moss', name: 'Moss', stops: ['#060807', '#152719', '#365439', '#7c9a50', '#d2c67f', '#faf6e3'] },
-  { id: 'copper', name: 'Copper and patina', stops: ['#06090a', '#122d33', '#2c6866', '#889578', '#dba06f', '#fce8d2'] },
-  { id: 'moonlight', name: 'Moonlight', stops: ['#060709', '#22262e', '#535a6a', '#939bab', '#f8f9fb'] },
-  { id: 'ink', name: 'Ink on paper', light: true, stops: ['#f7f1e5', '#dccdb6', '#ab918a', '#5d587b', '#242a52', '#0a0c1e'] },
-  { id: 'cyanotype', name: 'Cyanotype', light: true, stops: ['#f2f6f5', '#b7d2dc', '#679dbc', '#285d92', '#0d2852'] }
+  // Here the colour follows the pitch; the stops only dress the buttons and lines.
+  { id: 'spectrum', name: 'Synesthesia', note: '#ffffff', byPitch: true, stops: ['#020206', '#12123a', '#2b3fa8', '#4b8cf2', '#9fd8f5', '#ffffff'] },
+  { id: 'deep-water', name: 'Deep water', note: '#ffb870', stops: ['#04070e', '#0a1c36', '#0d4562', '#1b8488', '#7acbab', '#f4f7dc'] },
+  { id: 'ember', name: 'Ember', note: '#86dcea', stops: ['#090506', '#320c1c', '#80182c', '#d04e2b', '#f4a347', '#fff2d2'] },
+  { id: 'aurora', name: 'Aurora', note: '#ffa3b1', stops: ['#05060f', '#1d1b48', '#23587a', '#2f9f80', '#a4da7c', '#fbfbda'] },
+  { id: 'dusk', name: 'Dusk', note: '#8fdaea', stops: ['#07060f', '#221843', '#66296b', '#bc496b', '#ef9071', '#fdeac8'] },
+  { id: 'delft', name: 'Delft', note: '#ffc670', stops: ['#040812', '#0e2256', '#224da3', '#6a91d4', '#c0d4ee', '#fcfbf6'] },
+  { id: 'orchid', name: 'Orchid', note: '#a9e6b4', stops: ['#08060d', '#2a113d', '#66297d', '#b159a8', '#e9a4be', '#fff1ed'] },
+  { id: 'moss', name: 'Moss', note: '#ffa585', stops: ['#060807', '#152719', '#365439', '#7c9a50', '#d2c67f', '#faf6e3'] },
+  { id: 'copper', name: 'Copper and patina', note: '#8fdcff', stops: ['#06090a', '#122d33', '#2c6866', '#889578', '#dba06f', '#fce8d2'] },
+  { id: 'moonlight', name: 'Moonlight', note: '#ffc670', stops: ['#060709', '#22262e', '#535a6a', '#939bab', '#f8f9fb'] },
+  { id: 'ink', name: 'Ink on paper', note: '#b8380c', light: true, stops: ['#f7f1e5', '#dccdb6', '#ab918a', '#5d587b', '#242a52', '#0a0c1e'] },
+  { id: 'cyanotype', name: 'Cyanotype', note: '#b03a0a', light: true, stops: ['#f2f6f5', '#b7d2dc', '#679dbc', '#285d92', '#0d2852'] }
 ];
 
 export function getPalette(id) {
@@ -62,18 +64,95 @@ export function colourAt(palette, x) {
 export const css = (rgb, alpha) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha === undefined ? 1 : alpha})`;
 
 export const LUT_SIZE = 1024;
+const MIN = -127.5;
 
 /*
- * Turns stored levels (0 to 255) into pixels. `floor` and `top` are in dB;
- * contrast above 1 keeps the quiet parts darker.
+ * From level to brightness, like the log curve of a film camera: steepest around
+ * `mid`, with a long toe and shoulder. It keeps rising from silence to full scale,
+ * so quiet detail never drops out and loud sound never burns out.
  */
-export function makeLut(palette, floor, top, contrast) {
-  const lut = new Uint32Array(LUT_SIZE);
-  const f = (floor + 127.5) * 2, t = (top + 127.5) * 2;
+export function tone(db, look) {
+  const s = (d) => 1 / (1 + Math.exp(-(d - look.mid) / look.width));
+  const a = s(MIN), b = s(0);
+  return Math.pow(Math.max(0, (s(db) - a) / (b - a)), 1.3);
+}
+
+/* ---------- Colour by pitch ---------- */
+
+export const HUES = 128;
+const LOW = 30, HIGH = 16000;
+// Hue in degrees, from violet lows by way of blue, green and yellow to red highs.
+const WHEEL = [308, 288, 266, 246, 212, 172, 146, 124, 102, 80, 58, 38, 22];
+
+// Which of the hues belongs to a frequency. A pitch keeps its colour at any zoom.
+export function hueOf(f) {
+  return Math.round(Math.min(1, Math.max(0, Math.log(Math.max(1, f) / LOW) / Math.log(HIGH / LOW))) * (HUES - 1));
+}
+
+const inside = (L, a, b) => {
+  const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3), m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3), s = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s].every((v) => v > -1e-6 && v < 1.0001);
+};
+
+const STEPS = 256;
+let wheel = null;
+
+/*
+ * For each hue a path from black, through its fullest colour, to white. Lightness
+ * rises all the way, so louder is always lighter, whatever the pitch.
+ */
+function pitchColours() {
+  if (wheel) return wheel;
+  wheel = new Uint8Array(HUES * STEPS * 3);
+  for (let h = 0; h < HUES; h++) {
+    const w = h / (HUES - 1) * (WHEEL.length - 1), i = Math.min(WHEEL.length - 2, Math.floor(w)), angle = (WHEEL[i] + (WHEEL[i + 1] - WHEEL[i]) * (w - i)) * Math.PI / 180;
+    const ca = Math.cos(angle), sa = Math.sin(angle);
+    const most = (L) => { let lo = 0, hi = 0.4; for (let k = 0; k < 11; k++) { const c = (lo + hi) / 2; if (L > 0.01 && inside(L, c * ca, c * sa)) lo = c; else hi = c; } return lo; };
+    // The lightness at which this hue is at its fullest: dark for blue, light for yellow.
+    let full = 0.5, chroma = 0;
+    const limit = [];
+    for (let k = 0; k <= 40; k++) { const c = most(k / 40); limit.push(c); if (c > chroma) { chroma = c; full = k / 40; } }
+    const middle = 0.6 + 0.45 * (full - 0.6);
+    for (let n = 0; n < STEPS; n++) {
+      // White is kept for the loudest quarter.
+      const x = n / (STEPS - 1), over = Math.max(0, (x - 0.76) / 0.24);
+      const L = over ? middle + (1 - middle) * over : 0.06 + (middle - 0.06) * Math.pow(x / 0.76, 1.15);
+      const at = Math.min(39.999, L * 40), room = limit[Math.floor(at)] * (1 - at % 1) + limit[Math.floor(at) + 1] * (at % 1);
+      const c = room * 0.88 * Math.min(1, 0.45 + x) * (1 - 0.25 * over), rgb = labToRgb(L, c * ca, c * sa);
+      wheel.set(rgb, (h * STEPS + n) * 3);
+    }
+  }
+  // The screen's range has a sharp corner at blue; averaging neighbours rounds it off.
+  const row = STEPS * 3, raw = wheel.slice();
+  for (let i = 0; i < raw.length; i++) {
+    let sum = 0, count = 0;
+    for (let d = -2; d <= 2; d++) { const j = i + d * row; if (j >= 0 && j < raw.length) { sum += raw[j]; count++; } }
+    wheel[i] = Math.round(sum / count);
+  }
+  return wheel;
+}
+
+// Colour of a frequency at position x, for lines and names.
+export function pitchColour(palette, f, x) {
+  if (!palette.byPitch) return colourAt(palette, x);
+  const at = (hueOf(f) * STEPS + Math.round(x * (STEPS - 1))) * 3;
+  return Array.from(pitchColours().subarray(at, at + 3));
+}
+
+/*
+ * Turns stored levels (0 to 255) into pixels. look: { mid, width } in dB. With
+ * colour by pitch it holds one row of LUT_SIZE for each hue, otherwise just one.
+ */
+export function makeLut(palette, look) {
+  const hues = palette.byPitch ? HUES : 1, lut = new Uint32Array(LUT_SIZE * hues), all = hues > 1 ? pitchColours() : null;
   for (let i = 0; i < LUT_SIZE; i++) {
-    const x = Math.min(1, Math.max(0, (i * 255 / (LUT_SIZE - 1) - f) / (t - f)));
-    const c = colourAt(palette, Math.pow(x, contrast));
-    lut[i] = (255 << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0;
+    const x = tone(MIN - MIN * i / (LUT_SIZE - 1), look);
+    if (!all) { const c = colourAt(palette, x); lut[i] = (255 << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0; continue; }
+    const p = x * (STEPS - 1), n = Math.min(STEPS - 2, Math.floor(p)), u = p - n;
+    for (let h = 0; h < hues; h++) {
+      const o = (h * STEPS + n) * 3, mix = (k) => Math.round(all[o + k] + (all[o + k + 3] - all[o + k]) * u);
+      lut[h * LUT_SIZE + i] = (255 << 24 | mix(2) << 16 | mix(1) << 8 | mix(0)) >>> 0;
+    }
   }
   return lut;
 }

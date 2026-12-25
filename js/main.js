@@ -1,11 +1,11 @@
 /* Klankbeeld: ties the microphone, the analysis, the picture and the files together. */
-import { settings as S, change, onChange, cycle, needsAnalysis, needsRestart, analysisConfig, SMOOTHING, RANGES, SPANS, SCALES } from './settings.js';
-import { getPalette, colourAt, css, makeLut, PALETTES } from './palettes.js';
+import { settings as S, change, onChange, cycle, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS, SMOOTHING } from './settings.js';
+import { getPalette, colourAt, pitchColour, css, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
-import { Stage, PIN_COLOURS, formatCents, formatHz, formatTime, loudness } from './stage.js';
-import { Waterfall, paintBlock } from './render.js';
+import { Stage, PIN_COLOURS, centsMark, inTune, formatHz, formatTime, loudness } from './stage.js';
+import { paintBlock } from './render.js';
 import { Microphone, Player, audioContext, currentContext, bufferFrom, cleanName, kindOf, decode, devices, canChooseOutput, setOutput, playCheckTone, judgeCheck, CHECK, tip } from './audio.js';
-import { save, download, readNotes, fitLevels, fileName, clean, LABELS } from './files.js';
+import { save, download, readNotes, fitLook, fileName, clean, LABELS } from './files.js';
 import { $, el, icon, setIcon, toast, tapAndHold, openSheet, closeSheet, sheetOpen, settingsSheet, paletteSheet } from './ui.js';
 
 const KB = self.KB;
@@ -23,7 +23,6 @@ const player = new Player(() => { updateRoute(); updateTransport(); drawStripBut
 const mic = new Microphone(onSamples, () => { toast('The microphone was disconnected', 4000); if (recording) stopRecording(); updateRoute(); });
 
 const stage = new Stage($('picture'), {
-  onView: () => {},
   onLayout: placeControls,
   onHold: () => { if (file && player.what === file) player.stop(); updateLive(); },
   onLive: goLive,
@@ -36,28 +35,26 @@ const stage = new Stage($('picture'), {
 async function listen(deviceId) {
   if (starting) return;
   starting = true;
-  $('listen').disabled = true;
+  if (!stage.take.length && !file) hint('Waiting for the microphone');
   try {
     const rate = await mic.start(deviceId === undefined ? S.device : deviceId, S.rate);
     if (file) closeFile();
     player.stop();
     verdict = null; cutoff = false;
     liveTake = new Take(rate, new Date());
-    liveTake.live = true;
     startAnalysis(0);
     stage.setTake(liveTake, true);
     if (S.sink) setOutput(S.sink).catch(() => change({ sink: '' }));
-    enter();
     keepAwake();
+    if (currentContext().state !== 'running') hint('Tap anywhere to start');
     if (S.rate && Math.abs(rate - S.rate) > 1) toast('This device gives ' + rate / 1000 + ' kHz instead', 3500);
   } catch (e) {
-    const text = e.name === 'NotAllowedError' ? 'Klankbeeld needs permission to use the microphone. Allow it in the address bar or the browser settings, then try again.'
+    const text = e.name === 'NotAllowedError' ? 'No microphone yet. Allow it in your browser, then tap Listen, or open a sound file.'
       : e.name === 'NotFoundError' ? 'No microphone was found. Connect one, or open a sound file.' : 'The microphone could not start: ' + e.message;
-    openSheet('No sound yet', el('div', {}, [el('p', {}, [text])]));
+    if (file || liveTake) toast(text, 5000); else hint(text);
   }
   starting = false;
-  $('listen').disabled = false;
-  updateRoute(); updateTransport();
+  updateRoute(); updateTransport(); updateLabels();
 }
 
 // (Re)starts the analysis of the live sound from time t0, redoing what is there.
@@ -86,9 +83,16 @@ function startAnalysis(t0) {
   }
 }
 
+function firstHint() {
+  if (S.seenHints >= 2) return;
+  change({ seenHints: 2 });
+  setTimeout(() => toast('Drag the axes to move and stretch them. Hold and drag on the waterfall to select a piece.', 6000), 4000);
+}
+
 let tidy = 0;
 function onSamples(x) {
   if (!liveTake) return;
+  if (!liveTake.length) { hint(''); firstHint(); }
   liveTake.addSamples(x);
   if (recording) recording.add(x);
   sent += x.length;
@@ -116,15 +120,8 @@ function trebleMissing() {
   return KB.toDb(low) > -75 && KB.toDb(high) < -118;
 }
 
-let range = S.range;
 onChange((ids) => {
   const has = (id) => ids.indexOf(id) >= 0;
-  if (has('range')) {
-    // Leaving the automatic range keeps the loudest level where it was.
-    const wasAuto = range === 'auto';
-    range = S.range;
-    if (wasAuto && !has('top')) change({ top: Math.min(10, Math.max(-80, Math.round(stage.auto.top / 5) * 5)) });
-  }
   if (has('palette')) applyPalette();
   if (has('graph') || has('graphSize') || has('clean')) stage.layout();
   if (has('clean')) document.body.classList.toggle('clean', S.clean);
@@ -132,10 +129,9 @@ onChange((ids) => {
     const whole = stage.f0 <= 21 && stage.f1 >= stage.maxFreq() * 0.99;
     if (whole) stage.resetRange(); else stage.setRange(stage.f0, stage.f1);
   }
-  if (has('maxHold')) stage.response.resetMax();
+  if (has('held')) stage.response.resetMax();
   if (needsRestart(ids) && mic.stream) listen();
   else if (needsAnalysis(ids)) redoAnalysis();
-  if (has('awake')) keepAwake();
   updateLabels();
 });
 
@@ -144,7 +140,7 @@ function redoAnalysis() {
   clearTimeout(redoTimer);
   redoTimer = setTimeout(() => {
     if (liveTake) {
-      const t0 = Math.max(liveTake.begins, liveTake.firstSample / liveTake.rate, liveTake.end - 60);
+      const t0 = Math.max(liveTake.begins, liveTake.firstSample / liveTake.rate, liveTake.end - Math.max(60, S.span));
       liveTake.cutAfter(t0);
       startAnalysis(t0);
     }
@@ -168,14 +164,13 @@ async function openFile(f) {
     file = { buffer: buffer, source: sourceFromBuffer(buffer), name: f.name.replace(/\.[a-z0-9]+$/i, ''), notes: notes, fresh: true, take: null,
       started: notes && notes.started ? new Date(notes.started) : new Date(f.lastModified || Date.now()) };
     if (notes && notes.settings) {
-      const known = {};
-      Object.keys(notes.settings).forEach((k) => { if (k in S && typeof S[k] === typeof notes.settings[k]) known[k] = notes.settings[k]; });
+      const known = accept(notes.settings);
       const p = known.palette;
       if (p && !PALETTES.some((x) => x.id === p)) delete known.palette;
       change(known);
       clearTimeout(redoTimer);
     }
-    enter();
+    hint('');
     analyseFile();
     toast(notes ? 'Opened as a living waterfall' : 'Opened ' + f.name);
   } catch (e) {
@@ -199,7 +194,7 @@ function analyseFile() {
   analyse(f.source, take, c, (p) => {
     if (file !== f || f.take !== take) return;
     take.version++;
-    if (p - shown > 0.15 || p === 1) { stage.auto = Object.assign(stage.auto, fitLevels(take)); shown = p; }
+    if (p - shown > 0.15 || p === 1) { stage.base = fitLook(take); shown = p; }
     if (f.fresh) stage.t = Math.min(S.span, take.end);
   }, true).done.then(() => { if (file === f) updateTransport(); }, (e) => toast('The analysis failed: ' + e.message, 5000));
 }
@@ -228,6 +223,7 @@ async function togglePlay() {
 function toggleRecording() {
   if (recording) { stopRecording(); return; }
   if (!mic.stream || !liveTake) { listen().then(() => { if (mic.stream) toggleRecording(); }); return; }
+  if (popup) popup.close();
   recording = new Recording(liveTake.rate);
   recording.take = liveTake;
   recording.t0 = liveTake.length / liveTake.rate;
@@ -244,11 +240,11 @@ function stopRecording() {
   r.t1 = r.t0 + r.length / r.rate;
   const item = { kind: 'recording', rec: r, started: r.started, name: '', saved: false };
   // Keep a small picture, in case the live view has moved on by the time it is shown.
-  item.thumb = el('canvas', { width: 720, height: 260, class: 'preview' });
-  item.paint = () => { if (r.take.begins < r.t1) paintBlock(item.thumb, r.take, wholeView(r.take), Math.max(r.t0, r.take.begins), r.t1, stage.lut()); };
+  item.thumb = el('canvas', { width: 560, height: 120 });
+  item.paint = () => { if (r.take.begins < r.t1) paintThumb(item.thumb, r.take, Math.max(r.t0, r.take.begins), r.t1); };
   item.paint();
   library.unshift(item);
-  setTimeout(() => { item.paint(); saveSheet(item); }, 60); // the last rows are still on their way
+  setTimeout(() => { item.paint(); savePopup(item); }, 60); // the last rows are still on their way
 }
 
 const wholeView = (take) => ({ f0: S.scale === 'linear' ? 0 : 20, f1: Math.min(20000, take.rate / 2), linear: S.scale === 'linear' });
@@ -264,43 +260,127 @@ function bookmarksOf(item) {
     .map((x) => ({ name: x.name, t0: +(x.t0 - r.t0).toFixed(3), t1: +(x.t1 - r.t0).toFixed(3) })).reverse();
 }
 
-function saveSheet(item) {
-  let label = '';
-  const title = el('input', { type: 'text', value: item.name, maxLength: 60, placeholder: 'Title (optional)', 'aria-label': 'Title', oninput: () => name() });
-  const file = el('p', { class: 'live' });
-  const labels = el('div', { class: 'choices' }, LABELS.map((l) => el('button', { type: 'button', onclick: (e) => {
-    label = label === l ? '' : l;
-    Array.from(labels.children).forEach((b) => { b.className = b.textContent === label ? 'on' : ''; });
-    name();
-  } }, [l])));
-  const formats = [['mp3', 'MP3', 'Waterfall as album art'], ['wav-png', 'High quality', 'WAV and a PNG picture'], ['wav-jpg', 'High quality', 'WAV and a JPG picture']];
-  const kinds = el('div', { class: 'choices' }, formats.map((f) => el('button', { type: 'button', onclick: () => { change({ format: f[0] }); mark(); } }, [f[1], el('small', {}, [f[2]])])));
-  const full = () => [label, clean(title.value)].filter(Boolean).join(' ');
-  const name = () => { file.textContent = fileName(item.started, full(), item.section) + (S.format === 'mp3' ? '.mp3' : '.wav and ' + (S.format === 'wav-jpg' ? '.jpg' : '.png')); };
-  const mark = () => { Array.from(kinds.children).forEach((b, i) => { b.className = formats[i][0] === S.format ? 'on' : ''; }); name(); };
-  mark();
-  const go = el('button', { type: 'button', class: 'big', onclick: async () => {
-    go.disabled = true;
+const paintThumb = (canvas, take, t0, t1) => paintBlock(canvas, take, wholeView(take), t0, t1, stage.lut(), S.sharpness, true);
+
+// The outline of the sound, from a look at each column, so long recordings are quick too.
+async function paintWave(canvas, item) {
+  const c = canvas.getContext('2d'), w = canvas.width / 2, h = canvas.height, n = itemSource(item).length, tops = [];
+  // Short sounds are read in one go; of long ones a sample of each column.
+  const source = itemSource(item), all = n < source.rate * 120 ? await source.read(0, n) : null;
+  for (let x = 0; x < w; x++) {
+    const from = Math.floor(x / w * n), size = Math.max(1, Math.ceil(n / w));
+    const v = all ? all.subarray(from, from + size) : await source.read(from, Math.min(4096, size));
+    let top = 0;
+    for (let i = 0; i < v.length; i++) top = Math.max(top, Math.abs(v[i]));
+    tops.push(top);
+  }
+  const loud = Math.max.apply(null, tops) || 1;
+  c.fillStyle = stage.line;
+  tops.forEach((v, x) => { const y = Math.max(1, v / loud * h); c.fillRect(x * 2, (h - y) / 2, 1, y); });
+}
+
+/*
+ * A small popup to name, hear and save a sound. It closes by itself when left
+ * alone, and then the sound simply stays in the library.
+ */
+const POPUP_SECONDS = 12;
+let popup = null;        // { close } while it is open
+
+function savePopup(item) {
+  if (popup) popup.close();
+  toast('');
+  const box = $('popup'), total = itemSeconds(item), tags = new Set(item.tags || []);
+  let left = POPUP_SECONDS, busy = false, at = 0, last = performance.now(), over = false, dragging = false, timer = 0;
+  const touch = () => { left = POPUP_SECONDS; };
+  const playing = () => player.what === item;
+  const playFrom = (t) => { at = t; playItem(item, t, () => { at = 0; }); };
+
+  const play = el('button', { type: 'button', class: 'mini', onclick: () => { if (playing()) { at = player.position(); player.stop(); } else playFrom(at > total - 0.05 ? 0 : at); } });
+  const wave = el('canvas', { width: 560, height: 36 }), head = el('i'), clock = el('small');
+  const view = el('div', { class: 'scrub', role: 'slider', tabIndex: 0, 'aria-label': 'Position in the sound', 'aria-valuemin': 0, 'aria-valuemax': Math.round(total) }, [item.thumb, wave, head]);
+  const spot = (e) => { const r = view.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total; };
+  view.addEventListener('pointerdown', (e) => { dragging = true; view.setPointerCapture(e.pointerId); player.stop(); at = spot(e); });
+  view.addEventListener('pointermove', (e) => { if (dragging) at = spot(e); });
+  view.addEventListener('pointerup', () => { if (dragging) { dragging = false; playFrom(at); } });
+  view.addEventListener('pointercancel', () => { dragging = false; });
+  view.addEventListener('keydown', (e) => {
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const to = Math.max(0, Math.min(total, (playing() ? player.position() : at) + d * Math.max(0.2, total / 20)));
+    if (playing()) playFrom(to); else at = to;
+  });
+
+  const title = el('input', { type: 'text', value: item.title === undefined ? item.name : item.title, maxLength: 60, placeholder: 'Name', 'aria-label': 'Name', autocomplete: 'off' });
+  const full = () => LABELS.filter((l) => tags.has(l)).concat(clean(title.value)).filter(Boolean).join(' ');
+  const tagRow = el('div', { class: 'tags' }, LABELS.map((l) => {
+    const b = el('button', { type: 'button', onclick: () => { if (tags.has(l)) tags.delete(l); else tags.add(l); mark(); } }, [l]);
+    const mark = () => b.setAttribute('aria-pressed', String(tags.has(l)));
+    mark();
+    return b;
+  }));
+  const formats = [['mp3', 'MP3', 'Small, with the waterfall as album art'], ['wav-png', 'WAV + PNG', 'High quality, with a PNG picture'], ['wav-jpg', 'WAV + JPG', 'High quality, with a JPG picture']];
+  const kinds = el('div', { class: 'tags' }, formats.map((f) => el('button', { type: 'button', title: f[2], onclick: () => { change({ format: f[0] }); markKind(); } }, [f[1]])));
+  const markKind = () => Array.from(kinds.children).forEach((b, i) => b.setAttribute('aria-pressed', String(formats[i][0] === S.format)));
+  markKind();
+
+  const go = el('button', { type: 'button', class: 'save', onclick: async () => {
+    busy = go.disabled = true;
     try {
       const files = await save({ source: itemSource(item), started: item.started, title: full(), section: item.section, bookmarks: bookmarksOf(item) }, S.format,
-        (part, p) => { go.textContent = part + ' ' + Math.round(p * 100) + '%'; });
+        (part, p) => { go.textContent = Math.round(p * 100) + '%'; });
       for (let i = 0; i < files.length; i++) {
         if (i) await new Promise((r) => setTimeout(r, 600)); // browsers drop downloads that come together
         download(files[i].blob, files[i].name);
       }
       item.saved = true;
       if (full()) item.name = full();
-      if (go.isConnected) closeSheet();
+      if (popup === me) me.close();
       toast('Saved ' + files.map((f) => f.name).join(' and '), 3500);
     } catch (e) {
-      go.disabled = false;
+      busy = go.disabled = false;
       go.textContent = 'Try again';
       toast('Saving failed: ' + e.message, 5000);
     }
   } }, ['Save']);
-  const body = el('div', {}, [item.thumb, el('p', {}, [formatTime(itemSeconds(item)) + ' long']), title, labels, kinds, file, el('div', { class: 'bottom' }, [
-    el('button', { type: 'button', class: 'quiet', onclick: closeSheet }, ['Later']), go])]);
-  openSheet(item.kind === 'recording' ? 'Save recording' : 'Save section', body);
+  const bar = el('i', { class: 'time' });
+
+  const listeners = [['pointerdown', touch], ['keydown', touch], ['input', touch], ['pointerenter', (e) => { over = e.pointerType === 'mouse'; }], ['pointerleave', () => { over = false; touch(); }]];
+  const me = { close: () => {
+    popup = null;
+    cancelAnimationFrame(timer);
+    listeners.forEach((l) => box.removeEventListener(l[0], l[1]));
+    item.title = title.value;
+    item.tags = Array.from(tags);
+    if (playing()) player.stop();
+    box.hidden = true;
+    box.textContent = '';
+  } };
+  listeners.forEach((l) => box.addEventListener(l[0], l[1]));
+
+  box.textContent = '';
+  [bar, el('button', { type: 'button', class: 'mini later', 'aria-label': 'Close, keep it in the library', title: 'Later: it stays in the library', onclick: () => me.close() }, [icon('close')]),
+    el('div', { class: 'hear' }, [play, view]), el('div', { class: 'named' }, [title, clock]), tagRow, el('div', { class: 'end' }, [kinds, go])].forEach((x) => box.appendChild(x));
+  box.hidden = false;
+  popup = me;
+  paintWave(wave, item).catch(() => { /* only decoration */ });
+
+  let shown = null;
+  const tick = (now) => {
+    timer = requestAnimationFrame(tick);
+    const dt = (now - last) / 1000;
+    last = now;
+    if (playing()) at = player.position();
+    if (shown !== playing()) { shown = playing(); setIcon(play, shown ? 'pause' : 'play'); play.setAttribute('aria-label', shown ? 'Pause' : 'Play'); }
+    head.style.left = Math.min(1, at / total) * 100 + '%';
+    clock.textContent = formatTime(at) + ' / ' + formatTime(total);
+    view.setAttribute('aria-valuenow', Math.round(at));
+    // The clock waits while the popup is in use.
+    if (over || busy || dragging || shown || document.activeElement === title) left = POPUP_SECONDS; else left -= Math.min(dt, 0.5);
+    bar.style.transform = 'scaleX(' + Math.max(0, left / POPUP_SECONDS) + ')';
+    if (left <= 0) { me.close(); if (!item.saved) { keep(item); toast('Kept in the library', 1800); } }
+  };
+  tick(performance.now());
 }
 
 window.addEventListener('beforeunload', (e) => {
@@ -324,7 +404,7 @@ function showSelection(s) {
   button('Pin', (i) => pin(i));
   button('Play', (i) => playSection(i));
   button('Bookmark', (i) => { keep(i); toast('Bookmarked. Find it in the library.'); });
-  button('Save', (i) => { keep(i); saveSheet(i); });
+  button('Save', (i) => { keep(i); savePopup(i); });
   box.appendChild(el('button', { type: 'button', 'aria-label': 'Cancel', onclick: () => { stage.selection = null; showSelection(null); } }, ['✕']));
 }
 
@@ -335,8 +415,8 @@ function makeSection(s, name) {
   const base = recording && from === recording.take && s.t0 >= recording.t0 ? recording.t0 : 0, start = Math.max(0, s.t0 - base), stop = s.t1 - base;
   const item = { kind: 'section', from: from, t0: s.t0, t1: s.t1, take: take, section: [start, stop], started: base ? recording.started : from.started, saved: false };
   item.name = name || formatTime(start) + ' to ' + formatTime(stop);
-  item.thumb = el('canvas', { width: 720, height: 260, class: 'preview' });
-  paintBlock(item.thumb, take, wholeView(take), 0, take.end, stage.lut());
+  item.thumb = el('canvas', { width: 560, height: 120 });
+  paintThumb(item.thumb, take, 0, take.end);
   return item;
 }
 function keep(item) { if (library.indexOf(item) < 0) library.unshift(item); }
@@ -369,10 +449,13 @@ function unpin(p) {
 }
 
 async function playSection(item) {
-  if (player.what === item) { player.stop(); return; }
+  if (player.what === item) player.stop(); else await playItem(item, 0);
+}
+async function playItem(item, from, onEnd) {
   await audioContext();
-  const x = item.kind === 'recording' ? await item.rec.read(0, item.rec.length) : int16ToFloat(item.take.copyInt16(0, item.take.length));
-  await player.play(bufferFrom(x, itemSource(item).rate), 0, item);
+  if (!item.buffer) item.buffer = bufferFrom(await itemSource(item).read(0, itemSource(item).length), itemSource(item).rate);
+  const buffer = item.buffer;
+  await player.play(buffer, Math.min(from, buffer.duration - 0.01), item, () => { item.buffer = null; if (onEnd) onEnd(); });
 }
 
 function drawStripButtons() { stage.pins.forEach((p) => setIcon(p.play, player.what === p.item ? 'pause' : 'play')); }
@@ -382,23 +465,26 @@ function drawStrips(now) {
   stage.pins.forEach((p) => {
     const on = player.what === p.item;
     p.head.hidden = !on;
-    if (on) p.head.style.top = (1 - player.position() / player.length) * 100 + '%';
+    if (!on) return;
+    const part = player.position() / player.length;
+    p.head.style.top = stage.side ? 0 : (1 - part) * 100 + '%';
+    p.head.style.left = stage.side ? part * 100 + '%' : 0;
   });
   if (now - stripTime < 90) return;
-  const d = stage.dpr, v = stage.view, w = Math.round(stage.W * d);
+  const d = stage.dpr, v = stage.view, w = Math.round((stage.side ? stage.H : stage.W) * d);
   const lut = stage.lut();
   // One strip at a time keeps zooming smooth.
-  const p = stage.pins.find((q) => q.key !== [v.f0, v.f1, v.linear, w, q.box.clientHeight, stage.lutKey].join('|'));
+  const p = stage.pins.find((q) => q.key !== [v.f0, v.f1, v.linear, w, q.box.clientHeight, stage.lutKey, S.sharpness, stage.side].join('|'));
   if (!p) return;
   stripTime = now;
-  p.key = [v.f0, v.f1, v.linear, w, p.box.clientHeight, stage.lutKey].join('|');
+  p.key = [v.f0, v.f1, v.linear, w, p.box.clientHeight, stage.lutKey, S.sharpness, stage.side].join('|');
   p.canvas.width = w;
   p.canvas.height = Math.max(1, Math.round(p.box.clientHeight * d));
-  paintBlock(p.canvas, p.item.take, v, 0, p.item.take.end, lut);
+  paintBlock(p.canvas, p.item.take, v, 0, p.item.take.end, lut, S.sharpness, stage.side);
 }
 
 function librarySheet() {
-  const body = el('div');
+  const body = el('div', { class: 'compact' });
   const list = () => {
     body.textContent = '';
     const marks = file && file.take ? file.take.bookmarks : [];
@@ -417,7 +503,7 @@ function librarySheet() {
           el('b', {}, [x.name || 'Recording ' + x.started.toTimeString().slice(0, 5)]),
           el('small', {}, [formatTime(itemSeconds(x)) + (kind === 'recording' ? (x.saved ? ', saved' : ', not saved yet') : x.saved ? ', saved' : '')])]),
         kind === 'section' ? el('button', { type: 'button', class: 'act', onclick: () => { const p = stage.pins.find((q) => q.item === x); if (p) unpin(p); else pin(x); list(); } }, [stage.pins.some((q) => q.item === x) ? 'Unpin' : 'Pin']) : null,
-        el('button', { type: 'button', class: 'act', onclick: () => saveSheet(x) }, ['Save']),
+        el('button', { type: 'button', class: 'act', onclick: () => { closeSheet(); savePopup(x); } }, ['Save']),
         el('button', { type: 'button', class: 'icon', 'aria-label': 'Remove', onclick: () => remove(x) }, [icon('close')])])));
     };
     group('Recordings', 'recording');
@@ -462,7 +548,7 @@ function updateRoute() {
 }
 
 async function routeSheet() {
-  const body = el('div'), i = inputState();
+  const body = el('div', { class: 'compact' }), i = inputState();
   const d = await devices().catch(() => ({ inputs: [], outputs: [] }));
   body.appendChild(el('h3', {}, ['In']));
   if (file) body.appendChild(el('p', {}, ['Reading the file ' + file.name + '. The microphone is off.']));
@@ -476,13 +562,18 @@ async function routeSheet() {
     })));
     if (recording) body.appendChild(el('p', {}, ['You can change the microphone when the recording has stopped.']));
   }
+  if (d.inputs.length) {
+    const rates = DEFS.find((x) => x.id === 'rate').options;
+    body.appendChild(el('div', { class: 'row' }, [el('label', { class: 'line' }, [el('span', { class: 'name' }, ['Sampling rate', el('small', {}, ['Half of it is the highest pitch'])]),
+      el('select', { disabled: !!recording, onchange: (e) => change({ rate: rates[e.target.selectedIndex][0] }) }, rates.map((r) => el('option', { selected: r[0] === S.rate }, [r[1]])))])]));
+  }
   if (!mic.stream) body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: () => { closeSheet(); listen(); } }, ['Listen to the microphone'])]));
   if (i) {
     body.appendChild(el('p', { class: 'live' }, [+(i.rate / 1000).toFixed(1) + ' kHz, ' + i.state]));
     body.appendChild(el('p', {}, [i.why]));
     if (i.kind === 'bluetooth' || i.state !== 'unfiltered') body.appendChild(el('p', {}, ['Tip: ' + tip(i.kind)]));
     body.appendChild(el('h3', {}, ['Is my sound unfiltered?']));
-    const out = el('p', {}, ['Plays a steady tone and then a softer one, 10 seconds in all, and listens for changes. Use the speaker at a normal volume, in a quiet room.']);
+    const out = el('p', {}, ['Plays two tones and listens for changes. Use the speaker, in a quiet room.']);
     const go = el('button', { type: 'button', disabled: !!recording, onclick: () => runCheck(go, out) }, ['Start the 10-second check']);
     body.appendChild(out);
     body.appendChild(el('div', { class: 'choices' }, [go]));
@@ -529,22 +620,29 @@ async function runCheck(button, out) {
 /* ---------- Controls on the picture ---------- */
 
 function placeControls() {
-  const g = stage.graphH, top = stage.wfTop;
-  $('axis-db').style.top = (g > 110 ? 36 : 0) + 'px';
-  $('axis-db').style.height = Math.max(0, g - 14 - (g > 110 ? 36 : 0)) + 'px';
-  $('axis-hz').style.top = g + 'px';
-  $('axis-time').style.top = top + 'px';
-  $('axis-time').style.height = Math.max(0, stage.H - top) + 'px';
-  $('divider').style.top = top + 'px';
+  const g = stage.graphH, top = stage.wfTop, W = stage.W, H = stage.H;
+  document.body.classList.toggle('side', stage.side);
+  // Each handle covers a part of the picture, given in u and v (see stage.js).
+  const cover = (id, u0, v0, u1, v1) => {
+    const a = stage.spot(u0, v0), b = stage.spot(u1, v1), style = $(id).style;
+    style.left = Math.min(a.x, b.x) + 'px'; style.top = Math.min(a.y, b.y) + 'px';
+    style.width = Math.abs(a.x - b.x) + 'px'; style.height = Math.abs(a.y - b.y) + 'px';
+  };
+  cover('axis-db', 0, 0, stage.side ? 26 : 40, Math.max(0, g));
+  cover('axis-hz', 0, g, W, top);
+  cover('axis-time', 0, top, stage.side ? 26 : 40, H);
+  cover('divider', W / 2 - 44, top, W / 2 + 44, Math.min(H, top + 26));
+  // On a wide screen the graph is a column; its chips stay on it.
+  const edge = Math.max(stage.spot(0, 0).x, stage.spot(0, g).x);
+  ['legend', 'reset-max'].forEach((id) => { $(id).style.right = stage.side ? H - edge + 8 + 'px' : ''; });
+  $('compare').style.left = stage.side ? edge - g + 8 + 'px' : '';
   updateLabels();
 }
 
-const labelOf = (options, v) => options.find((o) => o[0] === v)[1];
-
 function updateLabels() {
-  $('legend').textContent = S.octaves ? labelOf(SMOOTHING, S.octaves) : 'No smoothing';
+  $('legend').textContent = S.octaves ? SMOOTHING.find((o) => o[0] === S.octaves)[1] : 'Raw';
   $('legend').hidden = !stage.graphH;
-  $('reset-max').hidden = !stage.graphH || !S.maxHold;
+  $('reset-max').hidden = !stage.graphH || S.held !== 'ever';
   $('compare').hidden = !stage.graphH || !stage.pins.length;
   $('compare').textContent = stage.difference ? (stage.pins.length > 1 ? 'Difference of two pins' : 'Difference with pin') : 'Curves';
   $('axis-db').hidden = !stage.graphH;
@@ -559,7 +657,7 @@ function updateLabels() {
 function updateLive() {
   const button = $('freeze'), text = button.querySelector('span');
   $('live').hidden = !!file || stage.follow || !stage.take || !!stage.selection;
-  if (file) { text.textContent = 'Listen'; setIcon(button, 'mic'); button.classList.remove('on'); } else {
+  if (file || !mic.stream && !starting) { text.textContent = 'Listen'; setIcon(button, 'mic'); button.classList.remove('on'); } else {
     text.textContent = stage.follow ? 'Freeze' : 'Frozen'; setIcon(button, 'pause'); button.classList.toggle('on', !stage.follow);
   }
 }
@@ -587,10 +685,12 @@ function applyPalette() {
   root.setProperty('--paper', css(at(0)));
   root.setProperty('--ink', stage.ink);
   root.setProperty('--accent', css(at(p.light ? 0.62 : 0.76)));
+  root.setProperty('--note', p.note);
   root.setProperty('--panel', p.light ? css(at(0.05)) : css(at(0.09)));
   document.documentElement.style.colorScheme = p.light ? 'light' : 'dark';
   document.querySelector('meta[name=theme-color]').content = css(at(0));
-  $('palette-chip').style.background = 'conic-gradient(' + [0.2, 0.4, 0.6, 0.8, 0.95, 0.2].map((x) => css(at(x))).join(',') + ')';
+  const round = p.byPitch ? [40, 120, 300, 800, 2000, 5000, 12000, 40].map((f) => pitchColour(p, f, 0.6)) : [0.2, 0.4, 0.6, 0.8, 0.95, 0.2].map(at);
+  $('palette-chip').style.background = 'conic-gradient(' + round.map((c) => css(c)).join(',') + ')';
 }
 
 let tunerTime = 0, tunerSeen = 0;
@@ -603,10 +703,16 @@ function updateTuner(now) {
   box.hidden = false;
   box.classList.toggle('in-tune', Math.abs(n.cents) < 3);
   const note = $('tuner-note');
-  if (note.dataset.name !== n.name) { note.dataset.name = n.name; note.textContent = n.letter; note.appendChild(el('sub', {}, [String(n.octave)])); }
+  if (note.dataset.name !== n.name) {
+    note.dataset.name = n.name;
+    note.textContent = n.letter;
+    note.appendChild(el('span', {}, [el('sup'), el('sub', {}, [String(n.octave)])]));
+  }
+  note.querySelector('sup').textContent = centsMark(n.cents);
+  note.style.opacity = inTune(n.cents);
+  note.style.color = stage.noteColour(n.f);
   $('tuner-needle').style.left = 50 + n.cents + '%';
-  $('tuner-cents').textContent = formatCents(n.cents);
-  $('tuner-text').textContent = (n.f < 1000 ? n.f.toFixed(1) + ' Hz' : formatHz(n.f));
+  $('tuner-text').textContent = formatHz(n.f, true);
 }
 
 /* ---------- Buttons ---------- */
@@ -616,23 +722,52 @@ function info() {
   return { rate: rate, bins: KB.makeLayout(rate, S.fftSize, S.decimations).bins, load: mic.stream ? load : null };
 }
 function openSettings(focus) {
-  const s = settingsSheet(info, focus, !!recording);
-  openSheet('Settings', s.body, { onClose: s.stop });
+  const s = settingsSheet(info, focus, { copy: copySettings, save: saveSettings, load: () => $('settings-file').click(), fit: fitBrightness });
+  openSheet('Settings', s.body, { onClose: s.stop, dock: true });
   if (s.target) s.target.scrollIntoView({ block: 'center' });
 }
-function openPalettes() {
-  let take = stage.take, t1 = stage.t, t0 = t1 - S.span, levels = stage.levels();
-  if (take) { t0 = Math.max(take.begins, t0); if (t1 - t0 < 0.5) take = null; }
-  if (!take && demo) { take = demo; t0 = 1; t1 = 13; levels = fitLevels(demo); }
-  if (!take) return;
-  openSheet('Colours', paletteSheet({ take: take, view: take === stage.take ? stage.view : wholeView(take), t0: t0, t1: t1, levels: levels }), { low: true });
+
+// Shifts the colour curve so that the sound on screen sits well in the colour curve.
+function fitBrightness() {
+  const t = stage.take, from = Math.max(t.begins, stage.t - S.span);
+  if (stage.t - from < 1) { toast('Nothing to look at yet'); return; }
+  const want = fitLook(t.section(from, stage.t));
+  if (stage.base) { stage.base = want; change({ brightness: 0 }); } else change({ middle: Math.round(want.mid), brightness: 0 });
 }
 
-$('listen').addEventListener('click', () => listen());
-$('listen-file').addEventListener('click', () => $('file').click());
+function settingsText() {
+  return JSON.stringify({ app: 'Klankbeeld settings', version: '1.1', settings: exportSettings(), view: { f0: Math.round(stage.f0), f1: Math.round(stage.f1) },
+    screen: { width: innerWidth, height: innerHeight, scale: window.devicePixelRatio }, sound: { rate: info().rate }, browser: navigator.userAgent }, null, 2);
+}
+function saveSettings() { download(new Blob([settingsText()], { type: 'application/json' }), fileName(new Date(), 'settings') + '.json'); }
+function copySettings() {
+  const failed = () => { saveSettings(); toast('Copying is not allowed here, so it was saved as a file', 3500); };
+  if (!navigator.clipboard) { failed(); return; }
+  navigator.clipboard.writeText(settingsText()).then(() => toast('Settings copied. Paste them anywhere.'), failed);
+}
+async function loadSettings(f) {
+  try {
+    const all = JSON.parse(await new Response(f).text()), v = accept(all.settings || all);
+    if (v.palette && !PALETTES.some((p) => p.id === v.palette)) delete v.palette;
+    if (!Object.keys(v).length) throw new Error('no settings');
+    change(v);
+    if (all.view && all.view.f1 > all.view.f0) stage.setRange(+all.view.f0, +all.view.f1);
+    if (sheetOpen()) openSettings();
+    toast('Settings loaded');
+  } catch (e) { toast('That file holds no Klankbeeld settings', 3500); }
+}
+
+function openPalettes() {
+  const take = stage.take, t1 = stage.t, t0 = Math.max(take.begins, t1 - S.span);
+  openSheet('Colours', paletteSheet({ take: t1 - t0 > 0.5 ? take : null, view: stage.view, t0: t0, t1: t1, look: stage.look(), lying: stage.side }), { low: true });
+}
+
 $('open').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; openFile(f); });
+$('settings-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) loadSettings(f); });
 $('record').addEventListener('click', toggleRecording);
+// A sheet takes the place of the popup.
+new MutationObserver(() => { if (popup && sheetOpen()) popup.close(); }).observe($('sheet'), { attributes: true, attributeFilter: ['hidden'] });
 $('marks').addEventListener('click', librarySheet);
 $('menu').addEventListener('click', () => openSettings());
 $('palette').addEventListener('click', openPalettes);
@@ -654,8 +789,7 @@ $('seek').addEventListener('input', (e) => {
 $('freeze').addEventListener('click', freeze);
 
 function freeze() {
-  if (file) { listen(); return; }
-  if (!stage.take) return;
+  if (file || !mic.stream) { listen(); return; }
   if (stage.follow) stage.hold(); else goLive();
 }
 function toggleClean() {
@@ -664,19 +798,69 @@ function toggleClean() {
   if (S.clean) toast('Tap the eye to bring everything back', 1800);
 }
 
-tapAndHold($('legend'), () => toast('Smoothing: ' + cycle('octaves')), () => openSettings('octaves'));
-tapAndHold($('axis-db'), () => toast('Level range: ' + cycle('range').replace('A', 'a')), () => openSettings('range'));
-tapAndHold($('axis-hz'), () => toast('Frequency axis: ' + cycle('scale').toLowerCase()), () => openSettings('scale'));
-tapAndHold($('axis-time'), () => toast('On screen: ' + cycle('span')), () => openSettings('span'));
+tapAndHold($('legend'), () => cycle('octaves'), () => openSettings('octaves'));
+
+// Where the pointer is on the picture, in u and v.
+const onPicture = (e) => { const b = $('stage').getBoundingClientRect(); return stage.place(e.clientX - b.left, e.clientY - b.top); };
+
+/*
+ * The axes are handles. o: { start(event), move(du, dv, from), tap, reset }.
+ * A double tap goes back to the normal range.
+ */
+function handle(node, o) {
+  let from = null, moved = false, last = 0;
+  node.addEventListener('pointerdown', (e) => { from = Object.assign(o.start(e), { x: e.clientX, y: e.clientY }); moved = false; node.setPointerCapture(e.pointerId); });
+  node.addEventListener('pointermove', (e) => {
+    if (!from) return;
+    const m = stage.move(e.clientX - from.x, e.clientY - from.y);
+    if (Math.hypot(m.x, m.y) > 4) moved = true;
+    if (moved) o.move(m.x, m.y, from);
+  });
+  ['pointerup', 'pointercancel'].forEach((n) => node.addEventListener(n, () => { from = null; }));
+  node.addEventListener('click', () => {
+    if (moved) { moved = false; return; }
+    const now = performance.now();
+    if (now - last < 350 && o.reset) { o.reset(); last = 0; } else { last = now; if (o.tap) o.tap(); }
+  });
+  node.addEventListener('keydown', (e) => {
+    const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const m = stage.move(d[0] * 20, d[1] * 20);
+    o.move(m.x, m.y, Object.assign({ x: 0, y: 0 }, o.start(null)));
+  });
+}
+const levelText = () => toast(S.floor + ' to ' + S.top + ' dB', 900);
+handle($('axis-db'), {
+  // The upper part moves the top, the lower part the bottom, the middle both.
+  start: (e) => { const y = e ? onPicture(e).y / stage.graphH : 0.5; return { top: S.top, floor: S.floor, part: y < 0.3 ? 'top' : y > 0.7 ? 'floor' : 'both' }; },
+  move: (dx, dy, from) => { if (from.part === 'both') stage.shiftLevels(from, dy); else stage.stretchLevels(from, dy, from.part === 'top'); levelText(); },
+  reset: () => { change({ top: defaultOf('top'), floor: defaultOf('floor') }); levelText(); }
+});
+handle($('axis-hz'), {
+  start: (e) => ({ f0: stage.f0, f1: stage.f1, at: e ? onPicture(e).x / stage.W : 0.5, way: '' }),
+  move: (dx, dy, from) => {
+    if (!from.way) from.way = Math.abs(dx) >= Math.abs(dy) ? 'pan' : 'zoom';
+    if (from.way === 'pan') stage.panFrom(from, -dx / stage.W); else stage.zoomFrom(from, from.at, Math.exp(-dy / 120));
+  },
+  tap: () => toast(cycle('scale'), 900),
+  reset: () => { cycle('scale'); cycle('scale'); stage.resetRange(); } // undoes the first tap
+});
+handle($('axis-time'), {
+  // The moment that was grabbed stays under the pointer.
+  start: (e) => ({ span: S.span, grab: e ? onPicture(e).y - stage.wfTop : 100 }),
+  move: (dx, dy, from) => { const y = Math.max(16, from.grab), v = from.span * y / Math.max(4, y + dy); change({ span: Math.round(Math.min(120, Math.max(3, v)) * 10) / 10 }); toast(Math.round(S.span) + ' seconds on screen', 900); },
+  reset: () => change({ span: defaultOf('span') })
+});
 
 // The edge of the graph: drag to resize, all the way up or a tap to fold.
 (() => {
   const d = $('divider');
   let from = null, moved = false;
-  d.addEventListener('pointerdown', (e) => { from = { y: e.clientY, h: stage.graphH }; moved = false; d.setPointerCapture(e.pointerId); });
+  d.addEventListener('pointerdown', (e) => { from = { y: onPicture(e).y, h: stage.graphH }; moved = false; d.setPointerCapture(e.pointerId); });
   d.addEventListener('pointermove', (e) => {
     if (!from) return;
-    const dy = e.clientY - from.y;
+    const dy = onPicture(e).y - from.y;
     if (Math.abs(dy) > 5) moved = true;
     if (!moved) return;
     const h = from.h + dy;
@@ -687,8 +871,9 @@ tapAndHold($('axis-time'), () => toast('On screen: ' + cycle('span')), () => ope
 })();
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (sheetOpen()) closeSheet(); else if (S.clean) toggleClean(); else if (stage.selection) { stage.selection = null; showSelection(null); } return; }
-  if (sheetOpen() || e.metaKey || e.ctrlKey || e.altKey || !$('welcome').hidden) return;
+  if (e.key === 'Escape') { if (popup) popup.close(); else if (sheetOpen()) closeSheet(); else if (S.clean) toggleClean(); else if (stage.selection) { stage.selection = null; showSelection(null); } return; }
+  if (sheetOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (document.activeElement && document.activeElement.type === 'text') return;
   const onButton = /^(BUTTON|INPUT)$/.test(document.activeElement && document.activeElement.tagName);
   const keys = { r: toggleRecording, g: () => change({ graph: !S.graph }), h: toggleClean, m: () => openSettings(), c: openPalettes, l: librarySheet, ' ': () => (file ? togglePlay() : freeze()) };
   const f = keys[e.key.toLowerCase()];
@@ -704,7 +889,7 @@ window.addEventListener('drop', (e) => { e.preventDefault(); openFile(e.dataTran
 
 let lock = null;
 async function keepAwake() {
-  const want = mic.stream && (S.awake || recording) && document.visibilityState === 'visible';
+  const want = mic.stream && document.visibilityState === 'visible';
   try {
     if (want && !lock && navigator.wakeLock) {
       lock = await navigator.wakeLock.request('screen');
@@ -723,80 +908,31 @@ document.addEventListener('visibilitychange', () => {
 });
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', updateRoute);
 
-/* ---------- The first screen ---------- */
+/* ---------- Opening ---------- */
 
-let demo = null, demoFall = null;
-
-// A made-up piece of sound, analysed for real and shown without playing it.
-function makeDemo() {
-  const rate = 32000, n = rate * 40, x = new Float32Array(n), two = 2 * Math.PI;
-  const tone = (t0, len, f, amp, glide, vibrato, rich) => {
-    const phase = new Float64Array(rich + 1);
-    for (let i = 0; i < len * rate; i++) {
-      const j = Math.floor(t0 * rate) + i, u = i / (len * rate), t = i / rate;
-      if (j >= n) break;
-      const env = Math.sin(Math.PI * Math.pow(u, 0.45)), g = f * Math.pow(2, glide * u * u * (3 - 2 * u)) * (1 + vibrato * Math.sin(two * 4.6 * t) * u);
-      let v = 0;
-      for (let h = 1; h <= rich; h++) {
-        if (g * h > rate / 2.2) break;
-        phase[h] += two * g * h / rate;
-        v += Math.sin(phase[h]) * Math.pow(h, -1.1 - u) * (0.6 + 0.4 * Math.sin(two * (0.13 + 0.07 * h) * t + h));
-      }
-      x[j] += amp * env * v;
-    }
+/*
+ * The page opens on the empty picture and asks for the microphone right away.
+ * Some browsers only start audio after a tap; then any tap will do.
+ */
+function hint(text) {
+  $('hint').textContent = text;
+  $('hint').hidden = !text;
+}
+function waitForTap() {
+  const wake = () => {
+    window.removeEventListener('pointerup', wake, true);
+    window.removeEventListener('keydown', wake, true);
+    const c = currentContext();
+    if (mic.stream) { if (c) c.resume(); } else if (!file && !starting) listen();
   };
-  const notes = [110, 164.81, 220, 246.94, 329.63, 440, 493.88, 659.26];
-  let seed = 7;
-  const random = () => { seed = seed * 16807 % 2147483647; return seed / 2147483647; };
-  for (let t = 0; t < 36; t += 2.1) tone(t + random(), 4 + 3 * random(), notes[Math.floor(random() * 8)], 0.05, random() < 0.35 ? (random() < 0.5 ? 0.585 : -0.415) : 0, 0.006 * random(), 14);
-  for (let t = 1; t < 37; t += 0.9) tone(t + random(), 0.25 + 1.4 * random(), 1200 + 5000 * random() * random(), 0.01, random() * 0.6 - 0.3, 0.004, 3);
-  for (let t = 0.5; t < 38; t += 3.4) tone(t, 6, 55 * (random() < 0.5 ? 1 : 1.5), 0.08, 0, 0.002, 8);
-  let low = 0;
-  for (let i = 0; i < n; i++) { low += (random() - 0.5 - low) * 0.12; x[i] += low * 0.0012 * (1 + Math.sin(two * i / n * 9)); }
-  return { rate: rate, length: n, read: (a, c) => Promise.resolve(x.slice(a, a + c)) };
-}
-
-async function startDemo() {
-  const source = makeDemo(), take = new Take(source.rate);
-  await analyse(source, take, Object.assign(analysisConfig(source.rate), { fftSize: 2048, decimations: 4, window: 'blackman-harris', hop: 640, smoothMs: 40 })).done;
-  demo = take;
-  const canvas = el('canvas'), l = fitLevels(take);
-  $('welcome-art').appendChild(canvas);
-  demoFall = { canvas: canvas, fall: new Waterfall(), levels: l, t: 9 };
-}
-
-function drawDemo(dt) {
-  const d = demoFall;
-  if (!d) return;
-  const c = d.canvas, k = Math.min(2, window.devicePixelRatio || 1), w = Math.round(innerWidth * k), h = Math.round(innerHeight * k);
-  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) d.t += dt;
-  if (d.t > demo.end) d.t = 1;
-  if (d.look !== S.palette) { d.look = S.palette; d.lut = makeLut(getPalette(S.palette), d.levels.floor, d.levels.top, 1.2); }
-  const px = 16 / h, top = Math.min(Math.floor(d.t / px), Math.floor(demo.end / px) - 1);
-  d.fall.draw(c.getContext('2d'), demo, { f0: 45, f1: 9000, linear: false }, top, px, d.lut, d.look, 0, 0, w, h);
-}
-
-function enter() {
-  if ($('welcome').hidden) return;
-  $('welcome').hidden = true;
-  $('welcome-art').textContent = '';
-  demoFall = null;
-  stage.resize();
-  if (!S.seenHints) {
-    change({ seenHints: true });
-    setTimeout(() => toast('Tap an axis to change it. Hold and drag on the waterfall to select a piece.', 6000), 1500);
-  }
+  window.addEventListener('pointerup', wake, true);
+  window.addEventListener('keydown', wake, true);
 }
 
 /* ---------- Every frame ---------- */
 
-let before = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.1, (now - before) / 1000);
-  before = now;
-  if (!$('welcome').hidden) { drawDemo(dt); return; }
   stage.frame(now);
   drawStrips(now);
   updateTuner(now);
@@ -809,7 +945,10 @@ window.addEventListener('resize', () => stage.resize());
 applyPalette();
 stage.resize();
 updateRoute();
-startDemo().catch(() => { /* the first screen also works without its picture */ });
+stage.setTake(new Take(48000), true);
+hint('Waiting for the microphone');
+waitForTap();
+listen();
 requestAnimationFrame(frame);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
