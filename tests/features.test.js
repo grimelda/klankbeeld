@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 globalThis.self = globalThis;
 await import('../js/dsp.js');
 const { Take } = await import('../js/take.js');
-const { longAverage, findHums, findShape } = await import('../js/features.js');
+const { longAverage, LineFinder, findShape } = await import('../js/features.js');
 const { tone, colourAt, PALETTES, hueOf, makeLut, getPalette, LUT_SIZE, HUES } = await import('../js/palettes.js');
 const KB = globalThis.KB, RATE = 48000;
 
@@ -19,7 +19,7 @@ function peaking(f, gain, q) {
   return (x) => { const y = b0 * x + b1 * x1 + b2 * x2 - b1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; return y; };
 }
 
-function listen(seconds, wave) {
+function takeOf(seconds, wave) {
   const config = { rate: RATE, fftSize: 2048, decimations: 4, window: 'blackman-harris', hop: 960, smoothMs: 0, peaks: { minDb: -105, clarity: 16, max: 4, holdMs: 400 } };
   const a = new KB.Analyzer(config), take = new Take(RATE), x = Float32Array.from({ length: seconds * RATE }, (_, i) => wave(i / RATE, i));
   const rows = [], peaks = [];
@@ -28,8 +28,10 @@ function listen(seconds, wave) {
   rows.forEach((r, i) => flat.set(r, i * a.layout.bins));
   take.begin(1, 0, config);
   take.addRows({ seg: 1, count: rows.length, rows: flat, peaks: peaks, marks: [] });
-  return longAverage(take, take.end, 20);
+  return take;
 }
+const listen = (seconds, wave) => { const take = takeOf(seconds, wave); return longAverage(take, take.end, 20); };
+const findHums = (take) => new LineFinder().find(take, take.end, 60, Infinity);
 
 // A quiet room: rumble falling with frequency, now and then a knock.
 function room() {
@@ -39,20 +41,29 @@ function room() {
 
 test('faint steady hums are found, at the right frequency', () => {
   const r = room();
-  const hums = findHums(listen(12, (t) => r() + 0.00006 * Math.sin(2 * Math.PI * 100 * t) + 0.00005 * Math.sin(2 * Math.PI * 200 * t) + 0.00005 * Math.sin(2 * Math.PI * 565 * t) + 0.00005 * Math.sin(2 * Math.PI * 877 * t)));
+  const hums = findHums(takeOf(12, (t) => r() + 0.00006 * Math.sin(2 * Math.PI * 100 * t) + 0.00005 * Math.sin(2 * Math.PI * 200 * t) + 0.00005 * Math.sin(2 * Math.PI * 565 * t) + 0.00005 * Math.sin(2 * Math.PI * 877 * t)));
   for (const f of [100, 200, 565, 877]) assert.ok(hums.some((h) => Math.abs(h.f - f) < (f > 500 ? 1 : 0.3)), f + ' Hz missing in ' + hums.map((h) => h.f.toFixed(1) + '/' + h.gain.toFixed(1)));
   assert.ok(hums.length <= 5, 'also found ' + hums.map((h) => h.f.toFixed(1)));
 });
 
 test('a room with knocks and no hum gives no hums', () => {
   let wrong = 0;
-  for (let i = 0; i < 4; i++) wrong += findHums(listen(11, room())).length;
+  for (let i = 0; i < 4; i++) wrong += findHums(takeOf(11, room())).length;
   assert.ok(wrong <= 2, wrong + ' in four rooms');
 });
 
 test('a note of three seconds is not a hum', () => {
   const r = room();
-  assert.ok(!findHums(listen(12, (t) => r() + (t > 6 && t < 9 ? 0.01 * Math.sin(2 * Math.PI * 1830 * t) : 0))).some((h) => Math.abs(h.f - 1830) < 20));
+  assert.ok(!findHums(takeOf(12, (t) => r() + (t > 6 && t < 9 ? 0.01 * Math.sin(2 * Math.PI * 1830 * t) : 0))).some((h) => Math.abs(h.f - 1830) < 20));
+});
+
+test('faint hums are found between loud sounds, in the quiet moments', () => {
+  const r = room(), tones = [92, 100, 200, 3000];
+  // Loud noise two thirds of the time, and a voice gliding through it all.
+  const hums = findHums(takeOf(36, (t) => r() + (t % 3 < 2 ? 0.01 * noise() : 0) + (t % 7 < 2 ? 0.02 * Math.sin(2 * Math.PI * (150 * t + 20 * Math.sin(3 * t))) : 0) + tones.reduce((s, f) => s + 0.00006 * Math.sin(2 * Math.PI * f * t), 0)));
+  const text = hums.map((h) => h.f.toFixed(1) + '/' + h.gain.toFixed(1));
+  for (const f of tones) assert.ok(hums.some((h) => Math.abs(h.f - f) < Math.max(0.6, f / 1000)), f + ' Hz missing in ' + text);
+  assert.ok(hums.length <= 7, 'also found ' + text);
 });
 
 test('dips and peaks of a known shape are found with their frequency and gain', () => {

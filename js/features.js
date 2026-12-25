@@ -57,30 +57,100 @@ function side(a, from, to) {
   return { m: m, spread: 1.48 * median(v.map((x) => Math.abs(x - m))) };
 }
 
-// Narrow lines that are there all the time: [{ kind: 'hum', f, db, gain, b0, b1 }]
-export function findHums(average) {
-  const A = average.mean, F = average.layout.freqs, last = A.length - 1, found = [];
-  const GAP = 4, REACH = 14;
-  for (let k = 3; k < last - 3; k++) {
-    if (F[k] < 25 || F[k] > 16000 || A[k] < A[k - 1] || A[k] <= A[k + 1] || A[k] < -122) continue;
-    if (A[k] < A[k - 3] + 2 || A[k] < A[k + 3] + 2) continue;
-    const lo = Math.max(1, k - REACH), hi = Math.min(last, k + REACH);
-    if (k - GAP - lo < 5 || hi - k - GAP < 5) continue;
-    const l = side(A, lo, k - GAP), r = side(A, k + GAP, hi), base = Math.max(l.m, r.m), gain = A[k] - base;
-    if (gain < Math.max(3.5, 4.5 * Math.min(l.spread, r.spread))) continue;
-    // Steady means: there nearly all the time, at about the same level. Louder
-    // sound may hide it for one part.
-    let min = Infinity, max = -Infinity, missed = 0;
-    average.parts.forEach((P) => {
-      const v = Math.max(P[k - 1], P[k], P[k + 1]), b = Math.max(side(P, lo, k - GAP).m, side(P, k + GAP, hi).m);
-      if (v - b < 0.4 * gain) { missed++; return; }
-      min = Math.min(min, v); max = Math.max(max, v);
-    });
-    if (missed > 1 || max - min > 9) continue;
-    const bend = A[k - 1] - 2 * A[k] + A[k + 1], off = bend < 0 ? 0.5 * (A[k - 1] - A[k + 1]) / bend : 0;
-    found.push({ kind: 'hum', f: F[k] + off * (F[k + 1] - F[k]), db: A[k], gain: gain, b0: k - GAP + 1, b1: k + GAP - 1 });
+/*
+ * Steady tones: thin lines that stay at one pitch, however faint.
+ *
+ * Works on levels in dB, not on power, so a knock counts as one moment and no more.
+ * The moments in which the surroundings of a frequency are quiet count most, because
+ * that is when a faint line shows. Every second is summed up once and kept, so a
+ * minute of sound costs no more per frame than a second.
+ */
+const LOOK = 1;              // seconds that are summed up together
+const EVERY = 0.04;          // seconds between the rows that count
+const GAP = 4, REACH = 18;   // bins beside a line that belong to it, and that surround it
+const BAND = 8;              // bins that share one judgement of what is quiet
+
+export class LineFinder {
+  constructor() { this.key = ''; this.looks = new Map(); }
+
+  // [{ kind: 'hum', f, db, gain, b0, b1 }] in the seconds before t. Works for at most
+  // budget milliseconds; what is not done yet follows the next time.
+  find(take, t, seconds, budget) {
+    const s = take.segAt(t);
+    if (!s || s.count <= s.first) return [];
+    const size = Math.max(1, Math.round(LOOK / s.dt)), key = [take.key, take.version, s.id, s.layout.bins, size].join('/');
+    if (key !== this.key) { this.key = key; this.looks.clear(); }
+    const now = Math.floor((Take.rowIndex(s, t) + 1) / size), from = Math.max(Math.ceil(s.first / size), now - Math.round(seconds / LOOK));
+    const until = performance.now() + (budget === undefined ? 6 : budget), list = [];
+    for (let i = now - 1; i >= from; i--) {
+      let L = this.looks.get(i);
+      if (!L) {
+        if (performance.now() > until) break;
+        this.looks.set(i, L = LineFinder.look(s, i * size, size));
+      }
+      list.push(L);
+    }
+    if (this.looks.size > 400) this.looks.clear();
+    return list.length * LOOK < 8 ? [] : LineFinder.judge(s.layout, list);
   }
-  return found.sort((a, b) => b.gain - a.gain).filter((h, i, all) => !all.slice(0, i).some((g) => Math.abs(g.f / h.f - 1) < 0.015)).slice(0, 12);
+
+  // The mean level in dB of each bin in one second, and of its surroundings.
+  static look(s, row, size) {
+    const bins = s.layout.bins, mean = new Float32Array(bins), step = Math.max(1, Math.round(EVERY / s.dt));
+    let n = 0;
+    for (let i = row; i < row + size; i += step, n++) {
+      const r = Take.row(s, i), a = r[0], o = r[1];
+      for (let b = 0; b < bins; b++) mean[b] += a[o + b];
+    }
+    for (let b = 0; b < bins; b++) mean[b] = KB.toDb(mean[b] / n);
+    const around = new Float32Array(Math.ceil(bins / BAND));
+    for (let g = 0; g < around.length; g++) {
+      const lo = Math.max(0, g * BAND - REACH), hi = Math.min(bins, (g + 1) * BAND + REACH);
+      let sum = 0;
+      for (let b = lo; b < hi; b++) sum += mean[b];
+      around[g] = sum / (hi - lo);
+    }
+    return { mean: mean, around: around };
+  }
+
+  static judge(layout, looks) {
+    const F = layout.freqs, bins = layout.bins, n = looks.length, last = bins - 1, found = [];
+    const PIECES = Math.min(6, Math.floor(n / 2)), A = new Float32Array(bins), weight = new Float32Array(n), level = new Float32Array(n);
+    const pieces = Array.from({ length: PIECES }, () => new Float32Array(bins)), heard = pieces.map(() => new Float32Array(Math.ceil(bins / BAND))), total = new Float32Array(Math.ceil(bins / BAND));
+    for (let g = 0; g < total.length; g++) {
+      for (let i = 0; i < n; i++) level[i] = looks[i].around[g];
+      const calm = level.slice().sort()[Math.floor(n * 0.3)];
+      for (let i = 0; i < n; i++) { weight[i] = 1 / (1 + Math.pow(10, (looks[i].around[g] - calm - 3) / 5)); }
+      for (let i = 0; i < n; i++) {
+        const p = Math.floor(i * PIECES / n), w = weight[i], m = looks[i].mean, P = pieces[p];
+        heard[p][g] += w; total[g] += w;
+        for (let b = g * BAND, end = Math.min(bins, b + BAND); b < end; b++) { A[b] += w * m[b]; P[b] += w * m[b]; }
+      }
+      for (let b = g * BAND, end = Math.min(bins, b + BAND); b < end; b++) { A[b] /= total[g]; pieces.forEach((P, p) => { P[b] /= heard[p][g] || 1; }); }
+    }
+    for (let k = GAP + 6; k < last - GAP - 6; k++) {
+      if (F[k] < 25 || F[k] > 16000 || A[k] < A[k - 1] || A[k] <= A[k + 1] || A[k] < -124) continue;
+      if (A[k] < A[k - 3] + 1 || A[k] < A[k + 3] + 1) continue;
+      const lo = Math.max(0, k - REACH), hi = Math.min(last, k + REACH), l = side(A, lo, k - GAP), r = side(A, k + GAP, hi), gain = A[k] - Math.max(l.m, r.m);
+      // Noise wanders less the longer it is averaged; one look of a bin lasts 1 / (its width).
+      const g = Math.floor(k / BAND), wide = Math.min(F[k + 1] - F[k], F[k] - F[k - 1]), wander = 5.6 / Math.sqrt(Math.max(1, total[g] * LOOK * Math.min(1 / EVERY, 2 * wide)));
+      if (gain < Math.max(1.6, 3 * Math.min(l.spread, r.spread), 3.1 * wander)) continue;
+      // Steady means: there in every part, at about the same level. Louder sound may
+      // hide it for one part, and a part without quiet moments tells nothing.
+      let min = Infinity, max = -Infinity, missed = 0, judged = 0;
+      pieces.forEach((P, p) => {
+        if (heard[p][g] < 0.12 * n / PIECES) return;
+        judged++;
+        const v = Math.max(P[k - 1], P[k], P[k + 1]), b = Math.max(side(P, lo, k - GAP).m, side(P, k + GAP, hi).m);
+        if (v - b < 0.4 * gain) { missed++; return; }
+        min = Math.min(min, v); max = Math.max(max, v);
+      });
+      if (judged < 3 || missed > (judged > 4 ? 1 : 0) || max - min > 12) continue;
+      const bend = A[k - 1] - 2 * A[k] + A[k + 1], off = bend < 0 ? 0.5 * (A[k - 1] - A[k + 1]) / bend : 0;
+      found.push({ kind: 'hum', f: F[k] + off * (F[k + 1] - F[k]), db: A[k], gain: gain, b0: k - GAP + 1, b1: k + GAP - 1 });
+    }
+    return found.sort((a, b) => b.gain - a.gain).filter((h, i, all) => !all.slice(0, i).some((x) => Math.abs(x.f / h.f - 1) < 0.012)).slice(0, 24);
+  }
 }
 
 /*
@@ -123,7 +193,7 @@ export class Steady {
   update(found) {
     this.list.forEach((x) => { x.seen = false; });
     found.forEach((f) => {
-      const near = f.kind === 'hum' ? 0.02 : 0.12;
+      const near = f.kind === 'hum' ? 0.012 : 0.12;
       const old = this.list.find((x) => !x.seen && x.kind === f.kind && Math.abs(Math.log2(x.f / f.f)) < near);
       if (!old) { this.list.push(Object.assign({ seen: true, times: 1, alpha: 0 }, f)); return; }
       old.seen = true;

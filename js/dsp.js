@@ -241,6 +241,12 @@
       this.scale = 4 / (sum * sum); // a full-scale sine reads 0 dB with every window
       this.correct = makePeakCorrection(c.window);
       this.sidelobe = WINDOWS[c.window].sidelobe - 4;
+      // Notes move faster than hums, so they are read one or two levels quicker than
+      // they are drawn: a long window would smear a singer's vibrato into two tones. The
+      // looks overlap a little, so that a voice can waver across a border; there the
+      // quicker one counts.
+      const K = Math.min(42, N / 8), low = Math.round(K * 0.8);
+      this.looks = this.layout.levels.map(function (L) { return { level: L.level, df: L.df, k0: L.level === c.decimations ? 0 : low, k1: L.level ? 2 * K : N / 2 }; });
       this.levels = [];
       for (let l = 0; l <= c.decimations; l++) {
         const hop = c.hop / Math.pow(2, l), step = Math.pow(2, l);
@@ -339,7 +345,7 @@
 
     findPeaks() {
       const all = [], cfg = this.config.peaks, half = this.N / 2, REACH = 24;
-      const spans = this.layout.levels;
+      const spans = this.looks;
       for (let s = 0; s < spans.length; s++) {
         const span = spans[s], L = this.levels[span.level], db = L.db;
         const from = Math.max(0, span.k0 - REACH - 2), to = Math.min(half, span.k1 + REACH + 2);
@@ -374,6 +380,8 @@
       const kept = [];
       for (let i = 0; i < all.length && kept.length < 48; i++) {
         const p = all[i];
+        // Where two levels look at the same place, the quicker one knows best.
+        if (all.some(function (q) { return q.df > p.df && Math.abs(q.f - p.f) < 3 * q.df && q.db > p.db - 5; })) continue;
         // The same tone can be seen by two levels at their shared border.
         if (!kept.some(function (q) { return Math.abs(q.f - p.f) < 1.5 * Math.max(p.df, q.df); })) kept.push(p);
       }
@@ -393,13 +401,22 @@
   const cents = KB.cents = function (a, b) { return 1200 * Math.log2(a / b); };
 
   /*
-   * A track is one tone followed from row to row. It is a "frequency" until its
-   * pitch has been steady for holdMs; then it is held and can be named as a note.
+   * A track is one tone followed from row to row. Its pitch is averaged over about one
+   * swing of a vibrato. Where that average rests for holdMs the tone is held, and is
+   * named as a note. A slide into a note never rests, so it is not named; the note is
+   * named for the pitch it arrived at, beside the later part of it.
    *
    * peaks: Float32Array of [id, f, db, held, rootId, harmonic] per tone, now
-   * marks: the same with [stamp, time] added: one for each new note, for the waterfall
+   * marks: the same with [stamp, time] added: one for each note, for the waterfall. A
+   * mark is sent again while the note sounds, with its pitch and time brought up to date.
    */
   KB.PEAK_FIELDS = 6;
+
+  const SWING = 0.2;    // seconds over which a pitch is averaged
+  const REST = 60;      // cents that the averaged pitch may wander within one note
+  const TAIL = 2.4;     // seconds of a note that are kept, to name it by
+
+  const middle = function (a) { a.sort(function (x, y) { return x - y; }); return a.length % 2 ? a[a.length >> 1] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2; };
 
   class Tracker {
     constructor(config, dt) {
@@ -434,19 +451,10 @@
           k.db += (p.db - k.db) * Math.max(1 / k.count, 1 - Math.exp(-dt / 0.06));
           k.raw = p.f;
           k.last = t;
-          const wobble = Math.max(k.held ? 60 : 35, 700 * p.df / p.f);
-          if (Math.abs(cents(p.f, k.anchor)) > wobble) {
-            k.anchor = p.f; k.steady = t; k.held = false; k.f = p.f; k.count = 1; k.stamp = -1; k.sent = '';
-            k.id = this.nextId++;
-          } else if (k.held) {
-            k.anchor += (p.f - k.anchor) * Math.min(1, dt / 0.5);
-          }
-          // Low notes come from a longer slice of sound, so give them longer to settle.
-          const hold = Math.max(cfg.holdMs / 1000, 1 / p.df);
-          if (!k.held && t - k.steady >= hold - 1e-6) k.held = true;
+          this.rest(k, t, p);
         } else {
-          const k = { id: this.nextId++, f: p.f, raw: p.f, db: p.db, birth: t, last: t, firstT: 0, anchor: p.f, steady: t,
-            held: false, count: 1, root: 0, n: 1, stamp: -1, stampT: 0, sent: '', sentT: 0 };
+          const k = { id: this.nextId++, f: p.f, mean: p.f, raw: p.f, db: p.db, birth: t, last: t, anchor: p.f, steady: t,
+            held: false, count: 1, root: 0, n: 1, note: null, sent: '', sentT: 0, past: [{ t: t, c: cents(p.f, 1), db: p.db }] };
           used.add(k);
           tracks.push(k);
         }
@@ -461,29 +469,74 @@
       const shown = tracks.filter(function (k) { return k.held && t - k.last <= gap; }).sort(function (a, b) { return b.db - a.db; });
       const peaks = [], marks = [];
       let budget = cfg.max;
-      this.named = this.named.filter(function (n) { return t - n.t < 2.5; });
+      this.named = this.named.filter(function (n) { return t - n.t < 3; });
       for (let i = 0; i < shown.length; i++) {
         const k = shown[i];
+        // An overtone may ring a moment longer than its root; it is still no note.
+        if (k.n > 1) k.over = { t: t, root: k.root, n: k.n };
+        else if (k.over && t - k.over.t < 0.4) { k.root = k.over.root; k.n = k.over.n; }
         if (k.n === 1 && budget-- <= 0) continue;
         peaks.push(k.id, k.f, k.db, 1, k.root, k.n);
-        // A wavering voice or whistle keeps its first label until the note changes.
-        const same = this.named.find(function (n) { return Math.abs(cents(k.f, n.f)) < 70; });
-        if (same) same.t = t; else this.named.push({ f: k.f, t: t });
-        if (k.stamp < 0 && same) continue;
-        if (k.stamp < 0) { k.stamp = 0; k.stampT = k.steady; k.firstT = t; }
-        // A mark keeps improving for a moment after it was placed, then it is final.
-        const state = k.root + '/' + k.n, fresh = t - k.firstT < 1.2;
-        if (fresh && (state !== k.sent || t - k.sentT > 0.2)) {
-          marks.push(k.id, k.f, k.db, 1, k.root, k.n, k.stamp, k.stampT);
+        if (!k.note) {
+          // After a short interruption it is still the same note; the longer it has
+          // sounded, the longer it may be away.
+          const again = this.named.find(function (n) { return n.owner !== k && t - n.t < 3 && k.steady - n.t < Math.min(2.5, Math.max(0.15, 0.5 * (n.t - n.t0) - 0.3)) && Math.abs(cents(k.f, n.f)) < REST; });
+          if (again && !shown.some(function (o) { return o !== k && o.note === again; })) { k.note = again; again.owner = k; } else {
+            k.note = { id: k.id, t0: k.steady, t: t, f: k.f, owner: k };
+            this.named.push(k.note);
+          }
+        }
+        k.note.t = t;
+        const state = k.root + '/' + k.n;
+        if (state !== k.sent || t - k.sentT > 0.1 - 1e-6) {
+          const m = this.settled(k, t);
+          k.note.f = m.f;
+          marks.push(k.note.id, m.f, m.db, 1, k.root, k.n, 0, m.t);
           k.sent = state; k.sentT = t;
         }
       }
       return { peaks: peaks, marks: marks };
     }
 
+    // Does the pitch rest? Then the tone becomes, or stays, a held note.
+    rest(k, t, p) {
+      const past = k.past;
+      past.push({ t: t, c: cents(p.f, 1), db: p.db });
+      while (past[0].t < t - TAIL) past.shift();
+      let sum = 0, n = 0;
+      for (let i = past.length - 1; i >= 0 && past[i].t > t - SWING; i--) { sum += past[i].c; n++; }
+      const now = sum / n;
+      k.mean = Math.pow(2, now / 1200);
+      const wander = Math.max(REST, 700 * p.df / p.f);
+      if (Math.abs(now - cents(k.anchor, 1)) > wander) {
+        // It moved on: whatever comes next is another note.
+        k.anchor = Math.pow(2, now / 1200); k.steady = Math.max(k.steady, t - SWING / 2);
+        if (k.held) { k.held = false; k.note = null; k.over = null; k.sent = ''; k.id = this.nextId++; }
+        k.f = p.f; k.count = 1;
+        return;
+      }
+      k.anchor *= Math.pow(2, (now - cents(k.anchor, 1)) / 1200 * Math.min(1, this.dt / 0.4));
+      // Low notes come from a longer slice of sound, so give them longer to settle.
+      if (!k.held && t - k.steady >= Math.max(this.cfg.holdMs / 1000, 1 / p.df) - 1e-6) k.held = true;
+    }
+
+    // The pitch a note settled on, and the moment to show it: from its later part,
+    // leaving out the very end, where it may sag or fade.
+    settled(k, t) {
+      const from = Math.max(k.steady, k.past[0].t), long = t - from, a = from + 0.4 * long, b = t - Math.min(0.08, 0.15 * long);
+      let part = k.past.filter(function (x) { return x.t >= a && x.t <= b; });
+      if (!part.length) part = k.past.slice(-1);
+      const loud = Math.max.apply(null, part.map(function (x) { return x.db; }));
+      const good = part.filter(function (x) { return x.db > loud - 12; });
+      // The mean, because a vibrato swings around its note; strays do not count.
+      const m = middle(good.map(function (x) { return x.c; })), near = good.filter(function (x) { return Math.abs(x.c - m) < 150; });
+      const c = near.reduce(function (sum, x) { return sum + x.c; }, 0) / near.length;
+      return { f: Math.pow(2, c / 1200), db: middle(good.map(function (x) { return x.db; })), t: (a + b) / 2 };
+    }
+
     // Decide which held tones are harmonics of a lower one.
     group() {
-      const held = this.tracks.filter(function (k) { return k.held; }).sort(function (a, b) { return a.f - b.f; });
+      const held = this.tracks.filter(function (k) { return k.held; }).sort(function (a, b) { return a.mean - b.mean; });
       held.forEach(function (k) { k.root = k.id; k.n = 1; });
       const taken = new Set();
       for (let i = 0; i < held.length; i++) {
@@ -494,9 +547,9 @@
         for (let j = i + 1; j < held.length; j++) {
           const h = held[j];
           if (taken.has(h)) continue;
-          const n = Math.round(h.f / r.f);
+          const n = Math.round(h.mean / r.mean);
           if (n < 2 || n > 12) continue;
-          const off = cents(h.f, r.f * n);
+          const off = cents(h.mean, r.mean * n);
           // Real strings stretch their harmonics upward a little.
           const later = h.birth - r.birth > 1;
           const max = later ? 7 : 16 + 1.5 * n, min = later ? -7 : -16;
