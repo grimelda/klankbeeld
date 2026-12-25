@@ -1,6 +1,6 @@
 /* Klankbeeld: ties the microphone, the analysis, the picture and the files together. */
 import { settings as S, change, onChange, cycle, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS, SMOOTHING } from './settings.js';
-import { getPalette, colourAt, css, PALETTES } from './palettes.js';
+import { getPalette, colourAt, pitchColour, css, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
 import { Stage, PIN_COLOURS, centsMark, inTune, formatHz, formatTime, loudness } from './stage.js';
 import { paintBlock } from './render.js';
@@ -260,14 +260,7 @@ function bookmarksOf(item) {
     .map((x) => ({ name: x.name, t0: +(x.t0 - r.t0).toFixed(3), t1: +(x.t1 - r.t0).toFixed(3) })).reverse();
 }
 
-// A lying waterfall: time runs to the right, like a waveform.
-function paintThumb(canvas, take, t0, t1) {
-  const w = canvas.width, h = canvas.height, tall = el('canvas', { width: h, height: w }), c = canvas.getContext('2d');
-  paintBlock(tall, take, wholeView(take), t0, t1, stage.lut(), S.sharpness);
-  c.setTransform(0, -1, -1, 0, w, h);
-  c.drawImage(tall, 0, 0);
-  c.setTransform(1, 0, 0, 1, 0, 0);
-}
+const paintThumb = (canvas, take, t0, t1) => paintBlock(canvas, take, wholeView(take), t0, t1, stage.lut(), S.sharpness, true);
 
 // The outline of the sound, from a look at each column, so long recordings are quick too.
 async function paintWave(canvas, item) {
@@ -472,19 +465,22 @@ function drawStrips(now) {
   stage.pins.forEach((p) => {
     const on = player.what === p.item;
     p.head.hidden = !on;
-    if (on) p.head.style.top = (1 - player.position() / player.length) * 100 + '%';
+    if (!on) return;
+    const part = player.position() / player.length;
+    p.head.style.top = stage.side ? 0 : (1 - part) * 100 + '%';
+    p.head.style.left = stage.side ? part * 100 + '%' : 0;
   });
   if (now - stripTime < 90) return;
-  const d = stage.dpr, v = stage.view, w = Math.round(stage.W * d);
+  const d = stage.dpr, v = stage.view, w = Math.round((stage.side ? stage.H : stage.W) * d);
   const lut = stage.lut();
   // One strip at a time keeps zooming smooth.
-  const p = stage.pins.find((q) => q.key !== [v.f0, v.f1, v.linear, w, q.box.clientHeight, stage.lutKey, S.sharpness].join('|'));
+  const p = stage.pins.find((q) => q.key !== [v.f0, v.f1, v.linear, w, q.box.clientHeight, stage.lutKey, S.sharpness, stage.side].join('|'));
   if (!p) return;
   stripTime = now;
-  p.key = [v.f0, v.f1, v.linear, w, p.box.clientHeight, stage.lutKey, S.sharpness].join('|');
+  p.key = [v.f0, v.f1, v.linear, w, p.box.clientHeight, stage.lutKey, S.sharpness, stage.side].join('|');
   p.canvas.width = w;
   p.canvas.height = Math.max(1, Math.round(p.box.clientHeight * d));
-  paintBlock(p.canvas, p.item.take, v, 0, p.item.take.end, lut, S.sharpness);
+  paintBlock(p.canvas, p.item.take, v, 0, p.item.take.end, lut, S.sharpness, stage.side);
 }
 
 function librarySheet() {
@@ -624,12 +620,22 @@ async function runCheck(button, out) {
 /* ---------- Controls on the picture ---------- */
 
 function placeControls() {
-  const g = stage.graphH, top = stage.wfTop;
-  $('axis-db').style.height = Math.max(0, g) + 'px';
-  $('axis-hz').style.top = g + 'px';
-  $('axis-time').style.top = top + 'px';
-  $('axis-time').style.height = Math.max(0, stage.H - top) + 'px';
-  $('divider').style.top = top + 'px';
+  const g = stage.graphH, top = stage.wfTop, W = stage.W, H = stage.H;
+  document.body.classList.toggle('side', stage.side);
+  // Each handle covers a part of the picture, given in u and v (see stage.js).
+  const cover = (id, u0, v0, u1, v1) => {
+    const a = stage.spot(u0, v0), b = stage.spot(u1, v1), style = $(id).style;
+    style.left = Math.min(a.x, b.x) + 'px'; style.top = Math.min(a.y, b.y) + 'px';
+    style.width = Math.abs(a.x - b.x) + 'px'; style.height = Math.abs(a.y - b.y) + 'px';
+  };
+  cover('axis-db', 0, 0, stage.side ? 26 : 40, Math.max(0, g));
+  cover('axis-hz', 0, g, W, top);
+  cover('axis-time', 0, top, stage.side ? 26 : 40, H);
+  cover('divider', W / 2 - 44, top, W / 2 + 44, Math.min(H, top + 26));
+  // On a wide screen the graph is a column; its chips stay on it.
+  const edge = Math.max(stage.spot(0, 0).x, stage.spot(0, g).x);
+  ['legend', 'reset-max'].forEach((id) => { $(id).style.right = stage.side ? H - edge + 8 + 'px' : ''; });
+  $('compare').style.left = stage.side ? edge - g + 8 + 'px' : '';
   updateLabels();
 }
 
@@ -683,7 +689,8 @@ function applyPalette() {
   root.setProperty('--panel', p.light ? css(at(0.05)) : css(at(0.09)));
   document.documentElement.style.colorScheme = p.light ? 'light' : 'dark';
   document.querySelector('meta[name=theme-color]').content = css(at(0));
-  $('palette-chip').style.background = 'conic-gradient(' + [0.2, 0.4, 0.6, 0.8, 0.95, 0.2].map((x) => css(at(x))).join(',') + ')';
+  const round = p.byPitch ? [40, 120, 300, 800, 2000, 5000, 12000, 40].map((f) => pitchColour(p, f, 0.6)) : [0.2, 0.4, 0.6, 0.8, 0.95, 0.2].map(at);
+  $('palette-chip').style.background = 'conic-gradient(' + round.map((c) => css(c)).join(',') + ')';
 }
 
 let tunerTime = 0, tunerSeen = 0;
@@ -703,6 +710,7 @@ function updateTuner(now) {
   }
   note.querySelector('sup').textContent = centsMark(n.cents);
   note.style.opacity = inTune(n.cents);
+  note.style.color = stage.noteColour(n.f);
   $('tuner-needle').style.left = 50 + n.cents + '%';
   $('tuner-text').textContent = formatHz(n.f, true);
 }
@@ -751,7 +759,7 @@ async function loadSettings(f) {
 
 function openPalettes() {
   const take = stage.take, t1 = stage.t, t0 = Math.max(take.begins, t1 - S.span);
-  openSheet('Colours', paletteSheet({ take: t1 - t0 > 0.5 ? take : null, view: stage.view, t0: t0, t1: t1, look: stage.look() }), { low: true });
+  openSheet('Colours', paletteSheet({ take: t1 - t0 > 0.5 ? take : null, view: stage.view, t0: t0, t1: t1, look: stage.look(), lying: stage.side }), { low: true });
 }
 
 $('open').addEventListener('click', () => $('file').click());
@@ -792,8 +800,11 @@ function toggleClean() {
 
 tapAndHold($('legend'), () => cycle('octaves'), () => openSettings('octaves'));
 
+// Where the pointer is on the picture, in u and v.
+const onPicture = (e) => { const b = $('stage').getBoundingClientRect(); return stage.place(e.clientX - b.left, e.clientY - b.top); };
+
 /*
- * The axes are handles. o: { start(event), move(dx, dy, from), tap, reset, keys }.
+ * The axes are handles. o: { start(event), move(du, dv, from), tap, reset }.
  * A double tap goes back to the normal range.
  */
 function handle(node, o) {
@@ -801,9 +812,9 @@ function handle(node, o) {
   node.addEventListener('pointerdown', (e) => { from = Object.assign(o.start(e), { x: e.clientX, y: e.clientY }); moved = false; node.setPointerCapture(e.pointerId); });
   node.addEventListener('pointermove', (e) => {
     if (!from) return;
-    const dx = e.clientX - from.x, dy = e.clientY - from.y;
-    if (Math.hypot(dx, dy) > 4) moved = true;
-    if (moved) o.move(dx, dy, from);
+    const m = stage.move(e.clientX - from.x, e.clientY - from.y);
+    if (Math.hypot(m.x, m.y) > 4) moved = true;
+    if (moved) o.move(m.x, m.y, from);
   });
   ['pointerup', 'pointercancel'].forEach((n) => node.addEventListener(n, () => { from = null; }));
   node.addEventListener('click', () => {
@@ -815,18 +826,19 @@ function handle(node, o) {
     const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
     if (!d) return;
     e.preventDefault();
-    o.move(d[0] * 20, d[1] * 20, Object.assign({ x: 0, y: 0 }, o.start(null)));
+    const m = stage.move(d[0] * 20, d[1] * 20);
+    o.move(m.x, m.y, Object.assign({ x: 0, y: 0 }, o.start(null)));
   });
 }
 const levelText = () => toast(S.floor + ' to ' + S.top + ' dB', 900);
 handle($('axis-db'), {
   // The upper part moves the top, the lower part the bottom, the middle both.
-  start: (e) => { const y = e ? (e.clientY - $('axis-db').getBoundingClientRect().top) / stage.graphH : 0.5; return { top: S.top, floor: S.floor, part: y < 0.3 ? 'top' : y > 0.7 ? 'floor' : 'both' }; },
+  start: (e) => { const y = e ? onPicture(e).y / stage.graphH : 0.5; return { top: S.top, floor: S.floor, part: y < 0.3 ? 'top' : y > 0.7 ? 'floor' : 'both' }; },
   move: (dx, dy, from) => { if (from.part === 'both') stage.shiftLevels(from, dy); else stage.stretchLevels(from, dy, from.part === 'top'); levelText(); },
   reset: () => { change({ top: defaultOf('top'), floor: defaultOf('floor') }); levelText(); }
 });
 handle($('axis-hz'), {
-  start: (e) => ({ f0: stage.f0, f1: stage.f1, at: e ? (e.clientX - $('stage').getBoundingClientRect().left) / stage.W : 0.5, way: '' }),
+  start: (e) => ({ f0: stage.f0, f1: stage.f1, at: e ? onPicture(e).x / stage.W : 0.5, way: '' }),
   move: (dx, dy, from) => {
     if (!from.way) from.way = Math.abs(dx) >= Math.abs(dy) ? 'pan' : 'zoom';
     if (from.way === 'pan') stage.panFrom(from, -dx / stage.W); else stage.zoomFrom(from, from.at, Math.exp(-dy / 120));
@@ -836,7 +848,7 @@ handle($('axis-hz'), {
 });
 handle($('axis-time'), {
   // The moment that was grabbed stays under the pointer.
-  start: (e) => ({ span: S.span, grab: e ? e.clientY - $('axis-time').getBoundingClientRect().top : 100 }),
+  start: (e) => ({ span: S.span, grab: e ? onPicture(e).y - stage.wfTop : 100 }),
   move: (dx, dy, from) => { const y = Math.max(16, from.grab), v = from.span * y / Math.max(4, y + dy); change({ span: Math.round(Math.min(120, Math.max(3, v)) * 10) / 10 }); toast(Math.round(S.span) + ' seconds on screen', 900); },
   reset: () => change({ span: defaultOf('span') })
 });
@@ -845,10 +857,10 @@ handle($('axis-time'), {
 (() => {
   const d = $('divider');
   let from = null, moved = false;
-  d.addEventListener('pointerdown', (e) => { from = { y: e.clientY, h: stage.graphH }; moved = false; d.setPointerCapture(e.pointerId); });
+  d.addEventListener('pointerdown', (e) => { from = { y: onPicture(e).y, h: stage.graphH }; moved = false; d.setPointerCapture(e.pointerId); });
   d.addEventListener('pointermove', (e) => {
     if (!from) return;
-    const dy = e.clientY - from.y;
+    const dy = onPicture(e).y - from.y;
     if (Math.abs(dy) > 5) moved = true;
     if (!moved) return;
     const h = from.h + dy;

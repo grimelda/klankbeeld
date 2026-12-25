@@ -1,6 +1,6 @@
 /* Turns analysed rows into pixels and curves. No interface code here. */
 import { Take, POWER } from './take.js';
-import { LUT_SIZE } from './palettes.js';
+import { LUT_SIZE, hueOf } from './palettes.js';
 
 /* ---------- The frequency axis ---------- */
 
@@ -29,7 +29,7 @@ function columns(layout, view, width) {
   const key = [layout.key, view.f0, view.f1, view.linear, width].join('|');
   let c = columnCache.get(key);
   if (c) return c;
-  c = { key: key, lo: new Int32Array(width), hi: new Int32Array(width), mix: new Float32Array(width) };
+  c = { key: key, lo: new Int32Array(width), hi: new Int32Array(width), mix: new Float32Array(width), hue: new Uint32Array(width) };
   let p0 = binAt(layout, freqAt(view, 0));
   for (let x = 0; x < width; x++) {
     const f1 = freqAt(view, (x + 1) / width), p1 = binAt(layout, f1);
@@ -38,6 +38,7 @@ function columns(layout, view, width) {
       const m = (p0 + p1) / 2, b = Math.min(layout.bins - 2, Math.floor(m));
       c.lo[x] = b; c.hi[x] = -1; c.mix[x] = m - b;
     }
+    c.hue[x] = hueOf(freqAt(view, (x + 0.5) / width)) * LUT_SIZE;
     p0 = p1;
   }
   if (columnCache.size > 12) columnCache.clear();
@@ -106,8 +107,9 @@ export class Painter {
       line.fill(0);
       for (let i = first; i <= last; i++) this.addRow(s, i, c, line);
     }
-    const scale = (LUT_SIZE - 1) / 255;
-    for (let x = 0; x < width; x++) out[at + x] = lut[(line[x] * scale) | 0];
+    const scale = (LUT_SIZE - 1) / 255, hue = c.hue;
+    if (lut.length > LUT_SIZE) for (let x = 0; x < width; x++) out[at + x] = lut[hue[x] + ((line[x] * scale) | 0)];
+    else for (let x = 0; x < width; x++) out[at + x] = lut[(line[x] * scale) | 0];
     return true;
   }
 }
@@ -159,12 +161,19 @@ export class Waterfall {
   invalidate() { this.key = ''; }
 }
 
-// Paints a whole stretch of time into a new or given canvas, newest at the top.
-export function paintBlock(canvas, take, view, t0, t1, lut, sharp) {
-  const w = canvas.width, h = canvas.height, ctx = canvas.getContext('2d');
-  const image = ctx.createImageData(w, h), out = new Uint32Array(image.data.buffer), px = (t1 - t0) / h, painter = new Painter(sharp);
+/*
+ * Paints a whole stretch of time into a canvas: newest at the top, or lying down,
+ * which reads from left to right with the high notes at the top.
+ */
+export function paintBlock(canvas, take, view, t0, t1, lut, sharp, lying) {
+  const w = lying ? canvas.height : canvas.width, h = lying ? canvas.width : canvas.height;
+  const image = new ImageData(w, h), out = new Uint32Array(image.data.buffer), px = (t1 - t0) / h, painter = new Painter(sharp);
   for (let y = h - 1; y >= 0; y--) painter.paint(take, view, w, t0 + (h - 1 - y) * px, px, lut, out, y * w);
-  ctx.putImageData(image, 0, 0);
+  const ctx = canvas.getContext('2d');
+  if (!lying) { ctx.putImageData(image, 0, 0); return; }
+  const turned = ctx.createImageData(h, w), to = new Uint32Array(turned.data.buffer);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) to[(w - 1 - x) * h + h - 1 - y] = out[y * w + x];
+  ctx.putImageData(turned, 0, 0);
 }
 
 /* ---------- Curves ---------- */

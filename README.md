@@ -6,8 +6,10 @@ Everything stays on your device.
 
 ## What it does
 
-- **Waterfall** with eleven colour palettes, drawn sharp, on a log-like colour curve that
+- **Waterfall** in twelve colour palettes, first of all one where the colour follows the pitch, drawn sharp, on a log-like colour curve that
   clips nothing and never jumps.
+- **On a wide screen** new sound comes in at the left and rolls away to the right, with the
+  high notes on top. Held upright, it falls down. Saved pictures read left to right.
 - **Response graph** that shows the bare, instant sound, where a note is a needle. Fainter
   lines hold the loudest level of the last 1, 5 and 20 seconds.
 - **Exact frequency** with note, cents and level wherever you point.

@@ -63,7 +63,7 @@ export const DEFS = [
   { id: 'floor', def: -120, hidden: true, limits: [-128, -20] },
   { id: 'graph', def: true, hidden: true },
   { id: 'graphSize', def: 0.3, hidden: true, limits: [0.1, 0.7] },
-  { id: 'palette', def: 'deep-water', hidden: true },
+  { id: 'palette', def: 'spectrum', hidden: true },
   { id: 'rate', def: 0, hidden: true, restart: true, options: [[0, 'Automatic'], [96000, '96 kHz'], [48000, '48 kHz'], [44100, '44.1 kHz'], [22050, '22 kHz'], [16000, '16 kHz']] },
   { id: 'clean', def: false, hidden: true, own: true },
   { id: 'device', def: '', hidden: true, own: true },
@@ -102,7 +102,7 @@ export function accept(values) {
 try {
   const saved = localStorage.getItem(KEY), old = JSON.parse(localStorage.getItem('klankbeeld-settings') || '{}');
   // From version 1.0 only take over what still means the same.
-  Object.assign(settings, saved ? accept(JSON.parse(saved)) : accept({ palette: old.palette, device: old.device, sink: old.sink, format: old.format, a4: old.a4, graphSize: old.graphSize }));
+  Object.assign(settings, saved ? accept(JSON.parse(saved)) : accept({ palette: old.palette === 'deep-water' ? undefined : old.palette, device: old.device, sink: old.sink, format: old.format, a4: old.a4, graphSize: old.graphSize }));
   settings.clean = false;
 } catch (e) { /* private browsing: start with the defaults */ }
 

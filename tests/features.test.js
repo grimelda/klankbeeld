@@ -5,7 +5,7 @@ globalThis.self = globalThis;
 await import('../js/dsp.js');
 const { Take } = await import('../js/take.js');
 const { longAverage, findHums, findShape } = await import('../js/features.js');
-const { tone } = await import('../js/palettes.js');
+const { tone, hueOf, makeLut, getPalette, LUT_SIZE, HUES } = await import('../js/palettes.js');
 const KB = globalThis.KB, RATE = 48000;
 
 let seed = 5;
@@ -92,4 +92,16 @@ test('held lines keep the loudest of their own time span, also when looking back
   const c = curve(new Response().at(take, 1.8, 20), view, 400, 0), tip = c.indexOf(Math.max(...c));
   assert.ok(Math.abs(900 + (tip + 0.5) / 2 - 1000) < 1.5, 'tip at ' + (900 + tip / 2));
   assert.ok(c[tip] - c[tip - 100] > 50 && c[tip] - c[tip + 100] > 50, 'not steep enough');
+});
+
+test('colour by pitch: black to white for every pitch, always lighter when louder, no jumps between pitches', () => {
+  const lut = makeLut(getPalette('spectrum'), { mid: -80, width: 16 });
+  const light = (v) => 0.2126 * Math.pow((v & 255) / 255, 2.2) + 0.7152 * Math.pow((v >> 8 & 255) / 255, 2.2) + 0.0722 * Math.pow((v >> 16 & 255) / 255, 2.2);
+  for (let h = 0; h < HUES; h++) {
+    const row = lut.subarray(h * LUT_SIZE, (h + 1) * LUT_SIZE);
+    assert.ok(light(row[0]) < 0.001 && light(row[LUT_SIZE - 1]) > 0.98, 'ends of hue ' + h);
+    for (let i = 32; i < LUT_SIZE; i += 32) assert.ok(light(row[i]) >= light(row[i - 32]) - 0.0005, 'hue ' + h + ' gets darker at ' + i);
+    if (h) for (let i = 0; i < LUT_SIZE; i += 64) for (const k of [0, 8, 16]) assert.ok(Math.abs((row[i] >> k & 255) - (lut[(h - 1) * LUT_SIZE + i] >> k & 255)) < 30, 'jump at hue ' + h);
+  }
+  assert.ok(hueOf(60) < hueOf(500) && hueOf(500) < hueOf(5000));
 });

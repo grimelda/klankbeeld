@@ -164,41 +164,41 @@ export async function drawPicture(source, o, progress) {
   const c = analysisConfig(source.rate), seconds = source.length / source.rate;
   const canvas = document.createElement('canvas');
   canvas.width = o.width; canvas.height = o.height;
-  const m = Math.round(o.width / 28), head = m * 2.4, foot = m * 1.5, plot = document.createElement('canvas');
-  plot.width = o.width; plot.height = Math.round(o.height - head - foot);
-  c.hop = Math.max(32, Math.min(c.hop * 50, Math.round(source.length / plot.height)));
+  const m = Math.round(Math.min(o.width, o.height * 1.2) / 28), head = m * 2.4, foot = m * 1.8, side = m * 3, plot = document.createElement('canvas');
+  plot.width = Math.round(o.width - side); plot.height = Math.round(o.height - head - foot);
+  c.hop = Math.max(32, Math.min(c.hop * 50, Math.round(source.length / plot.width)));
   c.hop = Math.max(c.hop, Math.round(source.rate * 0.005));
   c.maxBlocks = 16;
   const take = new Take(source.rate);
   await analyse(source, take, c, progress).done;
   const palette = getPalette(settings.palette), l = fitLook(take);
   const linear = settings.scale === 'linear', view = { f0: linear ? 0 : 20, f1: Math.min(20000, source.rate / 2), linear: linear };
-  paintBlock(plot, take, view, 0, Math.max(0.01, take.end), makeLut(palette, { mid: l.mid - settings.brightness, width: l.width / settings.contrast }), settings.sharpness);
+  paintBlock(plot, take, view, 0, Math.max(0.01, take.end), makeLut(palette, { mid: l.mid - settings.brightness, width: l.width / settings.contrast }), settings.sharpness, true);
 
   const ctx = canvas.getContext('2d'), ink = css(colourAt(palette, 1)), dim = css(colourAt(palette, 1), 0.6);
   ctx.fillStyle = css(colourAt(palette, 0));
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(plot, 0, head);
+  ctx.drawImage(plot, side, head);
   const font = (w, s) => { ctx.font = `${w} ${Math.round(s)}px -apple-system, Roboto, "Segoe UI", system-ui, sans-serif`; };
   ctx.textBaseline = 'middle';
-  font(600, m * 0.85); ctx.fillStyle = ink; ctx.fillText(fit(ctx, o.title, o.width * 0.68), m, head / 2);
+  font(600, m * 0.85); ctx.fillStyle = ink; ctx.fillText(fit(ctx, o.title, o.width * 0.62), side, head / 2);
   font(400, m * 0.6); ctx.fillStyle = dim; ctx.textAlign = 'right'; ctx.fillText(o.caption, o.width - m, head / 2);
-  ctx.textAlign = 'center';
+  // It reads like writing: time to the right, high notes at the top.
   (linear ? [2000, 5000, 10000, 15000] : [50, 100, 200, 500, 1000, 2000, 5000, 10000]).forEach((f) => {
     if (f >= view.f1) return;
-    const x = xAt(view, f) * o.width;
+    const y = head + plot.height * (1 - xAt(view, f));
     ctx.fillStyle = dim;
-    ctx.fillRect(x, o.height - foot, Math.max(1, m / 20), m * 0.25);
-    ctx.fillText(f >= 1000 ? f / 1000 + ' kHz' : f + ' Hz', x, o.height - foot / 2 + m * 0.1);
+    ctx.fillRect(side - m * 0.3, y, m * 0.25, Math.max(1, m / 20));
+    ctx.fillText(f >= 1000 ? f / 1000 + 'k' : String(f), side - m * 0.5, y);
   });
-  // Time runs upward, as on the screen: the end of the sound is at the top.
-  ctx.textAlign = 'left';
-  const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200].find((s) => seconds / s <= 8) || 3600;
+  ctx.fillText('Hz', side - m * 0.5, head / 2);
+  ctx.textAlign = 'center';
+  const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200].find((s) => seconds / s <= 10) || 3600;
   for (let t = step; t < seconds - step * 0.2; t += step) {
-    const y = head + plot.height * (1 - t / seconds);
+    const x = side + plot.width * t / seconds;
     ctx.fillStyle = dim;
-    ctx.fillRect(0, y, m * 0.4, Math.max(1, m / 20));
-    ctx.fillText(step < 1 ? t.toFixed(1) + ' s' : Math.floor(t / 60) + ':' + two(Math.floor(t % 60)), m * 0.6, y);
+    ctx.fillRect(x, o.height - foot, Math.max(1, m / 20), m * 0.3);
+    ctx.fillText(step < 1 ? t.toFixed(1) + ' s' : Math.floor(t / 60) + ':' + two(Math.floor(t % 60)), x, o.height - foot / 2 + m * 0.1);
   }
   return canvas;
 }
@@ -229,7 +229,7 @@ export async function save(what, format, progress) {
     const sound = await encodeMp3(src, 192, (p) => progress('Making the MP3', p));
     return [{ name: name + '.mp3', blob: new Blob(makeTag(title, d, art, notes).concat(sound), { type: 'audio/mpeg' }) }];
   }
-  const canvas = await picture(1920, Math.round(Math.min(4000, Math.max(1200, seconds * 40))));
+  const canvas = await picture(Math.round(Math.min(6000, Math.max(1920, seconds * 60))), 1200);
   const jpg = format === 'wav-jpg';
   return [
     { name: name + '.wav', blob: await makeWav(src, notes, (p) => progress('Writing the sound', p)) },

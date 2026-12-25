@@ -1,6 +1,6 @@
 /* Small building blocks for sheets, buttons and messages. */
 import { DEFS, PRESETS, settings, change, resetAll } from './settings.js';
-import { PALETTES, makeLut, colourAt, css } from './palettes.js';
+import { PALETTES, makeLut, colourAt, pitchColour, css } from './palettes.js';
 import { paintBlock } from './render.js';
 
 export const $ = (id) => document.getElementById(id);
@@ -155,10 +155,10 @@ export function paletteSheet(sample) {
   const grid = el('div', { class: 'swatches' });
   const buttons = PALETTES.map((p) => {
     const c = el('canvas', { width: 220, height: 136 });
-    if (sample.take) paintBlock(c, sample.take, sample.view, sample.t0, sample.t1, makeLut(p, sample.look), settings.sharpness);
+    if (sample.take) paintBlock(c, sample.take, sample.view, sample.t0, sample.t1, makeLut(p, sample.look), settings.sharpness, sample.lying);
     else {
       const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, c.width, 0);
-      for (let i = 0; i <= 12; i++) g.addColorStop(i / 12, css(colourAt(p, i / 12)));
+      for (let i = 0; i <= 12; i++) g.addColorStop(i / 12, css(p.byPitch ? pitchColour(p, 30 * Math.pow(500, i / 12), 0.6) : colourAt(p, i / 12)));
       x.fillStyle = g;
       x.fillRect(0, 0, c.width, c.height);
     }
