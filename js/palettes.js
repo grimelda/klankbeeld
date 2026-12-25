@@ -153,6 +153,12 @@ function pitchColours(palette) {
   return wheel;
 }
 
+// The palette as a small round wheel, for buttons.
+export function wheelOf(p) {
+  const round = p.byPitch ? [40, 120, 300, 800, 2000, 5000, 12000, 40].map((f) => pitchColour(p, f, 0.6)) : [0.2, 0.4, 0.6, 0.8, 0.95, 0.2].map((x) => colourAt(p, x));
+  return 'conic-gradient(' + round.map((c) => css(c)).join(',') + ')';
+}
+
 // Colour of a frequency at position x, for lines and names.
 export function pitchColour(palette, f, x) {
   if (!palette.byPitch) return colourAt(palette, x);

@@ -1,7 +1,7 @@
 /* Small building blocks for sheets, buttons and messages. */
 import { t } from './i18n.js';
-import { DEFS, PRESETS, settings, change, resetAll } from './settings.js';
-import { PALETTES, makeLut, colourAt, pitchColour, css } from './palettes.js';
+import { VERSION, DEFS, settings, change, resetAll } from './settings.js';
+import { PALETTES, getPalette, makeLut, colourAt, pitchColour, css, wheelOf } from './palettes.js';
 import { paintBlock } from './render.js';
 
 export const $ = (id) => document.getElementById(id);
@@ -19,6 +19,7 @@ export function el(tag, props, children) {
 }
 
 const ICONS = {
+  save: '<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14"/>',
   play: '<path d="M8 5.5v13l11-6.5z"/>', pause: '<path d="M9 6v12M15 6v12"/>', close: '<path d="M7 7l10 10M17 7L7 17"/>',
   mic: '<path d="M12 4a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-5 0v-5A2.5 2.5 0 0 1 12 4z"/><path d="M6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3"/>'
 };
@@ -97,10 +98,15 @@ $('shade').addEventListener('click', closeSheet);
 function control(d, refresh) {
   const v = settings[d.id], set = (x) => { change({ [d.id]: x }); refresh(); };
   if (d.toggle) return el('input', { type: 'checkbox', checked: v, onchange: (e) => set(e.target.checked) });
-  if (d.options) {
-    return el('select', { onchange: (e) => set(d.options[e.target.selectedIndex][0]) },
-      d.options.map((o) => el('option', { selected: o[0] === v }, [t(o[1])])));
+  // Steps along a scale: a slider with a notch for each. What takes work waits until it is let go.
+  if (d.notches) {
+    const n = d.options.length - 1, c = el('input', { type: 'range', class: 'notched', min: 0, max: n, step: 1, value: d.options.findIndex((o) => o[0] === v),
+      oninput: (e) => { c.dataset.busy = 1; c.previousSibling.textContent = t(d.options[+e.target.value][1]); },
+      onchange: (e) => { delete c.dataset.busy; set(d.options[+e.target.value][0]); } });
+    c.style.setProperty('--notches', n);
+    return c;
   }
+  if (d.options) return el('div', { class: 'tags' }, d.options.map((o) => el('button', { type: 'button', onclick: () => set(o[0]) }, [t(o[1])])));
   if (d.many) {
     const flip = (x) => { const on = settings[d.id].split(',').filter(Boolean); set(d.many.map((o) => o[0]).filter((k) => (k === x) !== (on.indexOf(k) >= 0)).join(',')); };
     return el('div', { class: 'tags' }, d.many.map((o) => el('button', { type: 'button', onclick: () => flip(o[0]) }, [t(o[1])])));
@@ -121,7 +127,7 @@ export function settingsSheet(info, focusId, actions) {
   const refresh = () => { const i = info(); updates.forEach((f) => f(i)); };
   const button = (label, f) => el('button', { type: 'button', onclick: f }, [label]);
 
-  body.appendChild(el('div', { class: 'choices' }, PRESETS.map((p) => button(t(p.name), () => { change(p.set); refresh(); }))));
+  body.appendChild(el('p', { class: 'intro' }, [t('Klankbeeld is made with love by Silly Sound Systems. Enjoying it?'), ' ', el('a', { href: 'https://ko-fi.com/sillysystems', target: '_blank', rel: 'noopener' }, [t('Buy us a coffee.')])]));
 
   let target = null;
   DEFS.forEach((d) => {
@@ -133,27 +139,34 @@ export function settingsSheet(info, focusId, actions) {
       }
       if (d.group === 'Picture') head.appendChild(button(t('Fit to this sound'), () => { actions.fit(); refresh(); }));
       body.appendChild(head);
+      if (d.group === 'Input') body.appendChild(actions.input());
+      if (d.group === 'Picture') {
+        const name = el('small'), pots = el('div', { class: 'pots' }, PALETTES.map((p) => { const pot = el('i'); pot.style.background = wheelOf(p); return el('button', { type: 'button', 'aria-label': t(p.name), title: t(p.name), onclick: () => { change({ palette: p.id }); refresh(); } }, [pot]); }));
+        updates.push(() => { name.textContent = t(getPalette(settings.palette).name); Array.from(pots.children).forEach((b, k) => b.setAttribute('aria-pressed', String(PALETTES[k].id === settings.palette))); });
+        body.appendChild(el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('button', { type: 'button', class: 'name', onclick: actions.palettes }, [t('Colours'), name])]), pots]));
+      }
       return;
     }
     if (d.hidden) return;
-    const c = control(d, refresh), value = d.range ? el('output') : null, note = el('small');
+    const c = control(d, refresh), value = d.range || d.notches ? el('output') : null, chips = d.many || d.options && !d.notches, note = el('small');
     const more = d.more ? el('p', { hidden: true }, [t(d.more)]) : null;
     c.setAttribute('aria-label', t(d.label));
     const name = el(more ? 'button' : 'span', more ? { type: 'button', class: 'name', 'aria-expanded': 'false', onclick: () => { more.hidden = !more.hidden; name.setAttribute('aria-expanded', String(!more.hidden)); } } : { class: 'name' }, [t(d.label), note]);
-    const row = el('div', { class: 'row' }, [el('div', { class: 'line' }, [name, d.many ? null : el('span', { class: 'set' }, [value, c])]), d.many ? c : null, more]);
+    const row = el('div', { class: 'row' }, [el('div', { class: 'line' }, [name, chips ? null : el('span', { class: 'set' }, [value, c])]), chips ? c : null, more]);
     updates.push((i) => {
       const v = settings[d.id];
       note.textContent = typeof d.note === 'function' ? d.note(settings, i.rate, i.bins) : t(d.note);
       if (d.many) Array.from(c.children).forEach((b, k) => b.setAttribute('aria-pressed', String(v.split(',').indexOf(d.many[k][0]) >= 0)));
-      else if (value) { if (c.dataset.busy) return; value.textContent = d.show(v); c.value = v; } else if (d.toggle) c.checked = v; else c.selectedIndex = d.options.findIndex((o) => o[0] === v);
+      else if (chips) Array.from(c.children).forEach((b, k) => b.setAttribute('aria-pressed', String(d.options[k][0] === v)));
+      else if (d.notches) { if (c.dataset.busy) return; const at = d.options.findIndex((o) => o[0] === v); c.value = at; value.textContent = t(d.options[at][1]); }
+      else if (value) { if (c.dataset.busy) return; value.textContent = d.show(v); c.value = v; } else c.checked = v;
     });
     if (d.id === focusId) { target = row; row.className += ' focus'; if (more) more.hidden = false; }
     body.appendChild(row);
   });
   body.appendChild(el('h3', {}, [t('Share and reset')]));
   body.appendChild(el('div', { class: 'choices' }, [button(t('Copy settings'), actions.copy), button(t('Save as file'), actions.save), button(t('Load file'), actions.load), button(t('Reset'), () => { resetAll(); refresh(); toast(t('All settings are back to normal')); })]));
-  body.appendChild(el('p', {}, ['Klankbeeld 1.5. ', t('MP3s are made with LAME.')]));
-  body.appendChild(el('p', {}, [el('a', { href: 'https://ko-fi.com/sillysystems', target: '_blank', rel: 'noopener' }, [t('Support development financially via Ko-fi')])]));
+  body.appendChild(el('p', {}, ['Klankbeeld ' + VERSION + '. ', t('MP3s are made with LAME.')]));
   refresh();
   const timer = setInterval(refresh, 700);
   return { body: body, target: target, stop: () => clearInterval(timer) };

@@ -1,9 +1,9 @@
 /* Klankbeeld: ties the microphone, the analysis, the picture and the files together. */
 import { t, setLanguage, translatePage } from './i18n.js';
-import { settings as S, change, onChange, cycle, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS, AVERAGING } from './settings.js';
-import { getPalette, colourAt, pitchColour, css, PALETTES } from './palettes.js';
+import { VERSION, settings as S, change, onChange, cycle, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS, AVERAGING } from './settings.js';
+import { getPalette, colourAt, css, wheelOf, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
-import { Stage, PIN_COLOURS, centsMark, inTune, formatHz, formatTime, loudness } from './stage.js';
+import { Stage, PIN_COLOURS, centsMark, inTune, formatHz, shortHz, formatTime, loudness } from './stage.js';
 import { paintBlock } from './render.js';
 import { Microphone, Player, audioContext, currentContext, bufferFrom, cleanName, kindOf, decode, devices, canChooseOutput, setOutput, playCheckTone, judgeCheck, CHECK, tip } from './audio.js';
 import { save, download, readNotes, fitLook, fileName, clean, LABELS } from './files.js';
@@ -42,9 +42,17 @@ async function listen(deviceId) {
     if (file) closeFile();
     player.stop();
     verdict = null; cutoff = false;
-    liveTake = new Take(rate, new Date());
-    startAnalysis(0);
-    stage.setTake(liveTake, true);
+    const known = mic.info(), name = known ? known.name : '';
+    if (liveTake && liveTake.length > liveTake.eraStart) {
+      // Another microphone, or the same one again: what was heard stays, after a visible break.
+      if (redoing) { redoing.terminate(); redoing = null; }
+      startAnalysis(liveTake.goOn(rate, name));
+      if (stage.take !== liveTake) stage.setTake(liveTake, true); else goLive();
+    } else {
+      liveTake = new Take(rate, new Date());
+      startAnalysis(0);
+      stage.setTake(liveTake, true);
+    }
     if (S.sink) setOutput(S.sink).catch(() => change({ sink: '' }));
     keepAwake();
     if (currentContext().state !== 'running') hint(t('Tap anywhere to start'));
@@ -69,9 +77,9 @@ function startAnalysis(t0) {
     };
     worker.onerror = () => toast(t('The analysis stopped. Reload the page to continue.'), 6000);
   }
-  const from = Math.max(liveTake.firstSample, Math.round(t0 * liveTake.rate));
+  const first = Math.max(liveTake.firstSample, liveTake.eraStart), from = Math.max(first, Math.round(t0 * liveTake.rate));
   // Let the long bass windows fill up with the sound from just before.
-  const warm = Math.floor(Math.min(from - liveTake.firstSample, c.fftSize * Math.pow(2, c.decimations)) / c.hop);
+  const warm = Math.floor(Math.min(from - first, c.fftSize * Math.pow(2, c.decimations)) / c.hop);
   const seg = newSegId(), begin = from - warm * c.hop;
   liveTake.begin(seg, from / liveTake.rate, c);
   liveTake.segs[liveTake.segs.length - 1].markShift = begin / liveTake.rate;
@@ -107,8 +115,8 @@ function onSamples(x) {
 
 // Sound below 7 kHz but digital silence above 9 kHz points to call quality.
 function trebleMissing() {
-  if (liveTake.rate < 32000 || liveTake.end < 10) return false;
   const s = liveTake.segAt(liveTake.end), F = s.layout.freqs;
+  if (liveTake.rate < 32000 || s.count * s.dt < 10) return false;
   let low = 0, high = 0;
   for (let i = Math.max(s.first, s.count - Math.round(10 / s.dt)); i < s.count; i += 5) {
     const r = Take.row(s, i);
@@ -548,6 +556,7 @@ function showSelection(s) {
   button(t('Bookmark'), (i) => { keep(i); toast(t('Bookmarked. Find it in the library.')); });
   button(t('Save'), (i) => { keep(i); savePopup(i); });
   box.appendChild(el('button', { type: 'button', 'aria-label': t('Cancel'), onclick: () => { stage.selection = null; showSelection(null); } }, ['✕']));
+  box.appendChild(el('small', {}, [t('Drag the edges to change it, the middle to move it')]));
 }
 
 function makeSection(s, name) {
@@ -574,7 +583,7 @@ function pin(item) {
   const p = { item: item, colour: colour, average: average, loudness: loudness(average), canvas: canvas, play: play, head: head, key: '' };
   p.box = el('div', { class: 'strip' }, [canvas, head,
     el('button', { type: 'button', class: 'name', onclick: () => playSection(item) }, [item.name]),
-    el('div', { class: 'side' }, [play, el('button', { type: 'button', class: 'icon', 'aria-label': t('Unpin {0}', item.name), onclick: () => unpin(p) }, [icon('close')])])]);
+    el('div', { class: 'side' }, [play, el('button', { type: 'button', class: 'icon', 'aria-label': t('Save {0}', item.name), onclick: () => savePopup(item) }, [icon('save')]), el('button', { type: 'button', class: 'icon', 'aria-label': t('Unpin {0}', item.name), onclick: () => unpin(p) }, [icon('close')])])]);
   p.box.style.setProperty('--pin', colour);
   stage.pins.push(p);
   $('strips').appendChild(p.box);
@@ -613,14 +622,14 @@ function drawStrips(now) {
     p.head.style.left = stage.side ? part * 100 + '%' : 0;
   });
   if (now - stripTime < 90) return;
-  const d = stage.dpr, v = stage.view, w = Math.round((stage.side ? stage.H : stage.W) * d);
+  const d = stage.dpr, v = stage.view, width = (p) => Math.round((stage.side ? p.box.clientWidth : stage.W) * d);
   const lut = stage.lut();
   // One strip at a time keeps zooming smooth.
-  const p = stage.pins.find((q) => q.key !== [v.f0, v.f1, v.linear, w, q.box.clientHeight, stage.lutKey, S.sharpness, stage.side].join('|'));
+  const p = stage.pins.find((q) => q.key !== [v.f0, v.f1, v.linear, width(q), q.box.clientHeight, stage.lutKey, S.sharpness, stage.side].join('|'));
   if (!p) return;
   stripTime = now;
-  p.key = [v.f0, v.f1, v.linear, w, p.box.clientHeight, stage.lutKey, S.sharpness, stage.side].join('|');
-  p.canvas.width = w;
+  p.key = [v.f0, v.f1, v.linear, width(p), p.box.clientHeight, stage.lutKey, S.sharpness, stage.side].join('|');
+  p.canvas.width = width(p);
   p.canvas.height = Math.max(1, Math.round(p.box.clientHeight * d));
   paintBlock(p.canvas, p.item.take, v, 0, p.item.take.end, lut, S.sharpness, stage.side);
 }
@@ -690,6 +699,22 @@ function updateRoute() {
   $('route-text').textContent = t('{0}. Out: {1}', text, playing);
 }
 
+// The microphone and its rate, as rows for the settings.
+function inputRows() {
+  const box = el('div'), rates = DEFS.find((x) => x.id === 'rate').options;
+  const row = (name, note, items) => el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [name, el('small', {}, [note])])]), el('div', { class: 'tags' }, items)]);
+  const show = async () => {
+    const d = await devices().catch(() => ({ inputs: [] })), now = inputState();
+    const pick = (label, on, values) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(on), onclick: () => { change(values); if (values.device !== undefined) listen(values.device).then(show); else setTimeout(show, 700); } }, [label]);
+    box.textContent = '';
+    if (d.inputs.length) box.appendChild(row(t('Microphone'), recording ? t('You can change the microphone when the recording has stopped.') : t('What you heard so far stays'), d.inputs.map((x) => pick(cleanName(x.label), !!now && now.deviceId === x.deviceId, { device: x.deviceId }))));
+    box.appendChild(row(t('Sampling rate'), t('Half of it is the highest pitch'), rates.map((r) => pick(t(r[1]), r[0] === S.rate, { rate: r[0] }))));
+    box.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: routeSheet }, [t('Sound in and out')])]));
+  };
+  show();
+  return box;
+}
+
 async function routeSheet() {
   const body = el('div', { class: 'compact' }), i = inputState();
   const d = await devices().catch(() => ({ inputs: [], outputs: [] }));
@@ -707,8 +732,8 @@ async function routeSheet() {
   }
   if (d.inputs.length) {
     const rates = DEFS.find((x) => x.id === 'rate').options;
-    body.appendChild(el('div', { class: 'row' }, [el('label', { class: 'line' }, [el('span', { class: 'name' }, [t('Sampling rate'), el('small', {}, [t('Half of it is the highest pitch')])]),
-      el('select', { disabled: !!recording, onchange: (e) => change({ rate: rates[e.target.selectedIndex][0] }) }, rates.map((r) => el('option', { selected: r[0] === S.rate }, [r[1]])))])]));
+    body.appendChild(el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [t('Sampling rate'), el('small', {}, [t('Half of it is the highest pitch')])])]),
+      el('div', { class: 'tags' }, rates.map((r) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(r[0] === S.rate), onclick: () => { change({ rate: r[0] }); setTimeout(routeSheet, 600); } }, [t(r[1])])))]));
   }
   if (!mic.stream) body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: () => { closeSheet(); listen(); } }, [t('Listen to the microphone')])]));
   if (i) {
@@ -793,6 +818,10 @@ function updateLabels() {
   $('compare').textContent = stage.difference ? (stage.pins.length > 1 ? t('Difference of two pins') : t('Difference with pin')) : t('Curves');
   $('axis-db').hidden = !stage.graphH;
   document.body.classList.toggle('hums', S.hums);
+  $('notes').classList.toggle('on', S.notes);
+  $('notes').setAttribute('aria-pressed', String(S.notes));
+  $('tune').classList.toggle('on', S.tuner);
+  $('tune').setAttribute('aria-pressed', String(S.tuner));
   $('hums').classList.toggle('on', S.hums);
   $('hums').setAttribute('aria-pressed', String(S.hums));
   $('record').classList.toggle('on', !!recording);
@@ -838,8 +867,7 @@ function applyPalette() {
   root.setProperty('--panel', p.light ? css(at(0.05)) : css(at(0.09)));
   document.documentElement.style.colorScheme = p.light ? 'light' : 'dark';
   document.querySelector('meta[name=theme-color]').content = css(at(0));
-  const round = p.byPitch ? [40, 120, 300, 800, 2000, 5000, 12000, 40].map((f) => pitchColour(p, f, 0.6)) : [0.2, 0.4, 0.6, 0.8, 0.95, 0.2].map(at);
-  $('palette-chip').style.background = 'conic-gradient(' + round.map((c) => css(c)).join(',') + ')';
+  $('palette-chip').style.background = wheelOf(p);
 }
 
 let tunerTime = 0, tunerSeen = 0;
@@ -873,7 +901,7 @@ function info() {
   return { rate: rate, bins: KB.makeLayout(rate, S.fftSize, S.decimations).bins, load: mic.stream ? load : null };
 }
 function openSettings(focus) {
-  const s = settingsSheet(info, focus, { copy: copySettings, save: saveSettings, load: () => $('settings-file').click(), fit: fitBrightness });
+  const s = settingsSheet(info, focus, { copy: copySettings, save: saveSettings, load: () => $('settings-file').click(), fit: fitBrightness, palettes: openPalettes, input: inputRows });
   openSheet(t('Settings'), s.body, { onClose: s.stop, dock: true });
   if (s.target) s.target.scrollIntoView({ block: 'center' });
 }
@@ -887,7 +915,7 @@ function fitBrightness() {
 }
 
 function settingsText() {
-  return JSON.stringify({ app: 'Klankbeeld settings', version: '1.5', settings: exportSettings(), view: { f0: Math.round(stage.f0), f1: Math.round(stage.f1) },
+  return JSON.stringify({ app: 'Klankbeeld settings', version: VERSION, settings: exportSettings(), view: { f0: Math.round(stage.f0), f1: Math.round(stage.f1) },
     screen: { width: innerWidth, height: innerHeight, scale: window.devicePixelRatio }, sound: { rate: info().rate }, browser: navigator.userAgent }, null, 2);
 }
 function saveSettings() { download(new Blob([settingsText()], { type: 'application/json' }), fileName(new Date(), 'settings') + '.json'); }
@@ -911,16 +939,16 @@ async function loadSettings(f) {
 // The steady tones of the sound on screen, as a list from low to high.
 function humSheet() {
   const list = stage.hums(), body = el('div', { class: 'compact' });
-  const cells = (h) => [formatHz(h.f, true), KB.note(h.f, S.a4).name + ' ' + centsMark(h.cents), '+' + Math.round(h.gain) + ' dB'];
-  body.appendChild(el('p', {}, [list.length ? t('Tones that are there all the time, in the sound now on screen.') : t('None found yet. It takes about ten seconds of sound.')]));
+  const cells = (h) => [{ hum: t('Tone'), peak: t('Peak'), dip: t('Trough') }[h.kind], formatHz(h.f, h.kind === 'hum'), h.kind === 'hum' ? KB.note(h.f, S.a4).name + ' ' + centsMark(h.cents) : 'Q ' + h.q.toFixed(1), (h.gain > 0 ? '+' : '−') + Math.abs(Math.round(h.gain)) + ' dB'];
+  body.appendChild(el('p', {}, [list.length ? t('Tones that are always there, broad peaks and troughs, in the sound now on screen. A higher Q is narrower.') : t('None found yet. It takes about ten seconds of sound.')]));
   if (list.length) {
-    body.appendChild(el('table', { class: 'tones' }, [el('tr', {}, ['Hz', t('Note'), t('Stands out')].map((s) => el('th', {}, [s])))].concat(list.map((h) => el('tr', {}, cells(h).map((s) => el('td', {}, [s])))))));
+    body.appendChild(el('table', { class: 'tones' }, [el('tr', {}, ['', 'Hz', t('Note') + ' / Q', t('Stands out')].map((s) => el('th', {}, [s])))].concat(list.map((h) => el('tr', {}, cells(h).map((s) => el('td', {}, [s])))))));
     body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: () => {
       const no = () => toast(t('Copying is not allowed here'));
       if (!navigator.clipboard) no(); else navigator.clipboard.writeText(list.map((h) => cells(h).join('\t')).join('\n')).then(() => toast(t('List copied')), no);
     } }, [t('Copy list')])]));
   }
-  openSheet(t('Steady tones'), body, { low: true });
+  openSheet(t('What stays'), body, { low: true });
 }
 
 function openPalettes() {
@@ -964,8 +992,14 @@ function toggleClean() {
   if (S.clean) toast(t('Tap the eye to bring everything back'), 1800);
 }
 
-$('names').addEventListener('click', () => change({ graphNotes: !S.graphNotes }));
-tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Steady tones shown') : t('Steady tones hidden'), 1200); }, humSheet);
+$('names').addEventListener('click', () => { change({ graphNotes: !S.graphNotes }); toast(S.graphNotes ? t('Hertz and note names on the graph') : t('Only hertz on the graph'), 1200); });
+tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Shown: what stays') : t('Hidden: what stays'), 1200); }, humSheet);
+$('notes').addEventListener('click', () => { change({ notes: !S.notes }); toast(S.notes ? t('Note names on the waterfall') : t('No note names on the waterfall'), 1200); });
+$('tune').addEventListener('click', () => { change({ tuner: !S.tuner }); toast(S.tuner ? t('Tuner on') : t('Tuner off'), 1200); });
+$('piece').addEventListener('click', () => {
+  if (stage.selection) { stage.selection = null; showSelection(null); return; }
+  if (!stage.selectPiece()) toast(t('There is no sound there yet'));
+});
 tapAndHold($('legend'), () => cycle('graphMs'), () => openSettings('graphMs'));
 
 // Where the pointer is on the picture, in u and v.
@@ -1119,7 +1153,25 @@ waitForTap();
 listen();
 requestAnimationFrame(frame);
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+/*
+ * The version, bottom left. When a newer one has arrived it says so, and a tap loads it.
+ * Right after opening, with nothing to lose, it loads by itself.
+ */
+$('version').textContent = VERSION;
+$('version').title = t('Version {0}', VERSION);
+$('version').addEventListener('click', () => { if ($('version').className === 'new') location.reload(); });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  const old = navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!old || $('version').className === 'new') return;
+    if (performance.now() < 8000 && !recording && !library.length && !file) { location.reload(); return; }
+    $('version').className = 'new';
+    $('version').textContent = t('New version: tap to load');
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); });
+  }).catch(() => {});
+}
 
 // For tests and for the curious.
 window.klankbeeld = { stage: stage, library: library, settings: S, change: change, openFile: openFile, get live() { return liveTake; }, get file() { return file; }, get load() { return load; } };

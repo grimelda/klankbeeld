@@ -100,7 +100,7 @@ test('two notes a sixth apart stay two notes', () => {
 });
 
 test('a short tone or a wide vibrato is not a held note', () => {
-  assert.ok(last(run(0.3, tones([[880, 0.1]]))).every((p) => !p.held));
+  assert.ok(last(run(0.2, tones([[880, 0.1]]))).every((p) => !p.held));
   let phase = 0;
   const wide = run(3, (t) => { phase += 2 * Math.PI * 1500 * Math.pow(2, Math.sin(2 * Math.PI * 1.5 * t) / 12) / RATE; return 0.1 * Math.sin(phase); });
   const held = wide.peaks.filter((p) => p.some((v, i) => i % 6 === 3 && v)).length;

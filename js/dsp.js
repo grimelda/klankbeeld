@@ -252,8 +252,12 @@
         const hop = c.hop / Math.pow(2, l), step = Math.pow(2, l);
         // Half a window, plus the delay of the halving filters.
         const back = c.lead ? Math.max(0, Math.round((c.lead - HALF_BAND.mid * (step - 1)) / step - N / 2)) : 0;
+        // How far back a level is read: for its own look, for the quick look that goes
+        // with a longer one, and for the pitch.
+        const reach = N + Math.ceil(hop) + Math.max(back, 2 * N) + 1024;
         this.levels.push({
-          buf: new Float32Array(N * 3 + Math.ceil(hop) * 2 + 2 * back + 64),
+          buf: new Float32Array(reach * 2 + N + 64),
+          reach: reach,
           len: 0,
           hop: hop,
           back: back,
@@ -263,8 +267,16 @@
           power: new Float64Array(N / 2 + 1),
           db: new Float64Array(N / 2 + 1)
         });
-        this.levels[l].len = N + Math.ceil(hop) + back; // start from silence
+        this.levels[l].len = reach; // start from silence
       }
+      // The quick look that goes with each long one; see sharper().
+      for (let l = 1; l <= c.decimations; l++) {
+        const m = Math.max(0, l - 2), k = Math.pow(2, l - m), L = this.levels[l];
+        const centre = (L.back + N / 2) * Math.pow(2, l) + HALF_BAND.mid * (Math.pow(2, l) - Math.pow(2, m));
+        L.quick = { level: m, ratio: k, back: Math.max(0, Math.round(centre / Math.pow(2, m) - N / 2)), power: new Float64Array(N / 2 + 1) };
+      }
+      this.voice = new Voice(c, this.levels);
+      this.spread = KB.noiseBandwidth(c.window);
       this.block = new Float64Array(N / 2 + 1);
       this.scratch = new Float32Array(8192);
       this.scratch2 = new Float32Array(8192);
@@ -303,7 +315,7 @@
     push(l, data, n) {
       const L = this.levels[l];
       if (L.len + n > L.buf.length) {
-        const keep = Math.min(L.len, this.N + Math.ceil(L.hop) + L.back);
+        const keep = Math.min(L.len, L.reach);
         L.buf.copyWithin(0, L.len - keep, L.len);
         L.len = keep;
       }
@@ -328,9 +340,10 @@
         }
         for (let k = 0; k <= half; k++) L.power[k] *= this.scale;
       }
+      for (let l = 1; l < this.levels.length; l++) this.sharper(this.levels[l]);
       const a = this.smooth, state = this.state;
       for (let i = 0; i < layout.levels.length; i++) {
-        const span = layout.levels[i], P = this.levels[span.level].power, up = span.level ? this.levels[span.level - 1].power : null;
+        const span = layout.levels[i], P = this.levels[span.level].shown || this.levels[span.level].power, up = span.level ? this.levels[span.level - 1].shown || this.levels[span.level - 1].power : null;
         for (let k = span.k0, o = span.start; k <= span.k1; k++, o++) {
           const w = layout.blend[o], h = k >> 1;
           const now = w ? (1 - w) * P[k] + w * (k & 1 ? Math.sqrt(up[h] * up[h + 1]) : up[h]) : P[k];
@@ -339,8 +352,29 @@
         }
       }
       const t = ++this.rows * this.config.hop / this.config.rate;
-      const found = this.tracker.update(t, this.findPeaks());
+      // All sound from 40 Hz up, on the same scale as one peak.
+      let all = 1e-12;
+      for (let P = this.levels[0].power, k = Math.max(1, Math.ceil(40 * N / this.config.rate)); k <= half; k++) all += P[k];
+      const found = this.tracker.update(t, this.findPeaks(), this.voice.read(), 10 * Math.log10(all / this.spread));
       onRow(bytes, found.peaks, found.marks);
+    }
+
+    /*
+     * A long look knows a low note's pitch exactly but smears it over time: a voice that
+     * moves turns into a blur. A quick look at the same moment knows when, not where.
+     * Something is only drawn as loud as both agree on, which leaves a thin line that
+     * also bends where the note does.
+     */
+    sharper(L) {
+      const q = L.quick, half = this.N / 2, P = L.power, S = q.power, U = this.levels[q.level];
+      const out = L.shown || (L.shown = new Float64Array(half + 1));
+      this.fft.power(U.buf, Math.max(0, Math.floor(U.len - q.back) - this.N), this.window, S);
+      for (let k = 0; k <= half; k++) {
+        const x = k / q.ratio, i = Math.floor(x), w = x - i, a = S[i], b = S[Math.min(half, i + 1)];
+        // The neighbours fill the short gaps that a quick look has in noise.
+        const s = Math.max(1.3 * Math.pow(a, 1 - w) * Math.pow(b, w), 0.6 * Math.max(a, b, S[i ? i - 1 : 0], S[Math.min(half, i + 2)])) * this.scale;
+        out[k] = s < P[k] ? s : P[k];
+      }
     }
 
     findPeaks() {
@@ -396,6 +430,68 @@
     return Math.ceil((c.fftSize / 2 * step + HALF_BAND.mid * step) / c.hop) * c.hop;
   };
 
+  /* ---------- The pitch of one voice ---------- */
+
+  /*
+   * A voice or an instrument playing alone repeats itself once per period, whatever its
+   * overtones do, so its pitch is found by shifting the sound until it fits itself (the
+   * normalised square difference of McLeod and Wyvill). It takes 60 ms, where a spectrum
+   * fine enough for a low voice takes ten times as long. In a mix nothing fits, and the
+   * peaks of the spectrum have to do.
+   */
+  class Voice {
+    constructor(config, levels) {
+      const l = this.level = Math.max(0, Math.min(config.decimations, Math.round(Math.log2(config.rate / 12000))));
+      const rate = this.rate = config.rate / Math.pow(2, l);
+      this.source = levels[l];
+      this.min = Math.floor(rate / 1100);
+      this.max = Math.ceil(rate / 65);
+      this.wide = Math.round(rate * 0.044);
+      const size = this.wide + this.max + 2;
+      this.back = config.lead ? Math.max(0, Math.round((config.lead - HALF_BAND.mid * (Math.pow(2, l) - 1)) / Math.pow(2, l) - size / 2)) : 0;
+      this.x = new Float64Array(size + 64);
+      this.fit = new Float64Array(this.max + 2);
+      this.size = size;
+      this.low = 1 - Math.exp(-2 * Math.PI * 1200 / rate);
+      this.high = 1 - Math.exp(-2 * Math.PI * 70 / rate);
+    }
+
+    // { f, fit, db }: how well it repeats, from 0 to 1. Null when it hardly does.
+    read() {
+      const L = this.source, x = this.x, total = this.size + 64, from = Math.floor(L.len - this.back) - total;
+      if (from < 0) return null;
+      // Without rumble and hiss; the first samples only settle the filters.
+      let lp = L.buf[from], hp = lp;
+      for (let i = 0; i < total; i++) { lp += (L.buf[from + i] - lp) * this.low; hp += (lp - hp) * this.high; x[i] = lp - hp; }
+      const W = this.wide, fit = this.fit, at = 64;
+      let e0 = 0, e1 = 0;
+      for (let i = 0; i < W; i++) e0 += x[at + i] * x[at + i];
+      if (e0 / W < 1e-9) return null;
+      e1 = e0;
+      for (let d = 0; d <= this.max + 1; d++) {
+        let sum = 0;
+        for (let i = 0; i < W; i++) sum += x[at + i] * x[at + i + d];
+        fit[d] = 2 * sum / (e0 + e1);
+        e1 += x[at + W + d] * x[at + W + d] - x[at + d] * x[at + d];
+      }
+      let d = 1, best = 0;
+      while (d < this.max && fit[d] > 0) d++;
+      const tops = [];
+      for (d = Math.max(d, 3); d <= this.max; d++) {
+        if (fit[d] < fit[d - 1] || fit[d] <= fit[d + 1]) continue;
+        const bend = fit[d - 1] - 2 * fit[d] + fit[d + 1], off = bend < 0 ? 0.5 * (fit[d - 1] - fit[d + 1]) / bend : 0;
+        const v = fit[d] - 0.25 * (fit[d - 1] - fit[d + 1]) * off;
+        tops.push([d + off, v]);
+        if (v > best) best = v;
+      }
+      if (best < 0.7) return null;
+      // Twice the period fits as well as once; the first good fit is the pitch.
+      const top = tops.find(function (p) { return p[1] > 0.93 * best; });
+      if (top[0] < this.min) return null; // a whistle: the spectrum reads those better
+      return { f: this.rate / top[0], fit: Math.min(1, top[1]), db: 10 * Math.log10(2 * e0 / W) };
+    }
+  }
+
   /* ---------- Following peaks through time ---------- */
 
   const cents = KB.cents = function (a, b) { return 1200 * Math.log2(a / b); };
@@ -406,7 +502,11 @@
    * named as a note. A slide into a note never rests, so it is not named; the note is
    * named for the pitch it arrived at, beside the later part of it.
    *
-   * peaks: Float32Array of [id, f, db, held, rootId, harmonic] per tone, now
+   * One voice alone is followed by its pitch (see Voice); its overtones then belong to
+   * it. In a mix, each peak of the spectrum is followed by itself.
+   *
+   * peaks: Float32Array of [id, f, db, held, rootId, harmonic] per tone, now. `held` is 2
+   *   for a tone that has lasted and stands out from everything else, for the tuner.
    * marks: the same with [stamp, time] added: one for each note, for the waterfall. A
    * mark is sent again while the note sounds, with its pitch and time brought up to date.
    */
@@ -428,8 +528,53 @@
       this.gap = Math.max(0.07, 1.5 * dt);
     }
 
-    update(t, found) {
-      const cfg = this.cfg, dt = this.dt, tracks = this.tracks;
+    // Follows the pitch of a voice; returns its track while it sounds.
+    sing(t, v, found) {
+      let k = this.tracks.find(function (x) { return x.voice; });
+      if (v && v.fit > (k ? 0.75 : 0.85) && v.db > -80) {
+        const p = { f: v.f, db: v.db, df: 3 }, far = k ? Math.abs(cents(p.f, k.raw)) : 0;
+        // While it rests, the spectrum reads it more exactly.
+        const exact = k && Math.abs(cents(p.f, k.mean)) < 12 ? found.find(function (q) { return Math.abs(cents(q.f, p.f)) < 12; }) : null;
+        if (exact) p.f = exact.f;
+        // One look that differs is a slip, three are another note.
+        if (k && far > 250 && ++k.slips < 3) { k.last = t; return k; }
+        if (k && far > 250) { this.drop(k); k = null; }
+        if (k) this.follow(k, t, p); else { k = this.start(t, p); k.voice = true; k.vouched = 0; k.looks = 0; }
+        k.slips = 0;
+        k.looks++;
+        // Notes that sound together can fit a period far below them all. A real voice has
+        // its pitch itself in the spectrum, or odd overtones that such a mix lacks.
+        const has = function (n) { return found.some(function (q) { return Math.abs(cents(q.f, n * p.f)) < 90 / Math.sqrt(n); }); };
+        if (has(1) || has(2) && has(3) && has(5) && has(7)) k.vouched++;
+        k.real = k.vouched > 0.3 * k.looks;
+      }
+      return k && t - k.last <= 0.1 ? k : null;
+    }
+
+    start(t, p) {
+      const k = { id: this.nextId++, f: p.f, mean: p.f, raw: p.f, db: p.db, birth: t, last: t, anchor: p.f, steady: t, slips: 0,
+        held: false, count: 1, root: 0, n: 1, note: null, sent: '', sentT: 0, past: [{ t: t, c: cents(p.f, 1), db: p.db }] };
+      this.tracks.push(k);
+      return k;
+    }
+
+    drop(k) { this.tracks.splice(this.tracks.indexOf(k), 1); }
+
+    follow(k, t, p) {
+      const dt = this.dt;
+      k.count++;
+      const ease = Math.max(1 / k.count, 1 - Math.exp(-dt / 0.12));
+      // A tone that is cut off reads slightly wrong while it leaves the window.
+      if (p.db > k.db - 5) k.f += (p.f - k.f) * ease;
+      k.db += (p.db - k.db) * Math.max(1 / k.count, 1 - Math.exp(-dt / 0.06));
+      k.raw = p.f;
+      k.last = t;
+      this.rest(k, t, p);
+    }
+
+    // all: the level of everything together, in dB
+    update(t, found, v, all) {
+      const cfg = this.cfg, dt = this.dt, tracks = this.tracks, voice = this.sing(t, v, found);
       const used = new Set();
       for (let i = 0; i < found.length; i++) {
         const p = found[i];
@@ -438,49 +583,53 @@
         const reach = Math.max(1.2 * p.df, p.f * 0.025);
         let best = null, score = Infinity;
         for (let j = 0; j < tracks.length; j++) {
-          const k = tracks[j], d = Math.abs(k.raw - p.f), c = d / reach + Math.abs(k.db - p.db) / 20;
+          const k = tracks[j];
+          if (k.voice) continue;
+          const d = Math.abs(k.raw - p.f), c = d / reach + Math.abs(k.db - p.db) / 20;
           if (d < reach && c < score && !used.has(k)) { score = c; best = k; }
         }
-        if (best) {
-          const k = best;
-          used.add(k);
-          k.count++;
-          const ease = Math.max(1 / k.count, 1 - Math.exp(-dt / 0.12));
-          // A tone that is cut off reads slightly wrong while it leaves the window.
-          if (p.db > k.db - 5) k.f += (p.f - k.f) * ease;
-          k.db += (p.db - k.db) * Math.max(1 / k.count, 1 - Math.exp(-dt / 0.06));
-          k.raw = p.f;
-          k.last = t;
-          this.rest(k, t, p);
-        } else {
-          const k = { id: this.nextId++, f: p.f, mean: p.f, raw: p.f, db: p.db, birth: t, last: t, anchor: p.f, steady: t,
-            held: false, count: 1, root: 0, n: 1, note: null, sent: '', sentT: 0, past: [{ t: t, c: cents(p.f, 1), db: p.db }] };
-          used.add(k);
-          tracks.push(k);
-        }
+        const k = best || this.start(t, p);
+        if (best) this.follow(k, t, p);
+        used.add(k);
+        // Part of the voice: near one of its overtones, or only there since it began.
+        if (voice && (k.birth > voice.birth - 0.15 || Math.abs(cents(p.f, voice.raw * Math.max(1, Math.round(p.f / voice.raw)))) < 40)) k.mate = { t: t, voice: voice };
       }
       // A knock can hide a held tone for a moment; it is still the same tone after.
       const gap = this.gap;
-      for (let i = tracks.length - 1; i >= 0; i--) if (t - tracks[i].last > (tracks[i].held ? Math.max(0.3, gap) : gap)) tracks.splice(i, 1);
+      for (let i = tracks.length - 1; i >= 0; i--) if (t - tracks[i].last > (tracks[i].held && !tracks[i].voice ? Math.max(0.3, gap) : gap)) tracks.splice(i, 1);
 
       this.group();
 
       // Only held tones are reported: a passing blip is for the eye, not for a label.
-      const shown = tracks.filter(function (k) { return k.held && t - k.last <= gap; }).sort(function (a, b) { return b.db - a.db; });
+      const shown = tracks.filter(function (k) {
+        if (!k.held || t - k.last > gap) return false;
+        if (k.voice) return k.real;
+        // Overtones of a voice, for a moment after it too.
+        return !(k.mate && t - k.mate.t < 0.4 && (!k.mate.voice.held || k.mate.voice.looks * dt < 0.5) && t - k.mate.voice.last < 0.1);
+      }).sort(function (a, b) { return b.db - a.db; });
       const peaks = [], marks = [];
       let budget = cfg.max;
       this.named = this.named.filter(function (n) { return t - n.t < 3; });
       for (let i = 0; i < shown.length; i++) {
-        const k = shown[i];
+        const k = shown[i], mate = k.mate && t - k.mate.t < 0.4 && k.mate.voice.real ? k.mate.voice : null;
+        if (mate) {
+          const n = Math.round(k.f / mate.f);
+          if (n > 1) peaks.push(k.id, k.f, k.db, 1, mate.id, n);
+          continue;
+        }
         // An overtone may ring a moment longer than its root; it is still no note.
         if (k.n > 1) k.over = { t: t, root: k.root, n: k.n };
         else if (k.over && t - k.over.t < 0.4) { k.root = k.over.root; k.n = k.over.n; }
         if (k.n === 1 && budget-- <= 0) continue;
-        peaks.push(k.id, k.f, k.db, 1, k.root, k.n);
+        peaks.push(k.id, k.f, k.db, t - k.steady > 0.6 && (k.voice || this.share(k, all) > 0.8) ? 2 : 1, k.root, k.n);
+        // No names above the highest note of a piano, nor for the faintest sound.
+        if (k.f > 4500 || k.db < Math.max(-88, shown[0].db - 40)) continue;
+        // Beside a voice only what is about as loud.
+        if (voice && k !== voice && k.db < voice.db - 8) continue;
         if (!k.note) {
           // After a short interruption it is still the same note; the longer it has
           // sounded, the longer it may be away.
-          const again = this.named.find(function (n) { return n.owner !== k && t - n.t < 3 && k.steady - n.t < Math.min(2.5, Math.max(0.15, 0.5 * (n.t - n.t0) - 0.3)) && Math.abs(cents(k.f, n.f)) < REST; });
+          const again = this.named.find(function (n) { return n.owner !== k && t - n.t < 3 && k.steady - n.t < (k.voice ? 0.15 : Math.min(2.5, Math.max(0.15, 0.5 * (n.t - n.t0) - 0.3))) && Math.abs(cents(k.f, n.f)) < REST; });
           if (again && !shown.some(function (o) { return o !== k && o.note === again; })) { k.note = again; again.owner = k; } else {
             k.note = { id: k.id, t0: k.steady, t: t, f: k.f, owner: k };
             this.named.push(k.note);
@@ -507,7 +656,7 @@
       for (let i = past.length - 1; i >= 0 && past[i].t > t - SWING; i--) { sum += past[i].c; n++; }
       const now = sum / n;
       k.mean = Math.pow(2, now / 1200);
-      const wander = Math.max(REST, 700 * p.df / p.f);
+      const wander = k.voice ? 80 : Math.max(REST, 700 * p.df / p.f);
       if (Math.abs(now - cents(k.anchor, 1)) > wander) {
         // It moved on: whatever comes next is another note.
         k.anchor = Math.pow(2, now / 1200); k.steady = Math.max(k.steady, t - SWING / 2);
@@ -517,7 +666,28 @@
       }
       k.anchor *= Math.pow(2, (now - cents(k.anchor, 1)) / 1200 * Math.min(1, this.dt / 0.4));
       // Low notes come from a longer slice of sound, so give them longer to settle.
-      if (!k.held && t - k.steady >= Math.max(this.cfg.holdMs / 1000, 1 / p.df) - 1e-6) k.held = true;
+      if (!k.held && t - k.steady >= (k.voice ? 0.22 : Math.max(this.cfg.holdMs / 1000, 1 / p.df)) - 1e-6 && (k.voice || this.even(k, t))) k.held = true;
+    }
+
+    // Which part of all sound a tone is, with its overtones.
+    share(k, all) {
+      const id = k.root || k.id;
+      let sum = 0;
+      this.tracks.forEach(function (x) { if (x.root === id) sum += Math.pow(10, x.db / 10); });
+      return sum / Math.pow(10, all / 10);
+    }
+
+    // A tone keeps its level or fades evenly; a hump in noise flickers.
+    even(k, t) {
+      const p = k.past.filter(function (x) { return x.t >= k.steady - 1e-6; }), n = p.length;
+      if (n < 4) return true;
+      if (n * this.dt < 0.8 * (t - k.steady)) return false;
+      let a = 0, b = 0, sum = 0;
+      for (let i = 0; i < n; i++) sum += p[i].db / n;
+      for (let i = 0; i < n; i++) { const x = i - (n - 1) / 2; a += x * p[i].db; b += x * x; }
+      let off = 0;
+      for (let i = 0; i < n; i++) off += Math.pow(p[i].db - sum - a / b * (i - (n - 1) / 2), 2) / n;
+      return Math.sqrt(off) < 3;
     }
 
     // The pitch a note settled on, and the moment to show it: from its later part,
@@ -536,7 +706,8 @@
 
     // Decide which held tones are harmonics of a lower one.
     group() {
-      const held = this.tracks.filter(function (k) { return k.held; }).sort(function (a, b) { return a.mean - b.mean; });
+      const held = this.tracks.filter(function (k) { return k.held && !k.voice; }).sort(function (a, b) { return a.mean - b.mean; });
+      this.tracks.forEach(function (k) { if (k.voice) { k.root = k.id; k.n = 1; } });
       held.forEach(function (k) { k.root = k.id; k.n = 1; });
       const taken = new Set();
       for (let i = 0; i < held.length; i++) {

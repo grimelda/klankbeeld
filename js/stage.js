@@ -19,9 +19,10 @@ const KB = self.KB;
 const NEWEST_LEFT = true;
 const AXIS = 22, SIDE_AXIS = 36;
 const SHAPE_SECONDS = 20;        // how far back broad peaks and dips are looked for
+const BAND = 13;                  // width of the highlighter under the cursor
 const HUM_SECONDS = [20, 120];   // steady tones: the time on screen, within these limits
 const CLEAR = 13;                // pixels between the graph and a label above it
-const CORNER = { w: 102, h: 52 }; // the buttons at the bottom right
+const CORNER = { w: 288, h: 52 }; // the buttons at the bottom right
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
 
 // The middle and width of the colour curve in dB. Live sound uses a fixed one, so
@@ -41,6 +42,10 @@ export function centsMark(c) {
 }
 // How full a note is drawn: solid in tune, only its outline halfway to the next one.
 export const inTune = (c) => (Math.abs(c) < 3 ? 1 : Math.pow(1 - Math.min(1, Math.abs(c) / 50), 1.3));
+// Two or three figures are enough to find a place: 98, 311, 5.6k, 12k.
+export function shortHz(f) {
+  return f < 999.5 ? String(Math.round(f)) : +(f / 1000).toFixed(f < 9950 ? 1 : 0) + 'k';
+}
 export function formatDb(v, sign) {
   const r = Math.round(v);
   return (r < 0 ? '−' : sign && r > 0 ? '+' : '') + Math.abs(r) + ' dB';
@@ -67,7 +72,7 @@ export class Stage {
     this.selection = null;       // { t0, t1 }
     this.cursor = null;          // { x, y, touch }
     this.base = null;            // the look of a file; null means the live one
-    this.f0 = 20; this.f1 = 20000;
+    this.f0 = S.low; this.f1 = S.high;
     this.fresh();
     this.setPalette();
     this.gestures();
@@ -196,7 +201,9 @@ export class Stage {
   resize() {
     const box = this.canvas.getBoundingClientRect();
     const wide = Math.max(1, Math.round(box.width)), high = Math.max(1, Math.round(box.height));
-    this.side = wide > high * 1.15;
+    // The pinned pieces share the space, but do not turn the picture.
+    const field = this.canvas.parentNode.parentNode.getBoundingClientRect();
+    this.side = field.width > field.height * 1.15;
     this.W = this.side ? high : wide;
     this.H = this.side ? wide : high;
     this.dpr = Math.min(2, self.devicePixelRatio || 1);
@@ -254,8 +261,12 @@ export class Stage {
     if ((S.steady || S.hums) && now - this.lookedAt > 250) {
       this.lookedAt = now;
       const hums = this.lines.find(take, this.t, Math.min(HUM_SECONDS[1], Math.max(HUM_SECONDS[0], S.span)));
-      this.average = S.steady && this.graphH ? longAverage(take, this.t, SHAPE_SECONDS) : null;
-      this.steady.update(hums.concat(this.average ? findShape(this.average, hums) : []));
+      // The shape changes slowly, and takes more work: every other time.
+      if ((this.turn = !this.turn) || !this.shape) {
+        this.average = S.steady && this.graphH || S.hums ? longAverage(take, this.t, SHAPE_SECONDS) : null;
+        this.shape = this.average ? findShape(this.average, hums) : [];
+      }
+      this.steady.update(hums.concat(this.shape));
     }
     this.dt = dt;
     this.points = [];
@@ -267,6 +278,10 @@ export class Stage {
     this.turned(ctx, 1);
     ctx.imageSmoothingEnabled = false;
     this.waterfall.draw(ctx, take, this.view, top, px, lut, this.lutKey, 0, y0, w, h - y0, S.sharpness);
+    if (this.cursor && !S.clean) {
+      const at = Math.round(this.cursor.x * d), half = Math.round(BAND / 2 * d);
+      this.waterfall.band(ctx, this.view, lut, Math.max(0, at - half), Math.min(w, at + half), 0, y0);
+    }
     this.turned(ctx);
     if (S.clean) return;
     this.curveNow = null;
@@ -275,6 +290,7 @@ export class Stage {
     ctx.save();
     ctx.beginPath(); ctx.rect(0, this.wfTop, this.W, this.wfH); ctx.clip();
     this.drawTimes(ctx);
+    this.drawBreaks(ctx);
     if (S.notes) this.drawNotes(ctx);
     if (S.hums) this.drawHums(ctx);
     this.drawSelection(ctx);
@@ -391,6 +407,20 @@ export class Stage {
       }
     }
   }
+  // Where the microphone changed: a thin line, with the name of the one that follows.
+  drawBreaks(ctx) {
+    this.take.breaks.forEach((b) => {
+      const y = this.yOf((b.t0 + b.t1) / 2);
+      if (y < this.wfTop || y > this.H) return;
+      ctx.fillStyle = `rgba(${this.ink},0.5)`;
+      ctx.fillRect(0, Math.round(y), this.W, 1);
+      const p = this.side ? this.spot(this.W - 12, y) : this.spot(8, y - 9);
+      this.flat(ctx);
+      ctx.textBaseline = 'middle'; ctx.textAlign = this.side ? 'right' : 'left';
+      this.text(ctx, b.name, p.x - (this.side ? 6 : 0), p.y, 0.8);
+      this.turned(ctx);
+    });
+  }
   tick(ctx, y, s) {
     ctx.fillStyle = `rgba(${this.ink},0.35)`;
     ctx.fillRect(0, Math.round(y), 5, 1);
@@ -419,13 +449,16 @@ export class Stage {
     const held = main && timed.length ? this.held.at(this.take, this.t, timed, dt, S.holdCalm) : [];
     if (main && spans.length > timed.length && now.max) held.push({ layout: now.layout, noise: now.noise, power: now.max });
     const lines = held.map((h) => curve(h, view, n, 0));
+    // The highest line of all: labels stand above it.
+    const over = main && Float32Array.from(main);
+    lines.forEach((c) => { for (let x = 0; x < n; x++) if (c[x] > over[x]) over[x] = c[x]; });
     this.curveNow = main;
     if (main) {
       // Nothing may leave through the top: make room at once, give it back slowly.
       let loud = -200;
       [main].concat(lines).forEach((c) => { for (let x = 0; x < n; x++) if (c[x] > loud) loud = c[x]; });
       // Room for a label above it too.
-      const need = Math.max(0, loud + Math.min(14, 26 / H * (S.top - S.floor)) - S.top);
+      const room = Math.min(H * 0.3, this.side ? 70 : 32), need = Math.max(0, (loud * H - room * S.floor) / (H - room) - S.top);
       this.lift = need > this.lift ? need : Math.max(need, this.lift - dt * 6);
     }
     const scale = this.scale(), lut = this.lut();
@@ -482,14 +515,14 @@ export class Stage {
       curves.forEach((p) => { path(p.c, p.shift); stroke(p.colour, 1.25); });
       path(main); ctx.globalAlpha = calm ? 0.45 : 1; stroke(bright, 1); ctx.globalAlpha = 1;
       if (calm) { path(calm); stroke(this.lineStyle(ctx, 0.95), 1.75); }
-      this.drawTones(ctx, main, scale);
+      this.drawTones(ctx, over, scale);
       if (S.steady && this.average && this.steady.list.length) {
         const slow = curve(asPower(this.average), view, n, 12, true);
         this.drawSteady(ctx, (x, item) => {
           const at = Math.min(n - 1, Math.max(0, Math.floor(x / W * n)));
           if (item.kind === 'dip') return this.gy(slow[at] - 16, scale);
           // The bare line dances around its average; the label rests above its highest.
-          const wide = Math.round(16 * this.dpr), tip = Math.max.apply(null, main.subarray(Math.max(0, at - wide), at + wide + 1));
+          const wide = Math.round(16 * this.dpr), tip = Math.max.apply(null, over.subarray(Math.max(0, at - wide), at + wide + 1));
           return Math.min(this.gy(slow[at] + 8, scale), this.rest(item, this.gy(tip, scale)));
         });
       }
@@ -514,7 +547,7 @@ export class Stage {
     return at;
   }
 
-  // Broad peaks and dips on the slow average: only the frequency and a dot.
+  // Broad peaks and troughs on the slow average, fainter when less certain: a triangle, the frequency and the Q.
   drawSteady(ctx, yAt) {
     const boxes = [], a = S.strength, end = this.graphH;
     this.steady.list.filter((x) => x.kind !== 'hum').sort((p, q) => Math.abs(q.gain) - Math.abs(p.gain)).forEach((x) => {
@@ -523,61 +556,80 @@ export class Stage {
       if (at < 14 || at > this.W - 14) return;
       // What sounds now goes before the broad shape.
       if ((this.tones || []).some((u) => at + (this.side ? 6 : 14) > u[0] && at - (this.side ? 6 : 14) < u[1])) return;
-      const down = x.kind === 'dip', s = String(Math.round(x.f));
+      const down = x.kind === 'dip', s = shortHz(x.f), q = 'Q' + (x.q < 9.95 ? +x.q.toFixed(1) : Math.round(x.q));
+      ctx.font = '500 9px ' + FONT;
+      const small = ctx.measureText(q).width;
       ctx.font = '500 10px ' + FONT;
+      const first = ctx.measureText(s).width;
       // Half the size of the label along u and v.
-      const w = ctx.measureText(s).width / 2, hu = this.side ? 6 : w, hv = this.side ? w : 6, y0 = yAt(at, x), dot = y0 + (down ? 5 : 4 - CLEAR);
+      const w = (first + 4 + small) / 2, hu = this.side ? 6 : w, hv = this.side ? w : 6, y0 = yAt(at, x), dot = y0 + (down ? 5 : 4 - CLEAR);
       const y = Math.max(hv + 2, Math.min(end - hv - 1, dot + (down ? hv + 6 : -hv - 5)));
       const mid = Math.max(hu + 2, Math.min(this.W - hu - 2, at)), box = [mid - hu - 3, y - hv, mid + hu + 3, y + hv];
       if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return;
       boxes.push(box);
       this.points.push({ x: at, item: x });
-      const alpha = x.alpha * a, p = this.spot(mid, y);
+      const alpha = x.alpha * a * (0.55 + 0.6 * x.sure), p = this.spot(mid, y);
       this.flat(ctx);
-      ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-      this.text(ctx, s, p.x, p.y, alpha * 0.8, 500, 10);
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      this.text(ctx, s, p.x - w, p.y, alpha, 500, 10);
+      this.text(ctx, q, p.x - w + first + 4, p.y + 0.5, alpha * 0.65, 500, 9);
       this.turned(ctx);
-      ctx.fillStyle = `rgba(${this.ink},${alpha})`;
-      ctx.beginPath(); ctx.arc(at, dot, 1.5, 0, 7); ctx.fill();
+      this.mark(ctx, x.kind, at, dot, alpha, x.gain);
     });
   }
 
+  // A line for a steady tone, a triangle up for a peak, an open one down for a trough.
+  // The triangle grows with the gain.
+  mark(ctx, kind, u, v, alpha, gain) {
+    ctx.fillStyle = ctx.strokeStyle = `rgba(${this.ink},${alpha})`;
+    if (kind === 'hum') { ctx.fillRect(u - 0.5, v - 4, 1, 8); return; }
+    const k = 0.75 + Math.min(12, Math.abs(gain)) / 20, d = kind === 'dip' ? k : -k;
+    ctx.beginPath(); ctx.moveTo(u - 3.5 * k, v - 2.5 * d); ctx.lineTo(u + 3.5 * k, v - 2.5 * d); ctx.lineTo(u, v + 3 * d); ctx.closePath();
+    if (kind === 'dip') { ctx.lineWidth = 1; ctx.stroke(); } else ctx.fill();
+  }
+
   /*
-   * Steady tones, along the far edge of the waterfall: each a frequency with a short
-   * line that points up along the tone. Where they crowd, the strongest stay lowest and
-   * the others stack behind them.
+   * What stays, along the far edge of the waterfall: steady tones, and the clearest broad
+   * peaks and troughs. Where they crowd, the clearest stay at the edge and the others
+   * stack behind them.
    */
   drawHums(ctx) {
     const boxes = [], side = this.side, wide = side ? this.H : this.W, high = side ? this.W : this.H;
-    this.steady.list.filter((x) => x.kind === 'hum' && x.alpha > 0.02).sort((p, q) => q.gain - p.gain).forEach((x) => {
+    this.standing().forEach((x) => {
       const at = xAt(this.view, x.f) * this.W;
       if (at < 2 || at > this.W - 2) return;
-      const s = x.f < 1000 ? x.f.toFixed(1) : String(Math.round(x.f));
-      ctx.font = '600 11px ' + FONT;
+      const s = shortHz(x.f), weight = x.kind === 'hum' ? 600 : 500;
+      ctx.font = weight + ' 11px ' + FONT;
       const w = ctx.measureText(s).width / 2, hu = side ? 6.5 : w + 1, hv = side ? w + 1 : 7, mid = Math.max(hu + 3, Math.min(this.W - hu - 3, at));
-      for (let row = 0; row < 4; row++) {
-        let v = this.H - 5 - hv - row * (side ? 46 : 16);
+      for (let row = 0; row < 3; row++) {
+        let v = this.H - 5 - hv - row * (side ? 46 : 24);
         const p = this.spot(mid, v);
         if (p.x + (side ? hv : hu) > wide - CORNER.w && p.y + 7 > high - CORNER.h) v -= side ? CORNER.w : CORNER.h - 4;
-        const box = [mid - hu - 2, v - hv - 1, mid + hu + 2, v + hv + 1];
+        const box = [mid - hu - 2, v - hv - 11, mid + hu + 2, v + hv + 1];
         if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
         boxes.push(box);
-        this.points.push({ x: at, item: x });
+        this.points.push({ x: at, item: x, edge: true });
         const alpha = x.alpha * Math.min(1, S.strength * 1.7), q = this.spot(mid, v);
         this.flat(ctx);
         ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-        this.text(ctx, s, q.x, q.y, alpha, 600, 11);
+        this.text(ctx, s, q.x, q.y, alpha, weight, 11);
         this.turned(ctx);
-        ctx.fillStyle = `rgba(${this.ink},${alpha * 0.8})`;
-        ctx.fillRect(at - 0.5, v - hv - 9, 1, 7);
+        this.mark(ctx, x.kind, at, v - hv - 6, alpha * 0.85, x.gain);
         break;
       }
     });
   }
 
-  // The steady tones found now, from low to high.
+  // The clearest of what stays, clearest first: up to 10 tones, 4 peaks and 4 troughs.
+  standing() {
+    const seen = this.steady.list.filter((x) => x.alpha > 0.02).sort((p, q) => Math.abs(q.gain) * (q.sure || 1) - Math.abs(p.gain) * (p.sure || 1)), hums = seen.filter((x) => x.kind === 'hum').slice(0, 10);
+    const broad = (kind) => seen.filter((x) => x.kind === kind && Math.abs(x.gain) >= 4 && x.sure > 0.4 && !hums.some((h) => Math.abs(Math.log2(h.f / x.f)) < 0.08)).slice(0, 4);
+    return hums.concat(broad('dip'), broad('peak'));
+  }
+
+  // The same from low to high, for the list.
   hums() {
-    return this.steady.list.filter((x) => x.kind === 'hum' && x.times >= 3).sort((a, b) => a.f - b.f).map((x) => ({ f: x.f, gain: x.gain, cents: KB.note(x.f, S.a4).cents }));
+    return this.standing().filter((x) => x.times >= 3).sort((a, b) => a.f - b.f).map((x) => ({ kind: x.kind, f: x.f, gain: x.gain, q: x.q, cents: KB.note(x.f, S.a4).cents }));
   }
 
   // Part of what always sounds, and not a note played over it.
@@ -602,7 +654,7 @@ export class Stage {
       if (m.n > 1) this.tones.push([x - 14, x + 14]);
       if (m.n > 1 || used.some((u) => Math.abs(u - x) < 34)) return; // overtones speak for themselves
       used.push(x);
-      const p = this.spot(x, y), alpha = Math.min(1, S.strength * 1.4), hz = formatHz(m.f, true);
+      const p = this.spot(x, y), alpha = Math.min(1, S.strength * 1.4), hz = m.f < 999.5 ? Math.round(m.f) + ' Hz' : +(m.f / 1000).toFixed(2) + 'k';
       this.flat(ctx);
       ctx.font = '600 12px ' + FONT;
       const w = ctx.measureText(hz).width, note = S.graphNotes ? KB.note(m.f, S.a4) : null, all = w + (note ? 7 + this.noteText(ctx, note, 0, 0, 0, 14) : 0);
@@ -652,17 +704,43 @@ export class Stage {
     const s = this.selection;
     if (!s) return;
     const a = this.yOf(Math.max(s.t0, s.t1)), b = this.yOf(Math.min(s.t0, s.t1));
-    ctx.fillStyle = `rgba(${this.ink},0.12)`;
-    ctx.fillRect(0, a, this.W, b - a);
+    // What is outside it steps back; the piece itself keeps its own colours.
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = this.paper;
+    ctx.fillRect(0, this.wfTop, this.W, a - this.wfTop);
+    ctx.fillRect(0, b, this.W, this.H - b);
+    ctx.globalAlpha = 1;
     ctx.fillStyle = `rgba(${this.ink},0.9)`;
     ctx.fillRect(0, a, this.W, 1);
     ctx.fillRect(0, b, this.W, 1);
+    // A grip on each edge, to drag it.
+    [a, b].forEach((v) => { ctx.beginPath(); ctx.arc(this.W / 2, v, 6, 0, 7); ctx.fill(); });
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     if (b - a < (this.side ? 36 : 20)) return;
     const p = this.spot(this.W / 2, (a + b) / 2);
     this.flat(ctx);
     this.text(ctx, Math.abs(s.t1 - s.t0).toFixed(1) + ' s', p.x, p.y, 1, 600, 13);
     this.turned(ctx);
+  }
+
+  // Puts a selection in the middle of what is on screen, ready to be dragged.
+  selectPiece() {
+    if (!this.take || !this.take.segs.length) return false;
+    this.hold();
+    const from = Math.max(this.take.begins, this.timeAt(this.H)), long = this.t - from;
+    if (long < 0.5) return false;
+    this.selection = { t0: this.t - long * 0.45, t1: this.t - long * 0.2 };
+    this.cursor = null;
+    this.hooks.onSelect(this.selection);
+    return true;
+  }
+  // Which part of the selection is at v: an edge, the inside, or nothing.
+  grip(v, touch) {
+    const s = this.selection;
+    if (!s) return '';
+    const a = this.yOf(s.t1), b = this.yOf(s.t0), near = touch ? 22 : 10;
+    if (Math.min(Math.abs(v - a), Math.abs(v - b)) < near) return Math.abs(v - a) < Math.abs(v - b) ? 't1' : 't0';
+    return v > a && v < b ? 'all' : '';
   }
 
   /* ----- the cursor ----- */
@@ -675,16 +753,16 @@ export class Stage {
     if (c.y < this.graphH) {
       const v = this.curveNow && this.curveNow[Math.min(this.curveNow.length - 1, Math.max(0, Math.floor(c.x / this.W * this.curveNow.length)))];
       if (v > -128) out.db = formatDb(v);
-      near = this.points.filter((p) => p.item.kind !== 'hum' && Math.abs(p.x - c.x) < 9).sort((a, b) => Math.abs(a.x - c.x) - Math.abs(b.x - c.x))[0];
+      near = this.points.filter((p) => !p.edge && Math.abs(p.x - c.x) < 9).sort((a, b) => Math.abs(a.x - c.x) - Math.abs(b.x - c.x))[0];
     } else {
       const when = this.timeAt(c.y);
       if (when >= this.take.begins && when <= this.take.end && this.take.segs.length) out.db = formatDb(this.levelAt(when, f));
     }
-    if (!near) near = this.points.filter((p) => p.item.kind === 'hum' && Math.abs(p.x - c.x) < 5)[0];
+    if (!near) near = this.points.filter((p) => p.edge && Math.abs(p.x - c.x) < 5)[0];
     if (near) {
       const i = near.item, q = i.q < 10 ? i.q.toFixed(1) : Math.round(i.q);
       out.more = i.kind === 'hum' ? t('Steady tone at {0}, {1}', formatHz(i.f, true), formatDb(i.gain, true))
-        : i.kind === 'dip' ? t('Dip at {0}, {1}, Q {2}', formatHz(i.f), formatDb(i.gain, true), q) : t('Peak at {0}, {1}, Q {2}', formatHz(i.f), formatDb(i.gain, true), q);
+        : i.kind === 'dip' ? t('Trough at {0}, {1}, Q {2}', formatHz(i.f), formatDb(i.gain, true), q) : t('Peak at {0}, {1}, Q {2}', formatHz(i.f), formatDb(i.gain, true), q);
     }
     return out;
   }
@@ -692,14 +770,13 @@ export class Stage {
   drawCursor(ctx) {
     const c = this.cursor;
     if (!c || c.x < 0 || c.x > this.W || c.y < 0 || c.y > this.H) return;
-    // A wide, clear band that lifts what is under it instead of covering it.
-    const light = this.palette.light, u = Math.round(c.x), band = 11;
-    ctx.fillStyle = `rgba(${this.ink},${light ? 0.03 : 0.045})`;
-    ctx.fillRect(u - band / 2, 0, band, this.H);
-    ctx.globalCompositeOperation = light ? 'color-burn' : 'color-dodge';
-    ctx.fillStyle = light ? 'rgb(195,195,195)' : 'rgb(105,105,105)';
-    ctx.fillRect(u - band / 2, 0, band, this.H);
-    ctx.globalCompositeOperation = 'source-over';
+    // The waterfall has more contrast under the band; faint edges keep it in sight anywhere.
+    const u = Math.round(c.x);
+    ctx.fillStyle = `rgba(${this.ink},0.07)`;
+    ctx.fillRect(u - BAND / 2, 0, BAND, this.graphH);
+    ctx.fillStyle = `rgba(${this.ink},0.3)`;
+    ctx.fillRect(u - BAND / 2 - 0.5, 0, 0.5, this.H);
+    ctx.fillRect(u + BAND / 2, 0, 0.5, this.H);
     // The exact place, only on the axis.
     ctx.fillStyle = `rgba(${this.ink},0.9)`;
     if (this.axisH) ctx.fillRect(u, this.graphH, 1, 5);
@@ -746,7 +823,8 @@ export class Stage {
     const power = {}, roots = {};
     for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) {
       power[p[i + 4]] = (power[p[i + 4]] || 0) + Math.pow(10, p[i + 2] / 10);
-      if (p[i + 5] === 1 && !this.isHum(p[i + 1], p[i + 2])) roots[p[i]] = p[i + 1];
+      // Only what has lasted, and stands out from everything else.
+      if (p[i + 5] === 1 && p[i + 3] === 2 && !this.isHum(p[i + 1], p[i + 2])) roots[p[i]] = p[i + 1];
     }
     let best = null;
     Object.keys(roots).forEach((id) => { if (best === null || power[id] > power[best]) best = id; });
@@ -780,6 +858,12 @@ export class Stage {
       clearTimeout(timer);
       if (points.size === 2) { beginPinch(); return; }
       if (points.size > 2) return;
+      const part = p.y > this.wfTop ? this.grip(p.y, touch) : '';
+      if (part) {
+        mode = 'grip'; this.cursor = null;
+        start = { x: p.x, y: p.y, part: part, t0: this.selection.t0, t1: this.selection.t1 };
+        return;
+      }
       mode = 'press';
       const old = this.cursor;
       start = { x: p.x, y: p.y, f0: this.f0, f1: this.f1, t: this.t, top: S.top, floor: S.floor, touch: touch,
@@ -799,7 +883,8 @@ export class Stage {
 
     el.addEventListener('pointermove', (e) => {
       const p = at(e);
-      if (e.pointerType === 'mouse' && mode !== 'select') this.cursor = { x: p.x, y: p.y };
+      if (e.pointerType === 'mouse') { const g = !mode && p.y > this.wfTop ? this.grip(p.y) : ''; el.style.cursor = mode === 'grip' ? el.style.cursor : g === 'all' ? 'grab' : g ? (this.side ? 'ew-resize' : 'ns-resize') : ''; }
+      if (e.pointerType === 'mouse' && mode !== 'select' && mode !== 'grip') this.cursor = { x: p.x, y: p.y };
       if (!points.has(e.pointerId)) return;
       points.set(e.pointerId, p);
       if (mode === 'pinch' && points.size === 2) {
@@ -810,6 +895,14 @@ export class Stage {
         return;
       }
       const dx = p.x - start.x, dy = p.y - start.y;
+      if (mode === 'grip') {
+        const s = this.selection, lo = this.take.begins, hi = this.t, by = -dy * this.dpr * this.px;
+        if (!s) return;
+        if (start.part === 't0') s.t0 = Math.max(lo, Math.min(s.t1 - 0.15, start.t0 + by));
+        else if (start.part === 't1') s.t1 = Math.min(hi, Math.max(s.t0 + 0.15, start.t1 + by));
+        else { const d = Math.max(lo - start.t0, Math.min(hi - start.t1, by)); s.t0 = start.t0 + d; s.t1 = start.t1 + d; }
+        return;
+      }
       if (mode === 'press' && Math.hypot(dx, dy) > 8) {
         clearTimeout(timer);
         mode = Math.abs(dx) > Math.abs(dy) ? (start.touch ? 'cursor' : 'pan') : start.y < this.graphH ? 'level' : start.y > this.wfTop ? 'rewind' : 'pan';

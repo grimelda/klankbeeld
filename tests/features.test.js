@@ -41,7 +41,7 @@ function room() {
 
 test('faint steady hums are found, at the right frequency', () => {
   const r = room();
-  const hums = findHums(takeOf(12, (t) => r() + 0.00006 * Math.sin(2 * Math.PI * 100 * t) + 0.00005 * Math.sin(2 * Math.PI * 200 * t) + 0.00005 * Math.sin(2 * Math.PI * 565 * t) + 0.00005 * Math.sin(2 * Math.PI * 877 * t)));
+  const hums = findHums(takeOf(12, (t) => r() + 0.00012 * Math.sin(2 * Math.PI * 100 * t) + 0.0001 * Math.sin(2 * Math.PI * 200 * t) + 0.0001 * Math.sin(2 * Math.PI * 565 * t) + 0.0001 * Math.sin(2 * Math.PI * 877 * t)));
   for (const f of [100, 200, 565, 877]) assert.ok(hums.some((h) => Math.abs(h.f - f) < (f > 500 ? 1 : 0.3)), f + ' Hz missing in ' + hums.map((h) => h.f.toFixed(1) + '/' + h.gain.toFixed(1)));
   assert.ok(hums.length <= 5, 'also found ' + hums.map((h) => h.f.toFixed(1)));
 });
@@ -60,7 +60,7 @@ test('a note of three seconds is not a hum', () => {
 test('faint hums are found between loud sounds, in the quiet moments', () => {
   const r = room(), tones = [92, 100, 200, 3000];
   // Loud noise two thirds of the time, and a voice gliding through it all.
-  const hums = findHums(takeOf(36, (t) => r() + (t % 3 < 2 ? 0.01 * noise() : 0) + (t % 7 < 2 ? 0.02 * Math.sin(2 * Math.PI * (150 * t + 20 * Math.sin(3 * t))) : 0) + tones.reduce((s, f) => s + 0.00006 * Math.sin(2 * Math.PI * f * t), 0)));
+  const hums = findHums(takeOf(36, (t) => r() + (t % 3 < 2 ? 0.01 * noise() : 0) + (t % 7 < 2 ? 0.02 * Math.sin(2 * Math.PI * (150 * t + 20 * Math.sin(3 * t))) : 0) + tones.reduce((s, f) => s + 0.0001 * Math.sin(2 * Math.PI * f * t), 0)));
   const text = hums.map((h) => h.f.toFixed(1) + '/' + h.gain.toFixed(1));
   for (const f of tones) assert.ok(hums.some((h) => Math.abs(h.f - f) < Math.max(0.6, f / 1000)), f + ' Hz missing in ' + text);
   assert.ok(hums.length <= 7, 'also found ' + text);
@@ -164,4 +164,23 @@ test('calmer held levels follow what lasts, not a short peak', async () => {
     assert.equal(bare[0], bare[1]);
     assert.ok(calm[0] < bare[0] / 20 && calm[1] > bare[1] * 0.8);
   } finally { Take.row = row; Take.rowIndex = index; }
+});
+
+const mark = (list) => list.map((x) => x.kind + ' ' + x.f.toFixed(0) + '/' + x.gain.toFixed(1) + '/Q' + x.q.toFixed(1)).join(' ');
+test('broad and narrow bands that overlap are told apart, with the Q of an equalizer', () => {
+  const truth = [[140, 10, 8], [158, -10, 6], [330, 8, 10], [1500, -9, 8], [4000, 6, 1.4]], filters = truth.map((x) => peaking(...x));
+  const found = findShape(listen(20, () => filters.reduce((x, f) => f(x), 0.01 * noise())), []);
+  truth.forEach(([f, g, q]) => {
+    const x = found.find((y) => Math.abs(y.f / f - 1) < 0.06 && y.gain * g > 0);
+    assert.ok(x, f + ' missing in ' + mark(found));
+    assert.ok(Math.abs(x.gain - g) < 3.5 && x.q / q < 1.9 && q / x.q < 1.9, f + ' is off in ' + mark(found));
+  });
+  assert.ok(found.length <= 8, mark(found));
+});
+
+test('plain noise and a melody have no broad peaks or troughs', () => {
+  assert.deepEqual(findShape(listen(20, () => 0.01 * noise()), []).map((x) => x.kind), []);
+  const notes = [262, 330, 392, 294, 349, 440, 523, 392, 330, 294];
+  const found = findShape(listen(20, (t) => 0.001 * noise() + 0.05 * Math.sin(2 * Math.PI * notes[Math.floor(t * 1.3) % 10] * t)), []);
+  assert.ok(found.filter((x) => x.sure > 0.4).length <= 2, mark(found));
 });

@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 globalThis.self = globalThis;
 await import('../js/dsp.js');
 const { NL, t, setLanguage } = await import('../js/i18n.js');
-const { DEFS, PRESETS } = await import('../js/settings.js');
+const { DEFS } = await import('../js/settings.js');
 const { PALETTES } = await import('../js/palettes.js');
 const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 
@@ -18,10 +18,10 @@ DEFS.forEach((d) => {
   [d.group, d.label, d.more, typeof d.note === 'string' ? d.note : ''].forEach((s) => { if (s) used.add(s); });
   (d.options || d.many || []).forEach((o) => { if (d.id !== 'language' || o[0] === 'auto') used.add(o[1]); });
 });
-PRESETS.concat(PALETTES).forEach((p) => used.add(p.name));
+PALETTES.forEach((p) => used.add(p.name));
 
 // Numbers with units and proper names are the same in both languages.
-const same = /^(A4|Viridis|Plasma|Delft|Raw|Blackman(-Harris)?|Hann|Hamming|[\d.]+( ?(k?Hz|k|ms|s|m|min))?)$/;
+const same = /^(A4|Hz|Viridis|Plasma|Delft|Raw|Blackman(-Harris)?|Hann|Hamming|MP3|WAV \+ (PNG|JPG)|[\d.]+( ?(k?Hz|k|ms|s|m|min))?)$/;
 
 test('everything the interface says exists in Dutch', () => {
   assert.ok(used.size > 200, 'only found ' + used.size);
@@ -39,4 +39,11 @@ test('the language can be switched, and follows the browser on its own', () => {
   assert.equal(t('Opened {0}', 'a$&b'), 'a$&b geopend');
   assert.equal(setLanguage('en'), 'en');
   assert.equal(t('Opened {0}', 'x'), 'Opened x');
+});
+
+test('the version is the same everywhere, so that an update is loaded as a whole', async () => {
+  const { VERSION } = await import('../js/settings.js');
+  assert.equal(JSON.parse(read('package.json')).version, VERSION + '.0');
+  assert.ok(read('sw.js').includes("'klankbeeld-" + VERSION + "'"));
+  for (const f of readdirSync(new URL('../js/', import.meta.url))) assert.ok(read('sw.js').includes("'js/" + f + "'"), f + ' is not kept for offline use');
 });

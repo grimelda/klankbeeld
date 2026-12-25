@@ -8,7 +8,7 @@ Everything stays on your device.
 
 ## What it does
 
-- **Waterfall** in fourteen colour palettes, from Viridis, Plasma and Synesthesia, where the
+- **Waterfall** in fourteen colour palettes, from Plasma, Viridis and Synesthesia, where the
   colour follows the pitch and loudness runs from black to white, to Ink on paper. Drawn sharp, on a log-like colour curve that clips nothing and never jumps.
 - **On a wide screen** new sound comes in at the left and rolls away to the right, with the
   high notes on top. Held upright, it falls down. Saved pictures read left to right.
@@ -19,17 +19,21 @@ Everything stays on your device.
   that on. Point anywhere for the exact frequency, note, cents and level. The axis goes from
   1 Hz to 30 kHz, as far as the microphone reaches.
 - **Steady tones**: hums, fans and transformers, however faint, are found in the quiet moments
-  and named along the far edge of the waterfall. Hold the button in the corner for a list.
-  Broad peaks and dips are marked on the graph.
+  and named along the far edge of the waterfall, with the clearest broad peaks (▲) and
+  troughs (▽). Hold the button in the corner for a list with the Q and gain of each:
+  they are the bands of a parametric equalizer, so you can dial them in.
 - **Notes** are named for the pitch they settle on, beside the later part of the note, so a
   bend into a note counts as the note it became. The letter is an outline that fills with
-  colour as you get in tune, with the cents raised beside it. A tuner shows the strongest one.
+  colour as you get in tune, with the cents raised beside it. A tuner comes up
+  for one clear, held note.
 - **English and Dutch**, under Settings.
-- **Look back** through the last 10 minutes, select a stretch, bookmark it, or pin it as
-  a strip to compare its tone with other sounds.
+- **Look back** through the last 10 minutes, select a piece with the button at the
+  bottom right, drag its edges, and bookmark, save or pin it. Pinned pieces stack on the far
+  side, up to five, to compare.
 - **Record** and watch it fill in, name it meanwhile, hear it back with a cursor over its picture, and save it to MP3 with the waterfall as album art, or to WAV with a PNG or JPG. Open
   such a file in Klankbeeld and it is a living waterfall again, bookmarks included.
 - **Settings** of one line each, which you can copy or save as a file, and load again.
+- **Switch microphone** and what you heard stays, with a line where the new one starts.
 - **Sound route**: which microphone, at what rate, and whether something filters it.
 
 ## Touch and keys
@@ -42,7 +46,7 @@ Everything stays on your device.
 | Drag the level axis | Middle to move, ends to stretch (double-tap resets) |
 | Drag the time axis | Stretch time |
 | Drag the waterfall up or down | Move through time |
-| Hold, then drag on the waterfall | Select a section |
+| Hold, then drag on the waterfall | Select a section; drag its edges or middle to change it |
 | Tap the name of a setting | Read more about it |
 | Space, R, G, H, C, L, M | Freeze, record, graph, only the waterfall, colours, library, settings |
 
@@ -69,7 +73,7 @@ Meant for current Chrome, Edge, Firefox and Safari, and for Safari from iOS 13.
 | `js/audio.js` | Microphone, playback, filter check. The part a phone app replaces |
 | `js/take.js` | A stretch of sound with its analysed rows and marks |
 | `js/render.js`, `js/palettes.js` | Rows to pixels and curves; colours |
-| `js/features.js` | Finds steady tones, broad peaks and dips |
+| `js/features.js` | Finds steady tones, broad peaks and troughs |
 | `js/i18n.js` | The Dutch texts |
 | `js/stage.js` | The main picture and its gestures |
 | `js/files.js`, `js/encode-worker.js` | WAV, MP3, album art and file names |
