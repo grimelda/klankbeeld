@@ -61,3 +61,8 @@ so the bass is sharp and the treble is quick. Levels are relative to full scale,
 calibrated sound pressure.
 
 MP3 encoding uses LAME; see `vendor/README.md`.
+
+## Credits
+
+Created by [grimelda](https://github.com/grimelda), who came up with Klankbeeld and
+directs its design. The code is written with [Claude Code](https://claude.com/claude-code).
