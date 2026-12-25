@@ -11,7 +11,7 @@ def keystore = System.getenv('KEYSTORE_FILE')
 // The app is the web page itself, copied in as it is.
 def pages = layout.buildDirectory.dir('web')
 def copyWeb = tasks.register('copyWeb', Sync) {
-    from(web) { include 'index.html', 'manifest.webmanifest', 'css/**', 'js/**', 'icons/**', 'vendor/**' }
+    from(web) { include 'index.html', 'manifest.webmanifest', 'css/**', 'js/**', 'icons/**', 'vendor/*.wasm' }
     into pages.map { it.dir('web') }
 }
 tasks.named('preBuild') { dependsOn copyWeb }

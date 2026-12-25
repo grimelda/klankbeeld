@@ -6,7 +6,7 @@
 const CACHE = 'klankbeeld-1.9';
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
   'js/main.js', 'js/i18n.js', 'js/edition.js', 'js/ui.js', 'js/settings.js', 'js/palettes.js', 'js/take.js', 'js/render.js', 'js/features.js', 'js/stage.js', 'js/audio.js', 'js/sounds.js', 'js/files.js',
-  'js/dsp.js', 'js/analysis-worker.js', 'js/encode-worker.js', 'js/capture-worklet.js', 'vendor/WasmMediaEncoder.min.js', 'vendor/mp3.wasm'];
+  'js/dsp.js', 'js/analysis-worker.js', 'js/encode-worker.js', 'js/capture-worklet.js', 'vendor/mp3.wasm'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {

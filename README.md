@@ -100,7 +100,7 @@ The analysis runs several small FFTs, each at half the sampling rate of the one 
 so the bass is sharp and the treble is quick. Levels are relative to full scale, not
 calibrated sound pressure.
 
-MP3 encoding uses LAME; see `vendor/README.md`.
+MP3 encoding uses LAME, built from source; see `vendor/README.md`.
 
 ## Credits
 
