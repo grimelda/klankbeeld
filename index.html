@@ -17,14 +17,13 @@
 <div id="app">
   <header id="bar">
     <button id="route" type="button" aria-label="Sound in and out"><span id="route-dot"></span><span id="route-text">Klankbeeld</span></button>
-    <button id="palette" type="button" class="icon" aria-label="Colours" title="Colours (C)"><span id="palette-chip"></span></button>
     <button id="menu" type="button" class="icon" aria-label="Settings" title="Settings (M)"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
   </header>
 
   <div id="field">
   <main id="stage">
     <canvas id="picture" aria-label="Spectrum and waterfall of the sound"></canvas>
-    <div id="chips"><button id="names" type="button" class="chip" aria-label="Notes on the graph" title="Notes on the graph">♪</button><button id="legend" type="button" class="chip" title="Raw, or with an average on top"></button></div>
+    <div id="chips"><button id="names" type="button" class="chip" aria-label="Note names on the graph" title="Note names on the graph"><span>Hz</span><span class="glyph" aria-hidden="true"><b>A</b><sub>4</sub></span></button><button id="legend" type="button" class="chip" title="Raw, or with an average on top"></button></div>
     <button id="reset-max" type="button" class="chip" hidden>Reset highest</button>
     <button id="compare" type="button" class="chip" hidden></button>
     <button id="axis-db" type="button" class="axis" aria-label="Level range: drag, or use the arrow keys" title="Drag to move or stretch. Double-click to reset"></button>
@@ -34,10 +33,14 @@
     <div id="tuner" hidden><div id="tuner-top"><div id="tuner-note"></div><div id="tuner-text"></div></div><div id="tuner-scale"><i></i><b id="tuner-needle"></b></div></div>
     <button id="live" type="button" class="pill" hidden>Live</button>
     <div id="select" class="tools" hidden></div>
+    <div id="corner">
+    <button id="palette" type="button" class="icon" aria-label="Colours" title="Colours (C)"><span id="palette-chip"></span></button>
     <button id="piece" type="button" class="icon" aria-label="Select a piece: to compare, bookmark or save" title="Select a piece: to compare, bookmark or save"><svg viewBox="0 0 24 24"><path d="M8 5H5v3M16 5h3v3M8 19H5v-3M16 19h3v-3M9 12h6M12 9v6"/></svg></button>
+    <button id="notes" type="button" class="icon" aria-label="Note names on the waterfall" title="Note names on the waterfall"><span class="glyph" aria-hidden="true"><b>A</b><sub>4</sub></span></button>
     <button id="tune" type="button" class="icon" aria-label="Tuner: comes up for one clear, held note" title="Tuner: comes up for one clear, held note"><svg viewBox="0 0 24 24"><path d="M8 4v6a4 4 0 0 0 8 0V4M12 14v6"/></svg></button>
     <button id="hums" type="button" class="icon" aria-label="What stays: tap to show or hide steady tones, peaks and troughs, hold for the list" title="What stays: tap to show or hide steady tones, peaks and troughs, hold for the list"><svg viewBox="0 0 24 24"><path d="M7 4v11M12 4v11M17 4v11M5.5 19h3M10.5 19h3M15.5 19h3"/></svg></button>
     <button id="eye" type="button" class="icon" aria-label="Show only the waterfall" title="Only the waterfall (H)"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    </div>
     <p id="hint" role="status" hidden></p>
     <div id="toast" role="status" aria-live="polite"></div>
   </main>

@@ -18,6 +18,7 @@ export const SCALES = [['log', 'Logarithmic'], ['linear', 'Linear'], ['notes', '
 export const HOLDS = [['1', '1 s'], ['3', '3 s'], ['10', '10 s'], ['30', '30 s'], ['60', '1 m'], ['180', '3 m'], ['600', '10 m'], ['ever', 'Ever']];
 
 export const DEFS = [
+  { group: 'Input' },
   { group: 'Picture' },
   { id: 'brightness', label: 'Brightness', def: 21, range: [-40, 40, 1], show: (v) => (v > 0 ? '+' : '') + v + ' dB', note: 'Lifts quiet sound',
     more: 'Moves the middle of the colour curve. The curve works like a compressor: nothing is cut off at either end.' },
@@ -33,6 +34,17 @@ export const DEFS = [
     note: (s, r) => t('This sound reaches {0} kHz', +(r / 2000).toFixed(1)),
     more: 'Where the axis ends. The sound itself stops at half the sampling rate: 24 kHz for the usual 48 kHz. To see more, choose 96 kHz under Sound in and out, with a microphone that can do it.' },
 
+  { group: 'Labels' },
+  { id: 'hums', label: 'Steady tones', def: true, toggle: true, note: 'With peaks and troughs, at the end of the waterfall',
+    more: 'A line marks a tone that never stops, such as mains hum, a fan or a transformer. A triangle up marks a broad peak, a triangle down a trough. Tones are looked for in the quiet moments of the sound on screen, at least the last 20 seconds. Hold the button in the corner for a list with the Q and gain of each.' },
+  { id: 'steady', label: 'Peaks and troughs', def: true, toggle: true, note: 'The broad shape, on the graph',
+    more: 'Splits the average of the last 20 seconds into the bands of a parametric equalizer. The small number is the Q to dial in: higher is narrower. A larger triangle is more gain, a fainter label is less certain. Point at one for its gain.' },
+  { id: 'notes', label: 'Notes on the waterfall', def: true, toggle: true, note: 'Named for the pitch it settles on' },
+  { id: 'graphNotes', label: 'Notes on the graph', def: true, toggle: true, note: 'Beside the frequency' },
+  { id: 'tuner', label: 'Tuner', def: true, toggle: true, note: 'Comes up for one clear, held note' },
+  { id: 'strength', label: 'Label strength', def: 0.5, range: [0.2, 1, 0.05], show: (v) => Math.round(v * 100) + '%', note: 'How visible they are' },
+  { id: 'a4', label: 'A4', def: 440, range: [415, 466, 0.5], show: (v) => v + ' Hz', note: 'Reference pitch' },
+
   { group: 'Graph' },
   { id: 'graphMs', label: 'Averaging', def: 100, notches: true, options: AVERAGING, note: 'Or tap the chip on the graph',
     more: 'Lays a calm line over the graph: the average of the last moments. The raw sound stays visible underneath.' },
@@ -41,16 +53,13 @@ export const DEFS = [
   { id: 'holdCalm', label: 'Longer is calmer', def: true, toggle: true, note: 'Averages longer held levels more',
     more: 'Off, a held level shows every short peak. On, the sound is averaged before its loudest is kept: 0.1 s for the line of 3 seconds, up to 10 s for the line of 10 minutes.' },
 
-  { group: 'Labels' },
-  { id: 'hums', label: 'Steady tones', def: true, toggle: true, note: 'With peaks and troughs, at the end of the waterfall',
-    more: 'A line marks a tone that never stops, such as mains hum, a fan or a transformer. A triangle up marks a broad peak, a triangle down a trough. Tones are looked for in the quiet moments of the sound on screen, at least the last 20 seconds. Hold the button in the corner for a list with the Q and gain of each.' },
-  { id: 'steady', label: 'Peaks and troughs', def: true, toggle: true, note: 'The broad shape, on the graph',
-    more: 'Finds the broad shape in the average of the last 20 seconds. The small number is its Q: higher is narrower. Point at one for its gain.' },
-  { id: 'notes', label: 'Notes on the waterfall', def: true, toggle: true, note: 'Named for the pitch it settles on' },
-  { id: 'graphNotes', label: 'Notes on the graph', def: true, toggle: true, note: 'Beside the frequency' },
-  { id: 'tuner', label: 'Tuner', def: true, toggle: true, note: 'Comes up for one clear, held note' },
-  { id: 'strength', label: 'Label strength', def: 0.5, range: [0.2, 1, 0.05], show: (v) => Math.round(v * 100) + '%', note: 'How visible they are' },
-  { id: 'a4', label: 'A4', def: 440, range: [415, 466, 0.5], show: (v) => v + ' Hz', note: 'Reference pitch' },
+  { group: 'Recording' },
+  { id: 'format', label: 'Save as', def: 'mp3', options: [['mp3', 'MP3'], ['wav-png', 'WAV + PNG'], ['wav-jpg', 'WAV + JPG']], note: 'MP3 is small, with the picture as album art' },
+  { id: 'history', label: 'Look back', def: 10, notches: true, options: [[2, '2 min'], [5, '5 min'], [10, '10 min'], [20, '20 min']],
+    note: (s, r, bins) => t('Up to about {0} MB of memory', Math.round(s.history * 60 * (2 * r + bins * 1000 / s.interval) / 1e6)) },
+
+  { group: 'Language' },
+  { id: 'language', label: 'Language', def: 'auto', own: true, options: [['auto', 'Automatic'], ['en', 'English'], ['nl', 'Nederlands']], note: 'As your browser, or your own choice' },
 
   { group: 'Analysis' },
   { id: 'fftSize', label: 'FFT size', def: 2048, notches: true, options: [[256, '256'], [512, '512'], [1024, '1024'], [2048, '2048'], [4096, '4096'], [8192, '8192']], analysis: true,
@@ -63,13 +72,6 @@ export const DEFS = [
     note: 'How a slice fades', more: 'Blackman-Harris separates loud from quiet, Hann draws thinner lines, flat top reads levels most steadily. All cost the same.' },
   { id: 'interval', label: 'Interval', def: 20, notches: true, options: [[10, '10 ms'], [15, '15 ms'], [20, '20 ms'], [30, '30 ms'], [50, '50 ms'], [100, '100 ms']], analysis: true,
     note: (s) => t('{0} looks per second', Math.round(1000 / s.interval)), more: 'Time between two looks. Longer is coarser and saves battery. No sound is skipped, whatever you choose.' },
-
-  { group: 'Recording' },
-  { id: 'format', label: 'Save as', def: 'mp3', options: [['mp3', 'MP3'], ['wav-png', 'WAV + PNG'], ['wav-jpg', 'WAV + JPG']], note: 'MP3 is small, with the picture as album art' },
-  { id: 'history', label: 'Look back', def: 10, notches: true, options: [[2, '2 min'], [5, '5 min'], [10, '10 min'], [20, '20 min']],
-    note: (s, r, bins) => t('Up to about {0} MB of memory', Math.round(s.history * 60 * (2 * r + bins * 1000 / s.interval) / 1e6)) },
-  { group: 'Language' },
-  { id: 'language', label: 'Language', def: 'auto', own: true, options: [['auto', 'Automatic'], ['en', 'English'], ['nl', 'Nederlands']], note: 'As your browser, or your own choice' },
 
   // Set by touching the picture, or elsewhere.
   { id: 'span', def: 20.2, hidden: true, limits: [3, 120] },
@@ -84,13 +86,6 @@ export const DEFS = [
   { id: 'device', def: '', hidden: true, own: true },
   { id: 'sink', def: '', hidden: true, own: true },
   { id: 'seenHints', def: 0, hidden: true, own: true }
-];
-
-export const PRESETS = [
-  { name: 'Waterfall', set: { fftSize: 2048, decimations: 4, window: 'flat-top', interval: 20, graphMs: 100, holds: '10,30,180,600' } },
-  { name: 'Tuner', set: { fftSize: 4096, decimations: 4, window: 'blackman-harris', interval: 30, graphMs: 0, tuner: true, notes: true } },
-  { name: 'Room', set: { fftSize: 4096, decimations: 5, window: 'hann', interval: 50, graphMs: 1000, steady: true, hums: true } },
-  { name: 'Rhythm', set: { fftSize: 1024, decimations: 2, window: 'hann', interval: 10, graphMs: 0 } }
 ];
 
 const KEY = 'klankbeeld-settings-2';

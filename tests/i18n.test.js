@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 globalThis.self = globalThis;
 await import('../js/dsp.js');
 const { NL, t, setLanguage } = await import('../js/i18n.js');
-const { DEFS, PRESETS } = await import('../js/settings.js');
+const { DEFS } = await import('../js/settings.js');
 const { PALETTES } = await import('../js/palettes.js');
 const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 
@@ -18,10 +18,10 @@ DEFS.forEach((d) => {
   [d.group, d.label, d.more, typeof d.note === 'string' ? d.note : ''].forEach((s) => { if (s) used.add(s); });
   (d.options || d.many || []).forEach((o) => { if (d.id !== 'language' || o[0] === 'auto') used.add(o[1]); });
 });
-PRESETS.concat(PALETTES).forEach((p) => used.add(p.name));
+PALETTES.forEach((p) => used.add(p.name));
 
 // Numbers with units and proper names are the same in both languages.
-const same = /^(A4|Viridis|Plasma|Delft|Raw|Blackman(-Harris)?|Hann|Hamming|MP3|WAV \+ (PNG|JPG)|[\d.]+( ?(k?Hz|k|ms|s|m|min))?)$/;
+const same = /^(A4|Hz|Viridis|Plasma|Delft|Raw|Blackman(-Harris)?|Hann|Hamming|MP3|WAV \+ (PNG|JPG)|[\d.]+( ?(k?Hz|k|ms|s|m|min))?)$/;
 
 test('everything the interface says exists in Dutch', () => {
   assert.ok(used.size > 200, 'only found ' + used.size);

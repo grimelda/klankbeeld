@@ -1,7 +1,7 @@
 /* Small building blocks for sheets, buttons and messages. */
 import { t } from './i18n.js';
-import { VERSION, DEFS, PRESETS, settings, change, resetAll } from './settings.js';
-import { PALETTES, makeLut, colourAt, pitchColour, css } from './palettes.js';
+import { VERSION, DEFS, settings, change, resetAll } from './settings.js';
+import { PALETTES, getPalette, makeLut, colourAt, pitchColour, css, wheelOf } from './palettes.js';
 import { paintBlock } from './render.js';
 
 export const $ = (id) => document.getElementById(id);
@@ -127,7 +127,7 @@ export function settingsSheet(info, focusId, actions) {
   const refresh = () => { const i = info(); updates.forEach((f) => f(i)); };
   const button = (label, f) => el('button', { type: 'button', onclick: f }, [label]);
 
-  body.appendChild(el('div', { class: 'choices' }, PRESETS.map((p) => button(t(p.name), () => { change(p.set); refresh(); }))));
+  body.appendChild(el('p', { class: 'intro' }, [t('Klankbeeld is made with love by Silly Sound Systems. Enjoying it?'), ' ', el('a', { href: 'https://ko-fi.com/sillysystems', target: '_blank', rel: 'noopener' }, [t('Buy us a coffee.')])]));
 
   let target = null;
   DEFS.forEach((d) => {
@@ -139,6 +139,12 @@ export function settingsSheet(info, focusId, actions) {
       }
       if (d.group === 'Picture') head.appendChild(button(t('Fit to this sound'), () => { actions.fit(); refresh(); }));
       body.appendChild(head);
+      if (d.group === 'Input') body.appendChild(actions.input());
+      if (d.group === 'Picture') {
+        const name = el('small'), pots = el('div', { class: 'pots' }, PALETTES.map((p) => { const pot = el('i'); pot.style.background = wheelOf(p); return el('button', { type: 'button', 'aria-label': t(p.name), title: t(p.name), onclick: () => { change({ palette: p.id }); refresh(); } }, [pot]); }));
+        updates.push(() => { name.textContent = t(getPalette(settings.palette).name); Array.from(pots.children).forEach((b, k) => b.setAttribute('aria-pressed', String(PALETTES[k].id === settings.palette))); });
+        body.appendChild(el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('button', { type: 'button', class: 'name', onclick: actions.palettes }, [t('Colours'), name])]), pots]));
+      }
       return;
     }
     if (d.hidden) return;
@@ -161,7 +167,6 @@ export function settingsSheet(info, focusId, actions) {
   body.appendChild(el('h3', {}, [t('Share and reset')]));
   body.appendChild(el('div', { class: 'choices' }, [button(t('Copy settings'), actions.copy), button(t('Save as file'), actions.save), button(t('Load file'), actions.load), button(t('Reset'), () => { resetAll(); refresh(); toast(t('All settings are back to normal')); })]));
   body.appendChild(el('p', {}, ['Klankbeeld ' + VERSION + '. ', t('MP3s are made with LAME.')]));
-  body.appendChild(el('p', {}, [el('a', { href: 'https://ko-fi.com/sillysystems', target: '_blank', rel: 'noopener' }, [t('Support development financially via Ko-fi')])]));
   refresh();
   const timer = setInterval(refresh, 700);
   return { body: body, target: target, stop: () => clearInterval(timer) };

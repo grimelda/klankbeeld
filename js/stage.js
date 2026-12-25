@@ -22,7 +22,7 @@ const SHAPE_SECONDS = 20;        // how far back broad peaks and dips are looked
 const BAND = 13;                  // width of the highlighter under the cursor
 const HUM_SECONDS = [20, 120];   // steady tones: the time on screen, within these limits
 const CLEAR = 13;                // pixels between the graph and a label above it
-const CORNER = { w: 194, h: 52 }; // the buttons at the bottom right
+const CORNER = { w: 288, h: 52 }; // the buttons at the bottom right
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
 
 // The middle and width of the colour curve in dB. Live sound uses a fixed one, so
@@ -261,8 +261,12 @@ export class Stage {
     if ((S.steady || S.hums) && now - this.lookedAt > 250) {
       this.lookedAt = now;
       const hums = this.lines.find(take, this.t, Math.min(HUM_SECONDS[1], Math.max(HUM_SECONDS[0], S.span)));
-      this.average = S.steady && this.graphH || S.hums ? longAverage(take, this.t, SHAPE_SECONDS) : null;
-      this.steady.update(hums.concat(this.average ? findShape(this.average, hums) : []));
+      // The shape changes slowly, and takes more work: every other time.
+      if ((this.turn = !this.turn) || !this.shape) {
+        this.average = S.steady && this.graphH || S.hums ? longAverage(take, this.t, SHAPE_SECONDS) : null;
+        this.shape = this.average ? findShape(this.average, hums) : [];
+      }
+      this.steady.update(hums.concat(this.shape));
     }
     this.dt = dt;
     this.points = [];
@@ -286,6 +290,7 @@ export class Stage {
     ctx.save();
     ctx.beginPath(); ctx.rect(0, this.wfTop, this.W, this.wfH); ctx.clip();
     this.drawTimes(ctx);
+    this.drawBreaks(ctx);
     if (S.notes) this.drawNotes(ctx);
     if (S.hums) this.drawHums(ctx);
     this.drawSelection(ctx);
@@ -401,6 +406,20 @@ export class Stage {
         if (shown(y)) this.tick(ctx, y, formatTime(t) + (step < 1 ? '.' + Math.round(t % 1 * 10) : ''));
       }
     }
+  }
+  // Where the microphone changed: a thin line, with the name of the one that follows.
+  drawBreaks(ctx) {
+    this.take.breaks.forEach((b) => {
+      const y = this.yOf((b.t0 + b.t1) / 2);
+      if (y < this.wfTop || y > this.H) return;
+      ctx.fillStyle = `rgba(${this.ink},0.5)`;
+      ctx.fillRect(0, Math.round(y), this.W, 1);
+      const p = this.side ? this.spot(this.W - 12, y) : this.spot(8, y - 9);
+      this.flat(ctx);
+      ctx.textBaseline = 'middle'; ctx.textAlign = this.side ? 'right' : 'left';
+      this.text(ctx, b.name, p.x - (this.side ? 6 : 0), p.y, 0.8);
+      this.turned(ctx);
+    });
   }
   tick(ctx, y, s) {
     ctx.fillStyle = `rgba(${this.ink},0.35)`;
@@ -528,7 +547,7 @@ export class Stage {
     return at;
   }
 
-  // Broad peaks and troughs on the slow average: a triangle, the frequency and the Q.
+  // Broad peaks and troughs on the slow average, fainter when less certain: a triangle, the frequency and the Q.
   drawSteady(ctx, yAt) {
     const boxes = [], a = S.strength, end = this.graphH;
     this.steady.list.filter((x) => x.kind !== 'hum').sort((p, q) => Math.abs(q.gain) - Math.abs(p.gain)).forEach((x) => {
@@ -549,22 +568,23 @@ export class Stage {
       if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return;
       boxes.push(box);
       this.points.push({ x: at, item: x });
-      const alpha = x.alpha * a, p = this.spot(mid, y);
+      const alpha = x.alpha * a * (0.55 + 0.6 * x.sure), p = this.spot(mid, y);
       this.flat(ctx);
       ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
       this.text(ctx, s, p.x - w, p.y, alpha, 500, 10);
       this.text(ctx, q, p.x - w + first + 4, p.y + 0.5, alpha * 0.65, 500, 9);
       this.turned(ctx);
-      this.mark(ctx, x.kind, at, dot, alpha);
+      this.mark(ctx, x.kind, at, dot, alpha, x.gain);
     });
   }
 
   // A line for a steady tone, a triangle up for a peak, an open one down for a trough.
-  mark(ctx, kind, u, v, alpha) {
+  // The triangle grows with the gain.
+  mark(ctx, kind, u, v, alpha, gain) {
     ctx.fillStyle = ctx.strokeStyle = `rgba(${this.ink},${alpha})`;
     if (kind === 'hum') { ctx.fillRect(u - 0.5, v - 4, 1, 8); return; }
-    const d = kind === 'dip' ? 1 : -1;
-    ctx.beginPath(); ctx.moveTo(u - 3.5, v - 2.5 * d); ctx.lineTo(u + 3.5, v - 2.5 * d); ctx.lineTo(u, v + 3 * d); ctx.closePath();
+    const k = 0.75 + Math.min(12, Math.abs(gain)) / 20, d = kind === 'dip' ? k : -k;
+    ctx.beginPath(); ctx.moveTo(u - 3.5 * k, v - 2.5 * d); ctx.lineTo(u + 3.5 * k, v - 2.5 * d); ctx.lineTo(u, v + 3 * d); ctx.closePath();
     if (kind === 'dip') { ctx.lineWidth = 1; ctx.stroke(); } else ctx.fill();
   }
 
@@ -594,7 +614,7 @@ export class Stage {
         ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
         this.text(ctx, s, q.x, q.y, alpha, weight, 11);
         this.turned(ctx);
-        this.mark(ctx, x.kind, at, v - hv - 6, alpha * 0.85);
+        this.mark(ctx, x.kind, at, v - hv - 6, alpha * 0.85, x.gain);
         break;
       }
     });
@@ -602,8 +622,8 @@ export class Stage {
 
   // The clearest of what stays, clearest first: up to 10 tones, 4 peaks and 4 troughs.
   standing() {
-    const seen = this.steady.list.filter((x) => x.alpha > 0.02).sort((p, q) => Math.abs(q.gain) - Math.abs(p.gain)), hums = seen.filter((x) => x.kind === 'hum').slice(0, 10);
-    const broad = (kind) => seen.filter((x) => x.kind === kind && Math.abs(x.gain) >= 5 && !hums.some((h) => Math.abs(Math.log2(h.f / x.f)) < 0.08)).slice(0, 4);
+    const seen = this.steady.list.filter((x) => x.alpha > 0.02).sort((p, q) => Math.abs(q.gain) * (q.sure || 1) - Math.abs(p.gain) * (p.sure || 1)), hums = seen.filter((x) => x.kind === 'hum').slice(0, 10);
+    const broad = (kind) => seen.filter((x) => x.kind === kind && Math.abs(x.gain) >= 4 && x.sure > 0.4 && !hums.some((h) => Math.abs(Math.log2(h.f / x.f)) < 0.08)).slice(0, 4);
     return hums.concat(broad('dip'), broad('peak'));
   }
 

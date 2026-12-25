@@ -1,7 +1,7 @@
 /* Klankbeeld: ties the microphone, the analysis, the picture and the files together. */
 import { t, setLanguage, translatePage } from './i18n.js';
 import { VERSION, settings as S, change, onChange, cycle, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS, AVERAGING } from './settings.js';
-import { getPalette, colourAt, pitchColour, css, PALETTES } from './palettes.js';
+import { getPalette, colourAt, css, wheelOf, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
 import { Stage, PIN_COLOURS, centsMark, inTune, formatHz, shortHz, formatTime, loudness } from './stage.js';
 import { paintBlock } from './render.js';
@@ -42,9 +42,17 @@ async function listen(deviceId) {
     if (file) closeFile();
     player.stop();
     verdict = null; cutoff = false;
-    liveTake = new Take(rate, new Date());
-    startAnalysis(0);
-    stage.setTake(liveTake, true);
+    const known = mic.info(), name = known ? known.name : '';
+    if (liveTake && liveTake.length > liveTake.eraStart) {
+      // Another microphone, or the same one again: what was heard stays, after a visible break.
+      if (redoing) { redoing.terminate(); redoing = null; }
+      startAnalysis(liveTake.goOn(rate, name));
+      if (stage.take !== liveTake) stage.setTake(liveTake, true); else goLive();
+    } else {
+      liveTake = new Take(rate, new Date());
+      startAnalysis(0);
+      stage.setTake(liveTake, true);
+    }
     if (S.sink) setOutput(S.sink).catch(() => change({ sink: '' }));
     keepAwake();
     if (currentContext().state !== 'running') hint(t('Tap anywhere to start'));
@@ -69,9 +77,9 @@ function startAnalysis(t0) {
     };
     worker.onerror = () => toast(t('The analysis stopped. Reload the page to continue.'), 6000);
   }
-  const from = Math.max(liveTake.firstSample, Math.round(t0 * liveTake.rate));
+  const first = Math.max(liveTake.firstSample, liveTake.eraStart), from = Math.max(first, Math.round(t0 * liveTake.rate));
   // Let the long bass windows fill up with the sound from just before.
-  const warm = Math.floor(Math.min(from - liveTake.firstSample, c.fftSize * Math.pow(2, c.decimations)) / c.hop);
+  const warm = Math.floor(Math.min(from - first, c.fftSize * Math.pow(2, c.decimations)) / c.hop);
   const seg = newSegId(), begin = from - warm * c.hop;
   liveTake.begin(seg, from / liveTake.rate, c);
   liveTake.segs[liveTake.segs.length - 1].markShift = begin / liveTake.rate;
@@ -107,8 +115,8 @@ function onSamples(x) {
 
 // Sound below 7 kHz but digital silence above 9 kHz points to call quality.
 function trebleMissing() {
-  if (liveTake.rate < 32000 || liveTake.end < 10) return false;
   const s = liveTake.segAt(liveTake.end), F = s.layout.freqs;
+  if (liveTake.rate < 32000 || s.count * s.dt < 10) return false;
   let low = 0, high = 0;
   for (let i = Math.max(s.first, s.count - Math.round(10 / s.dt)); i < s.count; i += 5) {
     const r = Take.row(s, i);
@@ -691,6 +699,22 @@ function updateRoute() {
   $('route-text').textContent = t('{0}. Out: {1}', text, playing);
 }
 
+// The microphone and its rate, as rows for the settings.
+function inputRows() {
+  const box = el('div'), rates = DEFS.find((x) => x.id === 'rate').options;
+  const row = (name, note, items) => el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [name, el('small', {}, [note])])]), el('div', { class: 'tags' }, items)]);
+  const show = async () => {
+    const d = await devices().catch(() => ({ inputs: [] })), now = inputState();
+    const pick = (label, on, values) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(on), onclick: () => { change(values); if (values.device !== undefined) listen(values.device).then(show); else setTimeout(show, 700); } }, [label]);
+    box.textContent = '';
+    if (d.inputs.length) box.appendChild(row(t('Microphone'), recording ? t('You can change the microphone when the recording has stopped.') : t('What you heard so far stays'), d.inputs.map((x) => pick(cleanName(x.label), !!now && now.deviceId === x.deviceId, { device: x.deviceId }))));
+    box.appendChild(row(t('Sampling rate'), t('Half of it is the highest pitch'), rates.map((r) => pick(t(r[1]), r[0] === S.rate, { rate: r[0] }))));
+    box.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: routeSheet }, [t('Sound in and out')])]));
+  };
+  show();
+  return box;
+}
+
 async function routeSheet() {
   const body = el('div', { class: 'compact' }), i = inputState();
   const d = await devices().catch(() => ({ inputs: [], outputs: [] }));
@@ -794,6 +818,8 @@ function updateLabels() {
   $('compare').textContent = stage.difference ? (stage.pins.length > 1 ? t('Difference of two pins') : t('Difference with pin')) : t('Curves');
   $('axis-db').hidden = !stage.graphH;
   document.body.classList.toggle('hums', S.hums);
+  $('notes').classList.toggle('on', S.notes);
+  $('notes').setAttribute('aria-pressed', String(S.notes));
   $('tune').classList.toggle('on', S.tuner);
   $('tune').setAttribute('aria-pressed', String(S.tuner));
   $('hums').classList.toggle('on', S.hums);
@@ -841,8 +867,7 @@ function applyPalette() {
   root.setProperty('--panel', p.light ? css(at(0.05)) : css(at(0.09)));
   document.documentElement.style.colorScheme = p.light ? 'light' : 'dark';
   document.querySelector('meta[name=theme-color]').content = css(at(0));
-  const round = p.byPitch ? [40, 120, 300, 800, 2000, 5000, 12000, 40].map((f) => pitchColour(p, f, 0.6)) : [0.2, 0.4, 0.6, 0.8, 0.95, 0.2].map(at);
-  $('palette-chip').style.background = 'conic-gradient(' + round.map((c) => css(c)).join(',') + ')';
+  $('palette-chip').style.background = wheelOf(p);
 }
 
 let tunerTime = 0, tunerSeen = 0;
@@ -876,7 +901,7 @@ function info() {
   return { rate: rate, bins: KB.makeLayout(rate, S.fftSize, S.decimations).bins, load: mic.stream ? load : null };
 }
 function openSettings(focus) {
-  const s = settingsSheet(info, focus, { copy: copySettings, save: saveSettings, load: () => $('settings-file').click(), fit: fitBrightness });
+  const s = settingsSheet(info, focus, { copy: copySettings, save: saveSettings, load: () => $('settings-file').click(), fit: fitBrightness, palettes: openPalettes, input: inputRows });
   openSheet(t('Settings'), s.body, { onClose: s.stop, dock: true });
   if (s.target) s.target.scrollIntoView({ block: 'center' });
 }
@@ -967,8 +992,9 @@ function toggleClean() {
   if (S.clean) toast(t('Tap the eye to bring everything back'), 1800);
 }
 
-$('names').addEventListener('click', () => change({ graphNotes: !S.graphNotes }));
+$('names').addEventListener('click', () => { change({ graphNotes: !S.graphNotes }); toast(S.graphNotes ? t('Hertz and note names on the graph') : t('Only hertz on the graph'), 1200); });
 tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Shown: what stays') : t('Hidden: what stays'), 1200); }, humSheet);
+$('notes').addEventListener('click', () => { change({ notes: !S.notes }); toast(S.notes ? t('Note names on the waterfall') : t('No note names on the waterfall'), 1200); });
 $('tune').addEventListener('click', () => { change({ tuner: !S.tuner }); toast(S.tuner ? t('Tuner on') : t('Tuner off'), 1200); });
 $('piece').addEventListener('click', () => {
   if (stage.selection) { stage.selection = null; showSelection(null); return; }

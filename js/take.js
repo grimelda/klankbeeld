@@ -22,6 +22,27 @@ export function toInt16(x) {
 
 let nextKey = 1;
 
+const BREAK = 0.3; // seconds of silence where the microphone changes
+
+// Fills in what an earlier era has of out, which starts at sample `from` at `rate`.
+function convert(e, rate, from, out) {
+  const a = Math.max(0, Math.ceil(e.from * rate) - from), b = Math.min(out.length, Math.floor(e.to * rate) - from);
+  const sample = (p) => { const c = p < e.length && e.pcm[Math.floor(p / PCM_CHUNK) - e.pcmStart]; return c ? c[p % PCM_CHUNK] : 0; };
+  if (e.rate === rate) { for (let i = a; i < b; i++) out[i] = sample(from + i); return; }
+  // A windowed sinc, wider when the rate goes down so that no treble folds back.
+  const cut = Math.min(1, rate / e.rate) * 0.96, half = Math.ceil(10 / cut);
+  for (let i = a; i < b; i++) {
+    const at = (from + i) * e.rate / rate, first = Math.floor(at) - half + 1;
+    let sum = 0, all = 0;
+    for (let p = Math.max(0, first); p < first + 2 * half; p++) {
+      const d = p - at, x = Math.PI * cut * d, w = (d ? Math.sin(x) / x : 1) * (0.5 + 0.5 * Math.cos(Math.PI * d / half));
+      sum += w * sample(p); all += w;
+    }
+    const v = Math.round(sum / all);
+    out[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+  }
+}
+
 export class Take {
   constructor(rate, started) {
     this.key = nextKey++;
@@ -35,6 +56,9 @@ export class Take {
     this.pcm = [];         // Int16Array pieces of PCM_CHUNK samples
     this.pcmStart = 0;     // number of pieces already forgotten
     this.length = 0;       // samples received
+    this.eras = [];        // sound from earlier microphones: { rate, from, to (seconds), length, pcm, pcmStart }
+    this.breaks = [];      // where the microphone changed: { t0, t1, name }
+    this.eraStart = 0;     // first sample of the microphone in use
     this.duration = 0;     // seconds, for finished takes
     this.version = 0;      // goes up when old rows change
   }
@@ -52,13 +76,30 @@ export class Take {
     }
   }
 
-  get firstSample() { return this.pcmStart * PCM_CHUNK; }
+  // Goes on with another microphone, perhaps at another rate, after a short silence. The
+  // sound so far keeps its own rate and is converted when it is asked for.
+  goOn(rate, name) {
+    const now = this.length / this.rate, begin = this.eraStart / this.rate;
+    if (this.length > this.eraStart) this.eras.push({ rate: this.rate, from: begin, to: now, length: this.length, pcm: this.pcm, pcmStart: this.pcmStart });
+    this.rate = rate;
+    this.length = this.eraStart = Math.round((now + BREAK) * rate);
+    this.pcm = [];
+    this.pcmStart = Math.floor(this.length / PCM_CHUNK);
+    this.breaks.push({ t0: now, t1: this.length / rate, name: name });
+    return this.length / rate;
+  }
+
+  get firstSample() {
+    const e = this.eras[0];
+    return e ? Math.ceil(Math.max(e.from, e.pcmStart * PCM_CHUNK / e.rate) * this.rate) : Math.max(this.eraStart, this.pcmStart * PCM_CHUNK);
+  }
 
   copyInt16(from, to) {
     from = Math.max(this.firstSample, Math.floor(from));
     to = Math.min(this.length, Math.floor(to));
     const out = new Int16Array(Math.max(0, to - from));
-    for (let i = 0; i < out.length;) {
+    if (from < this.eraStart) this.eras.forEach((e) => convert(e, this.rate, from, out));
+    for (let i = Math.max(0, this.eraStart - from); i < out.length;) {
       const p = from + i, c = this.pcm[Math.floor(p / PCM_CHUNK) - this.pcmStart], at = p % PCM_CHUNK;
       const n = Math.min(out.length - i, PCM_CHUNK - at);
       out.set(c.subarray(at, at + n), i);
@@ -143,6 +184,9 @@ export class Take {
   /* ----- forgetting and redoing ----- */
 
   forgetBefore(t) {
+    this.eras.forEach((e) => { while (e.pcm.length && (e.pcmStart + 1) * PCM_CHUNK < t * e.rate) { e.pcm.shift(); e.pcmStart++; } });
+    while (this.eras.length && (this.eras[0].to < t || !this.eras[0].pcm.length)) this.eras.shift();
+    this.breaks = this.breaks.filter((b) => b.t1 >= t);
     while (this.pcm.length > 1 && (this.pcmStart + 1) * PCM_CHUNK < t * this.rate) { this.pcm.shift(); this.pcmStart++; }
     while (this.segs.length > 1 && this.segs[1].t0 < t) { this.segs.shift(); this.version++; }
     const s = this.segs[0];
@@ -212,7 +256,7 @@ export class Take {
     this.segs.forEach((s) => {
       const a = Math.max(s.first, Math.ceil((t0 - s.t0) / s.dt)), b = Math.min(s.count, Math.floor((t1 - s.t0) / s.dt));
       if (b <= a) return;
-      const n = { id: s.id, t0: s.t0 + a * s.dt - t0, dt: s.dt, layout: s.layout, noise: s.noise, chunks: [], peaks: [], first: 0, count: b - a, markShift: 0 };
+      const n = { id: s.id, window: s.window, t0: s.t0 + a * s.dt - t0, dt: s.dt, layout: s.layout, noise: s.noise, chunks: [], peaks: [], first: 0, count: b - a, markShift: 0 };
       const bins = s.layout.bins;
       for (let i = a; i < b; i++) {
         const j = i - a, slot = Math.floor(j / ROW_CHUNK);

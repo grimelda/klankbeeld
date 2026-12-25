@@ -20,7 +20,8 @@ Everything stays on your device.
   1 Hz to 30 kHz, as far as the microphone reaches.
 - **Steady tones**: hums, fans and transformers, however faint, are found in the quiet moments
   and named along the far edge of the waterfall, with the clearest broad peaks (▲) and
-  troughs (▽). Hold the button in the corner for a list with the Q and gain of each.
+  troughs (▽). Hold the button in the corner for a list with the Q and gain of each:
+  they are the bands of a parametric equalizer, so you can dial them in.
 - **Notes** are named for the pitch they settle on, beside the later part of the note, so a
   bend into a note counts as the note it became. The letter is an outline that fills with
   colour as you get in tune, with the cents raised beside it. A tuner comes up
@@ -32,6 +33,7 @@ Everything stays on your device.
 - **Record** and watch it fill in, name it meanwhile, hear it back with a cursor over its picture, and save it to MP3 with the waterfall as album art, or to WAV with a PNG or JPG. Open
   such a file in Klankbeeld and it is a living waterfall again, bookmarks included.
 - **Settings** of one line each, which you can copy or save as a file, and load again.
+- **Switch microphone** and what you heard stays, with a line where the new one starts.
 - **Sound route**: which microphone, at what rate, and whether something filters it.
 
 ## Touch and keys

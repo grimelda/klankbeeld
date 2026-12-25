@@ -159,38 +159,129 @@ export class LineFinder {
   }
 }
 
+/* ---------- Broad peaks and troughs ---------- */
+
+const PER = 24;               // points per octave
+const QS = [0.7, 1, 1.4, 2, 2.8, 4, 5.6, 8, 11, 16];
+const TREND = 0.9;            // octaves: slower changes than this are the slope of the sound
+
 /*
- * Broad peaks and dips: [{ kind: 'peak' | 'dip', f, db, gain, q }]. `gain` is how
- * far it stands out from the shoulders on both sides, q how narrow it is.
+ * The shape of one band of a parametric equalizer in dB, for a gain of 1. Peaks and
+ * troughs are described with these, so the Q found is the Q to dial in.
+ */
+const A6 = Math.pow(10, 6 / 40);
+export function bell(octaves, q) {
+  const w = Math.pow(2, octaves), a = (1 - w * w) * (1 - w * w), b = w / q;
+  return 10 * Math.log10((a + b * b * A6 * A6) / (a + b * b / A6 / A6)) / 6;
+}
+const BELLS = QS.map((q) => {
+  const side = [];
+  for (let d = 0; d < PER * 4; d++) { const v = bell(d / PER, q); if (v < 0.03) break; side.push(v); }
+  return { q: q, side: side, reach: side.length - 1 };
+});
+
+const SLOPE = [];
+for (let d = 0; d <= PER * TREND * 3; d++) SLOPE.push(Math.exp(-0.5 * Math.pow(d / PER / TREND, 2)));
+
+// A slow line through v from lo to hi: at each point the best straight one nearby.
+function trend(v, lo, hi) {
+  const out = new Float32Array(v.length), reach = SLOPE.length - 1;
+  for (let i = lo; i <= hi; i++) {
+    let s0 = 0, s1 = 0, s2 = 0, y0 = 0, y1 = 0;
+    for (let j = Math.max(lo, i - reach), end = Math.min(hi, i + reach); j <= end; j++) {
+      const d = j - i, w = SLOPE[d < 0 ? -d : d];
+      s0 += w; s1 += w * d; s2 += w * d * d; y0 += w * v[j]; y1 += w * d * v[j];
+    }
+    out[i] = (y0 * s2 - y1 * s1) / (s0 * s2 - s1 * s1);
+  }
+  return out;
+}
+
+// How well a bell at i fits r: the gain, and how much of r it explains.
+function fit(r, i, B, lo, hi) {
+  let sum = 0, all = 0;
+  for (let j = Math.max(lo, i - B.reach), end = Math.min(hi, i + B.reach); j <= end; j++) { const b = B.side[j < i ? i - j : j - i]; sum += r[j] * b; all += b * b; }
+  return { gain: sum / all, score: sum * sum / all };
+}
+function add(r, x, sign, lo, hi) {
+  for (let j = Math.max(lo, x.i - x.B.reach), end = Math.min(hi, x.i + x.B.reach); j <= end; j++) r[j] += sign * x.gain * x.B.side[j < x.i ? x.i - j : j - x.i];
+}
+
+/*
+ * Broad peaks and troughs: [{ kind: 'peak' | 'dip', f, db, gain, q, sure }].
+ *
+ * The average is split into a slow slope and a set of equalizer bands, broad and narrow
+ * ones, each the best for what the others leave over. A band counts when it is there in
+ * most of the eight parts of the time, at about the same strength: a room or a
+ * microphone does the same to every moment, a melody does not. `sure` goes from 0 to 1.
  */
 export function findShape(average, hums) {
-  // Take the hums out first, or each would count as a peak with a dip beside it.
-  const flat = Float32Array.from(average.mean);
-  hums.forEach((h) => {
-    const a = flat[h.b0 - 1], b = flat[h.b1 + 1];
-    for (let k = h.b0; k <= h.b1; k++) flat[k] = a + (b - a) * (k - h.b0 + 1) / (h.b1 - h.b0 + 2);
-  });
-  const PER = 36, f1 = Math.min(16000, average.layout.rate / 2 * 0.9), n = Math.round(Math.log2(f1 / 28) * PER), view = { f0: 28, f1: f1, linear: false };
-  const c = curve(asPower(average, flat), view, n, 9), out = [];
-  const scan = (v, kind) => {
-    for (let i = 2; i < n - 2; i++) {
-      if (v[i] < v[i - 1] || v[i] <= v[i + 1]) continue;
-      // Walk down both ways until the curve rises above this point again.
-      const walk = (d) => { let low = v[i], at = i; for (let j = i + d; j >= 0 && j < n && v[j] <= v[i] && Math.abs(j - i) < PER * 1.5; j += d) if (v[j] < low) { low = v[j]; at = j; } return { low: low, at: at }; };
-      const l = walk(-1), r = walk(1), stands = v[i] - Math.max(l.low, r.low);
-      if (stands < 3 || Math.abs(c[i]) > 122) continue;
-      const cut = v[i] - Math.min(3, stands / 2);
-      const cross = (d) => { let j = i; while (j + d >= 0 && j + d < n && v[j + d] > cut) j += d; const a = v[j], b = v[Math.min(n - 1, Math.max(0, j + d))]; return j + d * (a > b ? (a - cut) / (a - b) : 0); };
-      const at = (j) => freqAt(view, (j + 0.5) / n), a = at(cross(-1)), b = at(cross(1)), f = Math.sqrt(a * b);
-      const near = Math.abs(Math.log2(f / at(i))) < 0.1 ? f : at(i);
-      out.push({ kind: kind, f: near, db: c[i], gain: kind === 'dip' ? -stands : stands, q: near / Math.max(1e-6, b - a) });
-    }
+  // Take the hums out first, or each would count as a peak.
+  const without = (mean) => {
+    const flat = Float32Array.from(mean);
+    hums.forEach((h) => {
+      const a = flat[h.b0 - 1], b = flat[h.b1 + 1];
+      for (let k = h.b0; k <= h.b1; k++) flat[k] = a + (b - a) * (k - h.b0 + 1) / (h.b1 - h.b0 + 2);
+    });
+    return flat;
   };
-  scan(c, 'peak');
-  scan(c.map((x) => -x), 'dip');
-  // A peak as narrow as the averaging itself is a note, not a shape.
-  const strongest = (kind) => out.filter((x) => x.kind === kind && (kind === 'dip' || x.q < 10)).sort((a, b) => Math.abs(b.gain) - Math.abs(a.gain)).slice(0, 6);
-  return strongest('peak').concat(strongest('dip'));
+  const f1 = Math.min(16000, average.layout.rate / 2 * 0.9), n = Math.round(Math.log2(f1 / 28) * PER), view = { f0: 28, f1: 28 * Math.pow(2, n / PER), linear: false };
+  const at = (j) => freqAt(view, (j + 0.5) / n), line = (mean) => curve(asPower(average, without(mean)), view, n, PER);
+  const c = line(average.mean);
+  let lo = 0, hi = n - 1;
+  while (lo < hi && c[lo] < -122) lo++;
+  while (hi > lo && c[hi] < -122) hi--;
+  if (hi - lo < PER * 2) return [];
+
+  // Nothing can look narrower than the analysis itself.
+  const F = average.layout.freqs, best = new Float32Array(n);
+  for (let j = 0, k = 1; j < n; j++) { const f = at(j); while (k < F.length - 1 && F[k] < f) k++; best[j] = f / (1.3 * average.noise * (F[k] - F[k - 1])); }
+
+  const bands = [], rest = new Float32Array(n);
+  let slope = trend(c, lo, hi);
+  for (let j = lo; j <= hi; j++) rest[j] = c[j] - slope[j];
+  const search = (from, to) => {
+    let top = null;
+    for (let i = from; i <= to; i++) for (let k = 0; k < BELLS.length; k++) {
+      if (k && BELLS[k].q > best[i]) break;
+      const x = fit(rest, i, BELLS[k], lo, hi);
+      if (!top || x.score > top.score) top = { i: i, k: k, B: BELLS[k], gain: x.gain, score: x.score };
+    }
+    return top;
+  };
+  for (let m = 0; m < 16; m++) {
+    const x = search(lo + 2, hi - 2);
+    if (!x || Math.abs(x.gain) < 1.5) break;
+    bands.push(x);
+    add(rest, x, -1, lo, hi);
+  }
+  // Each once more, now that the others and the slope are known better.
+  for (let pass = 0; pass < 3; pass++) {
+    const shape = new Float32Array(n);
+    for (let j = lo; j <= hi; j++) shape[j] = rest[j] + slope[j];
+    slope = trend(shape, lo, hi);
+    for (let j = lo; j <= hi; j++) rest[j] = shape[j] - slope[j];
+    bands.forEach((x, m) => { add(rest, x, 1, lo, hi); bands[m] = search(Math.max(lo + 2, x.i - 3), Math.min(hi - 2, x.i + 3)); add(rest, bands[m], -1, lo, hi); });
+  }
+
+  // The same bands in each part of the time, on the same slope.
+  const parts = average.parts.map((p) => { const v = line(p); for (let j = lo; j <= hi; j++) v[j] += rest[j] - c[j]; return v; });
+  const out = [];
+  bands.forEach((x) => {
+    const g = parts.map((v) => { const y = fit(v, x.i, x.B, lo, hi).gain; return y + x.gain - fit(rest, x.i, x.B, lo, hi).gain; });
+    const mean = g.reduce((a, b) => a + b, 0) / g.length, wander = Math.sqrt(g.reduce((a, b) => a + (b - mean) * (b - mean), 0) / (g.length - 1));
+    const there = g.filter((y) => y * x.gain > 0 && Math.abs(y) > 0.4 * Math.abs(x.gain)).length / g.length;
+    const size = Math.abs(x.gain), sure = Math.min(1, Math.max(0, (size / (wander + 0.4) - 1.2) / 2.5)) * Math.min(1, Math.max(0, (there - 0.6) / 0.35));
+    if (size < 2.5 || sure < 0.15) return;
+    // Between two steps: a parabola through the scores beside it.
+    add(rest, x, 1, lo, hi);
+    const score = (i, k) => fit(rest, Math.min(hi, Math.max(lo, i)), BELLS[k], lo, hi).score, tip = (a, b, d) => { const e = a - 2 * b + d; return e < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (a - d) / e)) : 0; };
+    const f = at(x.i + tip(score(x.i - 1, x.k), x.score, score(x.i + 1, x.k)));
+    const u = x.k > 0 && x.k < QS.length - 1 ? tip(score(x.i, x.k - 1), x.score, score(x.i, x.k + 1)) : 0;
+    add(rest, x, -1, lo, hi);
+    out.push({ kind: x.gain > 0 ? 'peak' : 'dip', f: f, db: c[x.i], gain: x.gain, q: QS[x.k] * Math.pow(1.42, u), sure: sure });
+  });
+  return out.sort((a, b) => Math.abs(b.gain) * b.sure - Math.abs(a.gain) * a.sure).slice(0, 12);
 }
 
 /* Keeps labels calm: they fade in once confirmed, drift gently, and fade out. */
@@ -200,13 +291,13 @@ export class Steady {
   update(found) {
     this.list.forEach((x) => { x.seen = false; });
     found.forEach((f) => {
-      const near = f.kind === 'hum' ? 0.012 : 0.12;
+      const near = f.kind === 'hum' ? 0.012 : 0.09;
       const old = this.list.find((x) => !x.seen && x.kind === f.kind && Math.abs(Math.log2(x.f / f.f)) < near);
       if (!old) { this.list.push(Object.assign({ seen: true, times: 1, alpha: 0 }, f)); return; }
       old.seen = true;
       old.times++;
       const ease = 0.3;
-      ['f', 'db', 'gain', 'q'].forEach((k) => { if (f[k] !== undefined) old[k] += (f[k] - old[k]) * ease; });
+      ['f', 'db', 'gain', 'q', 'sure'].forEach((k) => { if (f[k] !== undefined) old[k] += (f[k] - old[k]) * ease; });
     });
     this.list.forEach((x) => { if (!x.seen) x.times = Math.min(3, x.times) - 1; });
     this.list = this.list.filter((x) => x.times > 0 || x.alpha > 0.02);

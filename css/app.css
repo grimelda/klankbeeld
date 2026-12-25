@@ -33,14 +33,14 @@ body.side .strip .name { right: 0; bottom: 44px; padding: 5px 6px; } body.side .
 .axis:hover { background: rgba(var(--ink), .05); }
 .chip { position: absolute; top: 6px; right: calc(8px + var(--right)); height: 28px; padding: 0 11px; border-radius: 14px; font-size: 12px; font-weight: 500; background: var(--panel); color: rgba(var(--ink), .85); box-shadow: inset 0 0 0 1px rgba(var(--ink), .14); }
 #chips { position: absolute; top: 6px; right: calc(8px + var(--right)); display: flex; gap: 5px; } #chips .chip { position: static; }
-#names { padding: 0 10px; opacity: .55; } #names.on { opacity: 1; color: var(--accent); }
+#names { padding: 0 10px; }
 #reset-max { top: 40px; } #compare { right: auto; left: 56px; }
 #divider { position: absolute; cursor: row-resize; touch-action: none; }
 #divider::after { content: ""; position: absolute; left: 26px; top: 5px; width: 36px; height: 4px; border-radius: 2px; background: rgba(var(--ink), .38); }
 
 /* A wide screen: time runs sideways, so the handles turn with the picture. */
 body.side #axis-db, body.side #axis-time, body.side #divider { cursor: ew-resize; } body.side #axis-hz { cursor: ns-resize; }
-body.side #tuner { left: auto; right: calc(198px + var(--right)); } body:not(.side) #tuner { bottom: 102px; } body:not(.side) #live { bottom: 106px; } body:not(.side) .tools { bottom: 150px; }
+body.side #tuner { left: auto; right: calc(290px + var(--right)); } body:not(.side) #tuner { bottom: 102px; } body:not(.side) #live { bottom: 106px; } body:not(.side) .tools { bottom: 150px; }
 body.side #divider::after { left: 5px; top: 26px; width: 4px; height: 36px; }
 body.side .strip .head { right: auto; bottom: 0; width: 2px; height: auto; }
 
@@ -57,10 +57,12 @@ body.side .strip .head { right: auto; bottom: 0; width: 2px; height: auto; }
 #tuner-text { font-size: 12px; color: rgba(var(--ink), .72); font-variant-numeric: tabular-nums; }
 
 .pill { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); height: 30px; padding: 0 15px; font-size: 13px; border-radius: 15px; background: var(--accent); color: var(--paper); font-weight: 600; }
-#hums { position: absolute; right: calc(52px + var(--right)); bottom: 6px; background: var(--panel); opacity: .5; } #hums.on { opacity: .85; color: var(--accent); }
+/* The buttons for the picture, bottom right. */
+#corner { position: absolute; right: calc(6px + var(--right)); bottom: 6px; display: flex; gap: 3px; } #corner .icon { background: var(--panel); opacity: .85; margin: 0; } body:not(.side) #corner .icon { width: 35px; border-radius: 10px; }
+#corner #hums, #corner #tune, #corner #notes { opacity: .5; } #corner #hums.on, #corner #tune.on, #corner #notes.on { opacity: .85; color: var(--accent); }
+.glyph { font-size: 17px; line-height: 1; } .glyph b { font-weight: 700; } .glyph sub { font-size: 10px; vertical-align: -3px; margin-left: 1px; }
+#names .glyph { font-size: 12px; margin-left: 2px; opacity: .4; } #names .glyph sub { font-size: 8px; vertical-align: -2px; } #names.on .glyph { opacity: 1; color: var(--accent); }
 .tones { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } .tones td, .tones th { text-align: left; padding: 3px 8px 3px 0; font-weight: 500; font-size: 13px; } .tones th { opacity: .6; font-size: 12px; }
-#tune, #piece { position: absolute; bottom: 6px; background: var(--panel); opacity: .5; } #tune { right: calc(98px + var(--right)); } #piece { right: calc(144px + var(--right)); opacity: .85; } #tune.on { opacity: .85; color: var(--accent); }
-#eye { position: absolute; right: calc(6px + var(--right)); bottom: 6px; background: var(--panel); opacity: .85; }
 .tools { position: absolute; left: 50%; bottom: 100px; transform: translateX(-50%); display: flex; background: var(--panel); border-radius: 22px; padding: 0 6px; box-shadow: inset 0 0 0 1px rgba(var(--ink), .16); }
 .tools small { position: absolute; left: -40px; right: -40px; bottom: 42px; text-align: center; font-size: 12px; pointer-events: none; text-shadow: 0 0 4px var(--paper), 0 0 4px var(--paper); }
 .tools button { height: 36px; padding: 0 11px; font-size: 13px; font-weight: 500; }
@@ -91,7 +93,7 @@ body.side .strip .head { right: auto; bottom: 0; width: 2px; height: auto; }
 #record i { width: 42px; height: 42px; border-radius: 21px; background: #ee4b45; transition: all .18s; }
 #record.on i { width: 22px; height: 22px; border-radius: 5px; }
 
-body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #hums, body.clean #tune, body.clean #piece, body.clean #tuner, body.clean .tools { display: none !important; }
+body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #corner .icon:not(#eye), body.clean #tuner, body.clean .tools { display: none !important; }
 body.clean #eye { background: none; opacity: .4; bottom: calc(10px + var(--bottom)); }
 
 #hint { position: absolute; left: 24px; right: 24px; top: 58%; margin: 0; text-align: center; font-size: 14px; color: rgba(var(--ink), .55); pointer-events: none; }
@@ -154,6 +156,8 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
 .item .what b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item .what small { color: rgba(var(--ink), .65); }
 .item .act { height: 36px; padding: 0 8px; font-size: 12.5px; font-weight: 500; color: var(--accent); }
+.compact .intro { font-size: 13px; line-height: 1.4; margin: 0 0 4px; } .intro a { color: var(--accent); }
+.compact .pots { display: flex; flex-wrap: wrap; margin: 1px -3px 7px; } .pots button { width: 34px; height: 34px; padding: 5px; border-radius: 50%; } .pots i { display: block; width: 24px; height: 24px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(var(--ink), .3); } .pots button[aria-pressed=true] i { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); grid-gap: 14px 12px; padding-top: 6px; }
 .swatches button { text-align: left; font-size: 12.5px; line-height: 1.3; color: rgba(var(--ink), .8); }
 .swatches canvas { display: block; width: 100%; height: 68px; border-radius: 12px; margin-bottom: 6px; box-shadow: 0 0 0 1px rgba(var(--ink), .14); }
