@@ -17,7 +17,7 @@ Everything stays on your device.
   or sharp. The further out of tune, the fainter. A tuner shows the strongest one.
 - **Look back** through the last 10 minutes, select a stretch, bookmark it, or pin it as
   a strip to compare its tone with other sounds.
-- **Record** to MP3 with the waterfall as album art, or to WAV with a PNG or JPG. Open
+- **Record**, hear it back with a cursor over its picture, and save it to MP3 with the waterfall as album art, or to WAV with a PNG or JPG. Open
   such a file in Klankbeeld and it is a living waterfall again, bookmarks included.
 - **Settings** of one line each, which you can copy or save as a file, and load again.
 - **Sound route**: which microphone, at what rate, and whether something filters it.

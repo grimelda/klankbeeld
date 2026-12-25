@@ -223,6 +223,7 @@ async function togglePlay() {
 function toggleRecording() {
   if (recording) { stopRecording(); return; }
   if (!mic.stream || !liveTake) { listen().then(() => { if (mic.stream) toggleRecording(); }); return; }
+  if (popup) popup.close();
   recording = new Recording(liveTake.rate);
   recording.take = liveTake;
   recording.t0 = liveTake.length / liveTake.rate;
@@ -239,11 +240,11 @@ function stopRecording() {
   r.t1 = r.t0 + r.length / r.rate;
   const item = { kind: 'recording', rec: r, started: r.started, name: '', saved: false };
   // Keep a small picture, in case the live view has moved on by the time it is shown.
-  item.thumb = el('canvas', { width: 720, height: 260, class: 'preview' });
-  item.paint = () => { if (r.take.begins < r.t1) paintBlock(item.thumb, r.take, wholeView(r.take), Math.max(r.t0, r.take.begins), r.t1, stage.lut(), S.sharpness); };
+  item.thumb = el('canvas', { width: 560, height: 120 });
+  item.paint = () => { if (r.take.begins < r.t1) paintThumb(item.thumb, r.take, Math.max(r.t0, r.take.begins), r.t1); };
   item.paint();
   library.unshift(item);
-  setTimeout(() => { item.paint(); saveSheet(item); }, 60); // the last rows are still on their way
+  setTimeout(() => { item.paint(); savePopup(item); }, 60); // the last rows are still on their way
 }
 
 const wholeView = (take) => ({ f0: S.scale === 'linear' ? 0 : 20, f1: Math.min(20000, take.rate / 2), linear: S.scale === 'linear' });
@@ -259,43 +260,134 @@ function bookmarksOf(item) {
     .map((x) => ({ name: x.name, t0: +(x.t0 - r.t0).toFixed(3), t1: +(x.t1 - r.t0).toFixed(3) })).reverse();
 }
 
-function saveSheet(item) {
-  let label = '';
-  const title = el('input', { type: 'text', value: item.name, maxLength: 60, placeholder: 'Title (optional)', 'aria-label': 'Title', oninput: () => name() });
-  const file = el('p', { class: 'live' });
-  const labels = el('div', { class: 'choices' }, LABELS.map((l) => el('button', { type: 'button', onclick: (e) => {
-    label = label === l ? '' : l;
-    Array.from(labels.children).forEach((b) => { b.className = b.textContent === label ? 'on' : ''; });
-    name();
-  } }, [l])));
-  const formats = [['mp3', 'MP3', 'Waterfall as album art'], ['wav-png', 'High quality', 'WAV and a PNG picture'], ['wav-jpg', 'High quality', 'WAV and a JPG picture']];
-  const kinds = el('div', { class: 'choices' }, formats.map((f) => el('button', { type: 'button', onclick: () => { change({ format: f[0] }); mark(); } }, [f[1], el('small', {}, [f[2]])])));
-  const full = () => [label, clean(title.value)].filter(Boolean).join(' ');
-  const name = () => { file.textContent = fileName(item.started, full(), item.section) + (S.format === 'mp3' ? '.mp3' : '.wav and ' + (S.format === 'wav-jpg' ? '.jpg' : '.png')); };
-  const mark = () => { Array.from(kinds.children).forEach((b, i) => { b.className = formats[i][0] === S.format ? 'on' : ''; }); name(); };
-  mark();
-  const go = el('button', { type: 'button', class: 'big', onclick: async () => {
-    go.disabled = true;
+// A lying waterfall: time runs to the right, like a waveform.
+function paintThumb(canvas, take, t0, t1) {
+  const w = canvas.width, h = canvas.height, tall = el('canvas', { width: h, height: w }), c = canvas.getContext('2d');
+  paintBlock(tall, take, wholeView(take), t0, t1, stage.lut(), S.sharpness);
+  c.setTransform(0, -1, -1, 0, w, h);
+  c.drawImage(tall, 0, 0);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+// The outline of the sound, from a look at each column, so long recordings are quick too.
+async function paintWave(canvas, item) {
+  const c = canvas.getContext('2d'), w = canvas.width / 2, h = canvas.height, n = itemSource(item).length, tops = [];
+  // Short sounds are read in one go; of long ones a sample of each column.
+  const source = itemSource(item), all = n < source.rate * 120 ? await source.read(0, n) : null;
+  for (let x = 0; x < w; x++) {
+    const from = Math.floor(x / w * n), size = Math.max(1, Math.ceil(n / w));
+    const v = all ? all.subarray(from, from + size) : await source.read(from, Math.min(4096, size));
+    let top = 0;
+    for (let i = 0; i < v.length; i++) top = Math.max(top, Math.abs(v[i]));
+    tops.push(top);
+  }
+  const loud = Math.max.apply(null, tops) || 1;
+  c.fillStyle = stage.line;
+  tops.forEach((v, x) => { const y = Math.max(1, v / loud * h); c.fillRect(x * 2, (h - y) / 2, 1, y); });
+}
+
+/*
+ * A small popup to name, hear and save a sound. It closes by itself when left
+ * alone, and then the sound simply stays in the library.
+ */
+const POPUP_SECONDS = 12;
+let popup = null;        // { close } while it is open
+
+function savePopup(item) {
+  if (popup) popup.close();
+  toast('');
+  const box = $('popup'), total = itemSeconds(item), tags = new Set(item.tags || []);
+  let left = POPUP_SECONDS, busy = false, at = 0, last = performance.now(), over = false, dragging = false, timer = 0;
+  const touch = () => { left = POPUP_SECONDS; };
+  const playing = () => player.what === item;
+  const playFrom = (t) => { at = t; playItem(item, t, () => { at = 0; }); };
+
+  const play = el('button', { type: 'button', class: 'mini', onclick: () => { if (playing()) { at = player.position(); player.stop(); } else playFrom(at > total - 0.05 ? 0 : at); } });
+  const wave = el('canvas', { width: 560, height: 36 }), head = el('i'), clock = el('small');
+  const view = el('div', { class: 'scrub', role: 'slider', tabIndex: 0, 'aria-label': 'Position in the sound', 'aria-valuemin': 0, 'aria-valuemax': Math.round(total) }, [item.thumb, wave, head]);
+  const spot = (e) => { const r = view.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total; };
+  view.addEventListener('pointerdown', (e) => { dragging = true; view.setPointerCapture(e.pointerId); player.stop(); at = spot(e); });
+  view.addEventListener('pointermove', (e) => { if (dragging) at = spot(e); });
+  view.addEventListener('pointerup', () => { if (dragging) { dragging = false; playFrom(at); } });
+  view.addEventListener('pointercancel', () => { dragging = false; });
+  view.addEventListener('keydown', (e) => {
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const to = Math.max(0, Math.min(total, (playing() ? player.position() : at) + d * Math.max(0.2, total / 20)));
+    if (playing()) playFrom(to); else at = to;
+  });
+
+  const title = el('input', { type: 'text', value: item.title === undefined ? item.name : item.title, maxLength: 60, placeholder: 'Name', 'aria-label': 'Name', autocomplete: 'off' });
+  const full = () => LABELS.filter((l) => tags.has(l)).concat(clean(title.value)).filter(Boolean).join(' ');
+  const tagRow = el('div', { class: 'tags' }, LABELS.map((l) => {
+    const b = el('button', { type: 'button', onclick: () => { if (tags.has(l)) tags.delete(l); else tags.add(l); mark(); } }, [l]);
+    const mark = () => b.setAttribute('aria-pressed', String(tags.has(l)));
+    mark();
+    return b;
+  }));
+  const formats = [['mp3', 'MP3', 'Small, with the waterfall as album art'], ['wav-png', 'WAV + PNG', 'High quality, with a PNG picture'], ['wav-jpg', 'WAV + JPG', 'High quality, with a JPG picture']];
+  const kinds = el('div', { class: 'tags' }, formats.map((f) => el('button', { type: 'button', title: f[2], onclick: () => { change({ format: f[0] }); markKind(); } }, [f[1]])));
+  const markKind = () => Array.from(kinds.children).forEach((b, i) => b.setAttribute('aria-pressed', String(formats[i][0] === S.format)));
+  markKind();
+
+  const go = el('button', { type: 'button', class: 'save', onclick: async () => {
+    busy = go.disabled = true;
     try {
       const files = await save({ source: itemSource(item), started: item.started, title: full(), section: item.section, bookmarks: bookmarksOf(item) }, S.format,
-        (part, p) => { go.textContent = part + ' ' + Math.round(p * 100) + '%'; });
+        (part, p) => { go.textContent = Math.round(p * 100) + '%'; });
       for (let i = 0; i < files.length; i++) {
         if (i) await new Promise((r) => setTimeout(r, 600)); // browsers drop downloads that come together
         download(files[i].blob, files[i].name);
       }
       item.saved = true;
       if (full()) item.name = full();
-      if (go.isConnected) closeSheet();
+      if (popup === me) me.close();
       toast('Saved ' + files.map((f) => f.name).join(' and '), 3500);
     } catch (e) {
-      go.disabled = false;
+      busy = go.disabled = false;
       go.textContent = 'Try again';
       toast('Saving failed: ' + e.message, 5000);
     }
   } }, ['Save']);
-  const body = el('div', {}, [item.thumb, el('p', {}, [formatTime(itemSeconds(item)) + ' long']), title, labels, kinds, file, el('div', { class: 'bottom' }, [
-    el('button', { type: 'button', class: 'quiet', onclick: closeSheet }, ['Later']), go])]);
-  openSheet(item.kind === 'recording' ? 'Save recording' : 'Save section', body);
+  const bar = el('i', { class: 'time' });
+
+  const listeners = [['pointerdown', touch], ['keydown', touch], ['input', touch], ['pointerenter', (e) => { over = e.pointerType === 'mouse'; }], ['pointerleave', () => { over = false; touch(); }]];
+  const me = { close: () => {
+    popup = null;
+    cancelAnimationFrame(timer);
+    listeners.forEach((l) => box.removeEventListener(l[0], l[1]));
+    item.title = title.value;
+    item.tags = Array.from(tags);
+    if (playing()) player.stop();
+    box.hidden = true;
+    box.textContent = '';
+  } };
+  listeners.forEach((l) => box.addEventListener(l[0], l[1]));
+
+  box.textContent = '';
+  [bar, el('button', { type: 'button', class: 'mini later', 'aria-label': 'Close, keep it in the library', title: 'Later: it stays in the library', onclick: () => me.close() }, [icon('close')]),
+    el('div', { class: 'hear' }, [play, view]), el('div', { class: 'named' }, [title, clock]), tagRow, el('div', { class: 'end' }, [kinds, go])].forEach((x) => box.appendChild(x));
+  box.hidden = false;
+  popup = me;
+  paintWave(wave, item).catch(() => { /* only decoration */ });
+
+  let shown = null;
+  const tick = (now) => {
+    timer = requestAnimationFrame(tick);
+    const dt = (now - last) / 1000;
+    last = now;
+    if (playing()) at = player.position();
+    if (shown !== playing()) { shown = playing(); setIcon(play, shown ? 'pause' : 'play'); play.setAttribute('aria-label', shown ? 'Pause' : 'Play'); }
+    head.style.left = Math.min(1, at / total) * 100 + '%';
+    clock.textContent = formatTime(at) + ' / ' + formatTime(total);
+    view.setAttribute('aria-valuenow', Math.round(at));
+    // The clock waits while the popup is in use.
+    if (over || busy || dragging || shown || document.activeElement === title) left = POPUP_SECONDS; else left -= Math.min(dt, 0.5);
+    bar.style.transform = 'scaleX(' + Math.max(0, left / POPUP_SECONDS) + ')';
+    if (left <= 0) { me.close(); if (!item.saved) { keep(item); toast('Kept in the library', 1800); } }
+  };
+  tick(performance.now());
 }
 
 window.addEventListener('beforeunload', (e) => {
@@ -319,7 +411,7 @@ function showSelection(s) {
   button('Pin', (i) => pin(i));
   button('Play', (i) => playSection(i));
   button('Bookmark', (i) => { keep(i); toast('Bookmarked. Find it in the library.'); });
-  button('Save', (i) => { keep(i); saveSheet(i); });
+  button('Save', (i) => { keep(i); savePopup(i); });
   box.appendChild(el('button', { type: 'button', 'aria-label': 'Cancel', onclick: () => { stage.selection = null; showSelection(null); } }, ['✕']));
 }
 
@@ -330,8 +422,8 @@ function makeSection(s, name) {
   const base = recording && from === recording.take && s.t0 >= recording.t0 ? recording.t0 : 0, start = Math.max(0, s.t0 - base), stop = s.t1 - base;
   const item = { kind: 'section', from: from, t0: s.t0, t1: s.t1, take: take, section: [start, stop], started: base ? recording.started : from.started, saved: false };
   item.name = name || formatTime(start) + ' to ' + formatTime(stop);
-  item.thumb = el('canvas', { width: 720, height: 260, class: 'preview' });
-  paintBlock(item.thumb, take, wholeView(take), 0, take.end, stage.lut(), S.sharpness);
+  item.thumb = el('canvas', { width: 560, height: 120 });
+  paintThumb(item.thumb, take, 0, take.end);
   return item;
 }
 function keep(item) { if (library.indexOf(item) < 0) library.unshift(item); }
@@ -364,10 +456,13 @@ function unpin(p) {
 }
 
 async function playSection(item) {
-  if (player.what === item) { player.stop(); return; }
+  if (player.what === item) player.stop(); else await playItem(item, 0);
+}
+async function playItem(item, from, onEnd) {
   await audioContext();
-  const x = item.kind === 'recording' ? await item.rec.read(0, item.rec.length) : int16ToFloat(item.take.copyInt16(0, item.take.length));
-  await player.play(bufferFrom(x, itemSource(item).rate), 0, item);
+  if (!item.buffer) item.buffer = bufferFrom(await itemSource(item).read(0, itemSource(item).length), itemSource(item).rate);
+  const buffer = item.buffer;
+  await player.play(buffer, Math.min(from, buffer.duration - 0.01), item, () => { item.buffer = null; if (onEnd) onEnd(); });
 }
 
 function drawStripButtons() { stage.pins.forEach((p) => setIcon(p.play, player.what === p.item ? 'pause' : 'play')); }
@@ -393,7 +488,7 @@ function drawStrips(now) {
 }
 
 function librarySheet() {
-  const body = el('div');
+  const body = el('div', { class: 'compact' });
   const list = () => {
     body.textContent = '';
     const marks = file && file.take ? file.take.bookmarks : [];
@@ -412,7 +507,7 @@ function librarySheet() {
           el('b', {}, [x.name || 'Recording ' + x.started.toTimeString().slice(0, 5)]),
           el('small', {}, [formatTime(itemSeconds(x)) + (kind === 'recording' ? (x.saved ? ', saved' : ', not saved yet') : x.saved ? ', saved' : '')])]),
         kind === 'section' ? el('button', { type: 'button', class: 'act', onclick: () => { const p = stage.pins.find((q) => q.item === x); if (p) unpin(p); else pin(x); list(); } }, [stage.pins.some((q) => q.item === x) ? 'Unpin' : 'Pin']) : null,
-        el('button', { type: 'button', class: 'act', onclick: () => saveSheet(x) }, ['Save']),
+        el('button', { type: 'button', class: 'act', onclick: () => { closeSheet(); savePopup(x); } }, ['Save']),
         el('button', { type: 'button', class: 'icon', 'aria-label': 'Remove', onclick: () => remove(x) }, [icon('close')])])));
     };
     group('Recordings', 'recording');
@@ -457,7 +552,7 @@ function updateRoute() {
 }
 
 async function routeSheet() {
-  const body = el('div'), i = inputState();
+  const body = el('div', { class: 'compact' }), i = inputState();
   const d = await devices().catch(() => ({ inputs: [], outputs: [] }));
   body.appendChild(el('h3', {}, ['In']));
   if (file) body.appendChild(el('p', {}, ['Reading the file ' + file.name + '. The microphone is off.']));
@@ -473,7 +568,7 @@ async function routeSheet() {
   }
   if (d.inputs.length) {
     const rates = DEFS.find((x) => x.id === 'rate').options;
-    body.appendChild(el('div', { class: 'row' }, [el('label', {}, [el('span', {}, ['Sampling rate', el('small', {}, ['Half of it is the highest frequency you can see'])]),
+    body.appendChild(el('div', { class: 'row' }, [el('label', { class: 'line' }, [el('span', { class: 'name' }, ['Sampling rate', el('small', {}, ['Half of it is the highest pitch'])]),
       el('select', { disabled: !!recording, onchange: (e) => change({ rate: rates[e.target.selectedIndex][0] }) }, rates.map((r) => el('option', { selected: r[0] === S.rate }, [r[1]])))])]));
   }
   if (!mic.stream) body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: () => { closeSheet(); listen(); } }, ['Listen to the microphone'])]));
@@ -482,7 +577,7 @@ async function routeSheet() {
     body.appendChild(el('p', {}, [i.why]));
     if (i.kind === 'bluetooth' || i.state !== 'unfiltered') body.appendChild(el('p', {}, ['Tip: ' + tip(i.kind)]));
     body.appendChild(el('h3', {}, ['Is my sound unfiltered?']));
-    const out = el('p', {}, ['Plays a steady tone and then a softer one, 10 seconds in all, and listens for changes. Use the speaker at a normal volume, in a quiet room.']);
+    const out = el('p', {}, ['Plays two tones and listens for changes. Use the speaker, in a quiet room.']);
     const go = el('button', { type: 'button', disabled: !!recording, onclick: () => runCheck(go, out) }, ['Start the 10-second check']);
     body.appendChild(out);
     body.appendChild(el('div', { class: 'choices' }, [go]));
@@ -663,6 +758,8 @@ $('open').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; openFile(f); });
 $('settings-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) loadSettings(f); });
 $('record').addEventListener('click', toggleRecording);
+// A sheet takes the place of the popup.
+new MutationObserver(() => { if (popup && sheetOpen()) popup.close(); }).observe($('sheet'), { attributes: true, attributeFilter: ['hidden'] });
 $('marks').addEventListener('click', librarySheet);
 $('menu').addEventListener('click', () => openSettings());
 $('palette').addEventListener('click', openPalettes);
@@ -762,8 +859,9 @@ handle($('axis-time'), {
 })();
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (sheetOpen()) closeSheet(); else if (S.clean) toggleClean(); else if (stage.selection) { stage.selection = null; showSelection(null); } return; }
+  if (e.key === 'Escape') { if (popup) popup.close(); else if (sheetOpen()) closeSheet(); else if (S.clean) toggleClean(); else if (stage.selection) { stage.selection = null; showSelection(null); } return; }
   if (sheetOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (document.activeElement && document.activeElement.type === 'text') return;
   const onButton = /^(BUTTON|INPUT)$/.test(document.activeElement && document.activeElement.tagName);
   const keys = { r: toggleRecording, g: () => change({ graph: !S.graph }), h: toggleClean, m: () => openSettings(), c: openPalettes, l: librarySheet, ' ': () => (file ? togglePlay() : freeze()) };
   const f = keys[e.key.toLowerCase()];

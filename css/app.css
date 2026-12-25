@@ -44,10 +44,10 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 #tuner.in-tune #tuner-needle { background: #58c78b; }
 #tuner-text { font-size: 12px; color: rgba(var(--ink), .72); font-variant-numeric: tabular-nums; }
 
-.pill { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); height: 38px; padding: 0 20px; border-radius: 19px; background: var(--accent); color: var(--paper); font-weight: 600; }
+.pill { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); height: 30px; padding: 0 15px; font-size: 13px; border-radius: 15px; background: var(--accent); color: var(--paper); font-weight: 600; }
 #eye { position: absolute; right: calc(6px + var(--right)); bottom: 6px; background: var(--panel); opacity: .85; }
 .tools { position: absolute; left: 50%; bottom: 100px; transform: translateX(-50%); display: flex; background: var(--panel); border-radius: 22px; padding: 0 6px; box-shadow: inset 0 0 0 1px rgba(var(--ink), .16); }
-.tools button { height: 44px; padding: 0 12px; font-size: 14px; font-weight: 500; }
+.tools button { height: 36px; padding: 0 11px; font-size: 13px; font-weight: 500; }
 #toast { position: absolute; left: 16px; right: 16px; bottom: 104px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .25s; }
 #toast span { display: inline-block; max-width: 420px; padding: 9px 16px; border-radius: 18px; background: var(--panel); box-shadow: inset 0 0 0 1px rgba(var(--ink), .14); font-size: 13.5px; }
 #toast.on { opacity: 1; }
@@ -79,11 +79,30 @@ body.clean #eye { background: none; opacity: .4; bottom: calc(10px + var(--botto
 
 #hint { position: absolute; left: 24px; right: 24px; top: 58%; margin: 0; text-align: center; font-size: 14px; color: rgba(var(--ink), .55); pointer-events: none; }
 
+/* Saving: a small popup above the record button. */
+#popup { position: absolute; z-index: 2; left: 50%; bottom: calc(78px + var(--bottom)); width: 328px; max-width: calc(100% - 16px); transform: translateX(-50%); padding: 10px; overflow: hidden; border-radius: 14px; background: var(--panel); box-shadow: 0 0 0 1px rgba(var(--ink), .12), 0 8px 28px rgba(0,0,0,.4); font-size: 12px; }
+#popup .time { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--accent); opacity: .55; transform-origin: left; }
+#popup .mini { flex: none; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; color: rgba(var(--ink), .85); }
+#popup .mini svg { width: 17px; height: 17px; } #popup .later { position: absolute; right: 4px; top: 5px; opacity: .6; } #popup .later svg { width: 13px; height: 13px; }
+#popup .hear { display: flex; align-items: center; margin: 0 20px 4px -4px; }
+#popup .scrub { position: relative; flex: 1; min-width: 0; margin-left: 4px; cursor: pointer; touch-action: none; }
+#popup .scrub canvas { display: block; width: 100%; height: 48px; border-radius: 6px; } #popup .scrub canvas + canvas { height: 18px; margin-top: 2px; border-radius: 0; opacity: .8; }
+#popup .scrub i { position: absolute; top: 0; bottom: 0; width: 1px; background: rgb(var(--ink)); }
+#popup .named { display: flex; align-items: center; }
+#popup .named small { flex: none; margin-left: 8px; font-size: 11px; font-variant-numeric: tabular-nums; color: rgba(var(--ink), .6); }
+#popup input { height: 26px; padding: 0 2px; border-radius: 0; background: none; font-size: 13px; box-shadow: inset 0 -1px 0 rgba(var(--ink), .14); outline: 0; } #popup input:focus { box-shadow: inset 0 -1px 0 var(--accent); }
+.tags { display: flex; flex-wrap: wrap; margin: 4px -3px 0; }
+.tags button { height: 22px; padding: 0 5px; margin: 1px 0; border-radius: 6px; font-size: 11px; line-height: 1; white-space: nowrap; color: rgba(var(--ink), .6); }
+.tags button:hover { color: rgb(var(--ink)); }
+.tags button[aria-pressed=true] { color: var(--accent); background: rgba(var(--ink), .07); }
+#popup .end { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(var(--ink), .08); }
+#popup .save { min-width: 58px; height: 26px; padding: 0 13px; border-radius: 13px; font-size: 12.5px; line-height: 1; font-weight: 600; background: var(--accent); color: var(--paper); }
+
 #shade { position: fixed; top: 0; right: 0; bottom: 0; left: 0; }
 #sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 72%; display: flex; flex-direction: column; background: var(--panel); border-radius: 20px 20px 0 0; box-shadow: 0 0 0 1px rgba(var(--ink), .1), 0 -12px 40px rgba(0,0,0,.35); padding-bottom: var(--bottom); }
-#sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 6px 4px 20px; }
-#sheet h2 { margin: 0; font-size: 18px; font-weight: 600; }
-#sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 20px 24px; }
+#sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 0 16px; }
+#sheet h2 { margin: 0; font-size: 15px; font-weight: 600; }
+#sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 16px 14px; }
 #sheet h3 { margin: 26px 0 4px; font-size: 15px; font-weight: 600; color: var(--accent); }
 #sheet p { margin: 6px 0; color: rgba(var(--ink), .78); font-size: 14px; }
 .row { padding: 12px 0; border-top: 1px solid rgba(var(--ink), .09); }
@@ -102,30 +121,25 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
 .row input[type=checkbox]::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 11px; background: #fff; transition: left .15s; }
 .row input[type=checkbox]:checked { background: var(--accent); } .row input[type=checkbox]:checked::after { left: 21px; }
 .row output { font-variant-numeric: tabular-nums; }
-.choices { display: flex; flex-wrap: wrap; margin: 6px -4px; }
-.choices button { margin: 4px; min-height: 40px; padding: 8px 15px; border-radius: 20px; font-size: 14px; background: rgba(var(--ink), .08); text-align: left; }
-.choices button small { display: block; opacity: .7; font-size: 12px; }
-.choices button.on { background: var(--accent); color: var(--paper); font-weight: 600; }
-.bottom { display: flex; margin-top: 18px; }
-.bottom .quiet { flex: none; }
-.bottom .big { flex: 1; max-width: none; margin: 0 0 0 8px; height: 48px; font-size: 16px; }
+.choices { display: flex; flex-wrap: wrap; margin: 3px -2px; }
+.choices button { margin: 2px; min-height: 28px; padding: 4px 9px; border-radius: 8px; font-size: 12.5px; color: rgba(var(--ink), .78); text-align: left; box-shadow: inset 0 0 0 1px rgba(var(--ink), .12); }
+.choices button:hover { color: rgb(var(--ink)); background: rgba(var(--ink), .06); }
+.choices button small { margin-left: 6px; opacity: .65; font-size: 11px; }
+.choices button.on { color: var(--accent); background: rgba(var(--ink), .07); box-shadow: inset 0 0 0 1px var(--accent); }
 .item { display: flex; align-items: center; border-top: 1px solid rgba(var(--ink), .09); padding: 6px 0; }
-.item .what { flex: 1; min-width: 0; text-align: left; min-height: 44px; }
+.item .what { flex: 1; min-width: 0; text-align: left; min-height: 36px; }
 .item .what b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item .what small { color: rgba(var(--ink), .65); }
-.item .act { height: 44px; padding: 0 10px; font-size: 14px; font-weight: 500; color: var(--accent); }
+.item .act { height: 36px; padding: 0 8px; font-size: 12.5px; font-weight: 500; color: var(--accent); }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); grid-gap: 14px 12px; padding-top: 6px; }
 .swatches button { text-align: left; font-size: 12.5px; line-height: 1.3; color: rgba(var(--ink), .8); }
 .swatches canvas { display: block; width: 100%; height: 68px; border-radius: 12px; margin-bottom: 6px; box-shadow: 0 0 0 1px rgba(var(--ink), .14); }
 .swatches button.on { color: rgb(var(--ink)); font-weight: 600; } .swatches button.on canvas { box-shadow: 0 0 0 3px var(--accent); }
-.preview { display: block; width: 100%; height: 130px; border-radius: 12px; }
 .meter { height: 6px; border-radius: 3px; background: rgba(var(--ink), .12); overflow: hidden; margin: 8px 0; }
 .meter i { display: block; height: 100%; background: var(--accent); }
 
 /* Settings: one tight line each. */
 .compact { font-size: 13px; }
-.compact .choices { margin: 0 -3px 4px; }
-.compact .choices button { margin: 3px; min-height: 30px; padding: 4px 11px; font-size: 12.5px; }
 #sheet .compact h3 { display: flex; align-items: center; justify-content: space-between; margin: 10px 0 2px; font-size: 12.5px; min-height: 22px; }
 .compact h3 small { font-weight: 400; font-size: 11px; color: rgba(var(--ink), .6); }
 .compact h3 button { font-size: 11.5px; font-weight: 500; padding: 4px 0; }
@@ -143,13 +157,12 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
 #sheet .compact p { font-size: 12px; margin: 2px 0 6px; }
 #sheet.dock { max-height: 48%; }
 
-@media (pointer: coarse) { .compact .row select { font-size: 16px; } .compact .line { min-height: 38px; } .compact .choices button { min-height: 36px; } }
+@media (pointer: coarse) { .compact .row select { font-size: 16px; } .compact .line { min-height: 38px; } .choices button { min-height: 34px; } .tags button { height: 30px; } #popup input { font-size: 16px; height: 32px; } #popup .save, #popup .mini { height: 34px; } #popup .save { border-radius: 17px; } }
 @media (min-width: 760px) {
-  #sheet.dock { top: 0; right: 0; bottom: 0; width: 320px; max-height: none; border-radius: 0; box-shadow: inset 1px 0 0 rgba(var(--ink), .1); }
-  #sheet.dock #sheet-head { padding: 2px 2px 0 16px; } #sheet.dock h2 { font-size: 15px; } #sheet.dock #sheet-body { padding: 0 16px 12px; }
+  #sheet.dock { left: auto; top: 0; right: 0; bottom: 0; width: 320px; max-height: none; border-radius: 0; box-shadow: inset 1px 0 0 rgba(var(--ink), .1); }
   body.docked #app { right: 320px; }
-  #sheet { left: auto; right: 16px; bottom: 16px; top: 16px; width: 400px; max-height: none; border-radius: 20px; }
-  #sheet.low { top: auto; }
+  #sheet { left: auto; right: 16px; bottom: 82px; width: 320px; max-height: calc(100% - 140px); border-radius: 14px; }
+  #sheet.low { width: 380px; }
   #dock { justify-content: center; } #dock > .icon { margin: 0 6px; }
 }
 @media (max-height: 460px) {

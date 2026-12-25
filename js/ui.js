@@ -42,7 +42,7 @@ export function toast(text, ms) {
   const t = $('toast');
   t.textContent = '';
   t.appendChild(el('span', {}, [text]));
-  t.classList.add('on');
+  t.classList.toggle('on', !!text);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('on'), ms || 2200);
 }
