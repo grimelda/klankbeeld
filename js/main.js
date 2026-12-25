@@ -9,6 +9,7 @@ import { paintBlock } from './render.js';
 import { SOUNDS } from './sounds.js';
 import { Microphone, Player, TestSound, inputGain, setInputGain, audioContext, currentContext, bufferFrom, cleanName, kindOf, decode, devices, canChooseOutput, setOutput, playCheckTone, judgeCheck, CHECK, tip } from './audio.js';
 import { save, download, readNotes, fitLook, fileName, clean, LABELS } from './files.js';
+import { Tuner } from './tuner.js';
 import { $, el, icon, setIcon, toast, tapAndHold, openSheet, closeSheet, sheetOpen, settingsSheet, paletteSheet } from './ui.js';
 
 const KB = self.KB;
@@ -20,7 +21,6 @@ let recording = null;
 let verdict = null;       // outcome of the filter check: { result, text }
 let cutoff = false;       // the treble looks cut off
 let starting = false;
-let tunerOpen = false;
 const library = [];       // { kind: 'recording' | 'section', name, saved, ... }
 
 const player = new Player(() => {
@@ -215,6 +215,7 @@ onChange((ids) => {
   if (has('graph') || has('graphSize') || has('clean')) stage.layout();
   if (has('hums')) placeControls();
   if (has('clean')) document.body.classList.toggle('clean', S.clean);
+  if (['tunerOn', 'tunerView', 'tunerSize', 'a4'].some(has)) placeTuner();
   if (has('scale') && stage.take) {
     const whole = stage.f0 <= stage.minFreq() + 21 && stage.f1 >= stage.maxFreq() * 0.99;
     if (whole) stage.resetRange(); else stage.setRange(stage.f0, stage.f1);
@@ -950,6 +951,7 @@ async function runCheck(button, out) {
 function placeControls() {
   const g = stage.graphH, top = stage.wfTop, W = stage.W, H = stage.H;
   document.body.classList.toggle('side', stage.side);
+  placeTuner();
   // Each handle covers a part of the picture, given in u and v (see stage.js).
   const cover = (id, u0, v0, u1, v1) => {
     const a = stage.spot(u0, v0), b = stage.spot(u1, v1), style = $(id).style;
@@ -979,8 +981,8 @@ function updateLabels() {
   $('piece').classList.toggle('on', !!stage.openRange);
   $('notes').classList.toggle('on', S.notes);
   $('notes').setAttribute('aria-pressed', String(S.notes));
-  $('tune').classList.toggle('on', tunerOpen);
-  $('tune').setAttribute('aria-pressed', String(tunerOpen));
+  $('tune').classList.toggle('on', S.tunerOn);
+  $('tune').setAttribute('aria-pressed', String(S.tunerOn));
   $('hums').classList.toggle('on', S.hums);
   $('hums').setAttribute('aria-pressed', String(S.hums));
   $('record').classList.toggle('on', !!recording);
@@ -1030,18 +1032,48 @@ function applyPalette() {
   document.body.classList.toggle('light', !!p.light);
 }
 
-let tunerTime = 0, tunerSeen = 0;
+const tuner = new Tuner($('tuner-picture'), stage);
 
 function openTuner(open) {
-  tunerOpen = open;
   offer.end = 0;
   offer.next = performance.now() + 120000; // it was just used, so it need not be offered
   offer.ignored = 0;
   $('offer').hidden = true;
-  $('tuner').hidden = true; // until there is a note
-  tunerSeen = 0;
-  if (open) toast(t('Tuner on. Play or sing a note.'), 1500);
-  updateLabels();
+  change({ tunerOn: open });
+}
+
+// At the far end of the waterfall, which makes room for it.
+function placeTuner() {
+  const box = $('tuner'), style = box.style, part = S.tunerSize * 100 + '%';
+  if (box.hidden === S.tunerOn) tuner.reset();
+  box.hidden = !S.tunerOn;
+  document.body.classList.toggle('tuning', S.tunerOn);
+  const side = document.body.classList.contains('side');
+  style.width = side ? part : ''; style.height = side ? '' : part;
+  Array.from(box.querySelectorAll('.choices button')).forEach((b) => { b.classList.toggle('on', b.value === S.tunerView); b.setAttribute('aria-pressed', String(b.value === S.tunerView)); });
+  $('tuner-a4').textContent = 'A4 = ' + S.a4 + ' Hz';
+}
+
+// The sound that is on screen, for the tuner: what was heard, or the open file.
+let fileSound = null;
+function soundOnScreen() {
+  const take = stage.take;
+  if (take === liveTake && take) return { rate: take.rate, read: (from, n) => {
+    const out = new Float32Array(n), a = Math.max(from, take.firstSample), x = take.copyInt16(a, from + n);
+    for (let i = 0; i < x.length; i++) out[a - from + i] = x[i] / 32767;
+    return out;
+  } };
+  if (!file || take !== file.take) return null;
+  if (!fileSound || fileSound.of !== file.buffer) {
+    const b = file.buffer, all = [];
+    for (let c = 0; c < b.numberOfChannels; c++) all.push(b.getChannelData(c));
+    fileSound = { of: b, rate: b.sampleRate, read: (from, n) => {
+      const out = new Float32Array(n);
+      all.forEach((x) => { for (let i = Math.max(0, -from); i < n && from + i < x.length; i++) out[i] += x[from + i] / all.length; });
+      return out;
+    } };
+  }
+  return fileSound;
 }
 
 /*
@@ -1073,28 +1105,7 @@ function offerTuner(now) {
 }
 
 function updateTuner(now) {
-  if (now - tunerTime < 80) return;
-  tunerTime = now;
-  const box = $('tuner');
-  if (!tunerOpen) { offerTuner(now); return; }
-  const n = S.clean ? null : stage.tunerNote(false);
-  // Between two notes the last one stays, dimmed.
-  box.classList.toggle('quiet', !n && now - tunerSeen > 300);
-  if (!n) return;
-  tunerSeen = now;
-  box.hidden = false;
-  box.classList.toggle('in-tune', Math.abs(n.cents) < 3);
-  const note = $('tuner-note');
-  if (note.dataset.name !== n.name) {
-    note.dataset.name = n.name;
-    note.textContent = '';
-    note.appendChild(el('b', {}, [n.letter]));
-    note.appendChild(el('span', {}, [el('sup'), el('sub', {}, [String(n.octave)])]));
-  }
-  note.querySelector('sup').textContent = centsMark(n.cents);
-  note.querySelector('sup').style.color = stage.centsColour(n.cents);
-  $('tuner-needle').style.left = 50 + n.cents + '%';
-  $('tuner-text').textContent = formatHz(n.f, true);
+  if (S.tunerOn) tuner.frame(now, S.tunerView === 'notes' ? soundOnScreen() : null); else offerTuner(now);
 }
 
 /* ---------- Buttons ---------- */
@@ -1218,8 +1229,10 @@ function toggleClean() {
 
 tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Shown: what stays') : t('Hidden: what stays'), 1200); }, humSheet);
 $('notes').addEventListener('click', () => { change({ notes: !S.notes }); toast(S.notes ? t('Note names on the waterfall') : t('No note names on the waterfall'), 1200); });
-$('tune').addEventListener('click', () => openTuner(!tunerOpen));
-$('tuner').addEventListener('click', () => openTuner(false));
+$('tune').addEventListener('click', () => openTuner(!S.tunerOn));
+$('tuner-close').addEventListener('click', () => openTuner(false));
+$('tuner-a4').addEventListener('click', () => openSettings('a4'));
+$('tuner-bar').querySelector('.choices').addEventListener('click', (e) => { if (e.target.value) change({ tunerView: e.target.value }); });
 $('offer').addEventListener('click', () => openTuner(true));
 $('piece').addEventListener('click', () => {
   // Starts a bookmark at this moment; the next tap ends it.
@@ -1293,6 +1306,24 @@ handle($('axis-time'), {
     if (h < 40) change({ graph: false }); else change({ graph: true, graphSize: Math.min(0.7, Math.max(0.1, h / stage.H)) });
   });
   ['pointerup', 'pointercancel'].forEach((n) => d.addEventListener(n, () => { from = null; }));
+})();
+
+// The edge of the tuner: drag to resize, or all the way out to close.
+(() => {
+  const d = $('tuner-edge');
+  let from = false;
+  const end = () => { from = false; };
+  d.addEventListener('pointerdown', (e) => { from = true; d.setPointerCapture(e.pointerId); });
+  d.addEventListener('pointermove', (e) => {
+    if (!from) return;
+    const b = $('tuner').getBoundingClientRect(), all = $('field').getBoundingClientRect(), part = stage.side ? (b.right - e.clientX) / all.width : (b.bottom - e.clientY) / all.height;
+    if (part < 0.1) { end(); openTuner(false); } else change({ tunerSize: Math.round(Math.min(0.85, Math.max(0.2, part)) * 1000) / 1000 });
+  });
+  ['pointerup', 'pointercancel'].forEach((n) => d.addEventListener(n, end));
+  d.addEventListener('keydown', (e) => {
+    const s = { ArrowUp: 1, ArrowLeft: 1, ArrowDown: -1, ArrowRight: -1 }[e.key];
+    if (s) { e.preventDefault(); change({ tunerSize: Math.min(0.85, Math.max(0.2, S.tunerSize + s * 0.05)) }); }
+  });
 })();
 
 document.addEventListener('keydown', (e) => {
@@ -1373,10 +1404,12 @@ translatePage(document);
 applyEdition();
 window.addEventListener('shop', applyEdition); // Pro was bought, or returned
 applyPalette();
+document.body.classList.toggle('clean', S.clean);
 stage.resize();
 updateRoute();
 stage.setTake(new Take(48000), true);
 hint(t('Waiting for the microphone'));
+if (S.clean) toast(t('Tap the eye to bring everything back'), 3500);
 waitForTap();
 listen();
 requestAnimationFrame(frame);

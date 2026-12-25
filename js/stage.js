@@ -915,14 +915,15 @@ export class Stage {
   }
 
   // The strongest held note, for the tuner. clear: only one that has lasted and stands
-  // out from everything else.
-  tunerNote(clear) {
+  // out from everything else. open: a loud tone that never stops counts too, such as a
+  // tuning tone.
+  tunerNote(clear, open) {
     const p = this.take && this.take.peaksAt(this.t);
     if (!p) return null;
     const power = {}, roots = {};
     for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) {
       power[p[i + 4]] = (power[p[i + 4]] || 0) + Math.pow(10, p[i + 2] / 10);
-      if (p[i + 5] === 1 && p[i + 3] >= (clear ? 2 : 1) && !this.isHum(p[i + 1], p[i + 2])) roots[p[i]] = p[i + 1];
+      if (p[i + 5] === 1 && p[i + 3] >= (clear ? 2 : 1) && (open && p[i + 2] > -60 || !this.isHum(p[i + 1], p[i + 2]))) roots[p[i]] = p[i + 1];
     }
     let best = null;
     Object.keys(roots).forEach((id) => { if (best === null || power[id] > power[best]) best = id; });

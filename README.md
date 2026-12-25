@@ -26,6 +26,11 @@ Everything stays on your device.
   bend into a note counts as the note it became. The cents are raised beside it, in amber
   with a + for sharp and in blue with a − for flat. Whistling is followed too. Hold one
   clear note and a small button offers the tuner.
+- **Tuner** at the far end of the waterfall; drag its edge to make it larger. The dial shows
+  one note. *Twelve notes* has a line for each, all octaves on top of each other: above the line
+  is sharp, below it flat, and each note that sounds gets its cents, so several strings can be
+  tuned at once. It opens again the way you left it.
+- **Only the waterfall**: the eye hides the rest, except the colours and the tuner.
 - **Input gain**: fixed, per microphone and browser, because one browser hands over the same
   microphone much softer than another. The line at the top shows it.
 - **English and Dutch**, under Settings.
@@ -93,6 +98,7 @@ Meant for current Chrome, Edge, Firefox and Safari, and for Safari from iOS 13.
 | `js/i18n.js` | The Dutch texts |
 | `js/edition.js` | Klankbeeld or Soundfall, and the Pro look |
 | `js/stage.js` | The main picture and its gestures |
+| `js/tuner.js`, `js/chroma.js` | The tuner, and how it hears several notes at once |
 | `js/files.js`, `js/encode-worker.js` | WAV, MP3, album art and file names |
 | `js/settings.js` | Every setting with its explanation |
 | `js/main.js`, `js/ui.js` | Buttons, sheets and everything in between |

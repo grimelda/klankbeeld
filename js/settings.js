@@ -84,6 +84,9 @@ export const DEFS = [
   { id: 'palette', def: 'plasma', hidden: true },
   { id: 'rate', def: 0, hidden: true, restart: true, options: [[0, 'Automatic'], [96000, '96 kHz'], [48000, '48 kHz'], [44100, '44.1 kHz'], [22050, '22 kHz'], [16000, '16 kHz']] },
   { id: 'clean', def: false, hidden: true, own: true },
+  { id: 'tunerOn', def: false, hidden: true, own: true },
+  { id: 'tunerView', def: 'dial', hidden: true, own: true, options: [['dial', 'Dial'], ['notes', 'Twelve notes']] },
+  { id: 'tunerSize', def: 0.42, hidden: true, own: true, limits: [0.2, 0.85] }, // part of the screen
   { id: 'device', def: '', hidden: true, own: true },
   { id: 'sink', def: '', hidden: true, own: true },
   { id: 'seenHints', def: 0, hidden: true, own: true }
@@ -127,7 +130,6 @@ try {
   if (kept && kept.held === 'off' && kept.holds === undefined) kept.holds = '';
   // From version 1.0 only take over what still means the same.
   Object.assign(settings, kept ? accept(kept) : accept({ palette: old.palette === 'deep-water' ? undefined : old.palette, device: old.device, sink: old.sink, format: old.format, a4: old.a4, graphSize: old.graphSize }));
-  settings.clean = false;
 } catch (e) { /* private browsing: start with the defaults */ }
 
 export function change(values) {

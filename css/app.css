@@ -38,22 +38,22 @@ body.side #strips:not(:empty) { padding: 0 1px 0 7px; } body.side .strip .name {
 
 /* A wide screen: time runs sideways, so the handles turn with the picture. */
 body.side #axis-db, body.side #axis-time, body.side #divider { cursor: ew-resize; } body.side #axis-hz { cursor: ns-resize; }
-body.side #tuner { left: auto; right: calc(290px + var(--right)); } body:not(.side) #offer { bottom: 60px; } body:not(.side) #tuner { bottom: 102px; } body:not(.side) #live { bottom: 106px; }
+body:not(.side) #offer { bottom: 60px; } body:not(.side) #live { bottom: 106px; }
 body.side #divider::after { left: 5px; top: 26px; width: 4px; height: 36px; }
 body.side .strip .head { right: auto; top: 58px !important; bottom: 0; width: 2px; height: auto; }
 
-#tuner { position: absolute; left: calc(10px + var(--left)); bottom: 8px; width: 146px; padding: 6px 12px 8px; cursor: pointer; border-radius: 14px; background: var(--panel); box-shadow: inset 0 0 0 1px rgba(var(--ink), .1); } #tuner.quiet > * { opacity: .4; }
 #offer { background: var(--panel); color: rgb(var(--ink)); box-shadow: inset 0 0 0 1px rgba(var(--ink), .3); font-weight: 500; animation: come .3s; } #offer b { color: var(--accent); margin-left: 5px; } @keyframes come { 0% { opacity: 0; } }
-#tuner-top { display: flex; align-items: baseline; justify-content: space-between; }
-#tuner-note { display: flex; font-size: 26px; line-height: 30px; font-weight: 700; }
-#tuner-note b { font-weight: 600; }
-#tuner-note span { display: flex; flex-direction: column; justify-content: space-between; margin-left: 1px; font-size: 13px; line-height: 14px; font-weight: 400; }
-#tuner-note sup, #tuner-note sub { font-size: inherit; line-height: inherit; vertical-align: baseline; min-height: 14px; }
-#tuner-scale { position: relative; height: 14px; margin: 2px 0; background: linear-gradient(rgba(var(--ink), .25), rgba(var(--ink), .25)) center/100% 1px no-repeat; }
-#tuner-scale i { position: absolute; left: 50%; top: 1px; width: 2px; height: 12px; margin-left: -1px; background: rgba(var(--ink), .5); }
-#tuner-needle { position: absolute; left: 50%; top: 1px; width: 6px; height: 12px; margin-left: -3px; border-radius: 3px; background: rgb(var(--ink)); }
-#tuner.in-tune #tuner-needle { background: #58c78b; }
-#tuner-text { font-size: 12px; color: rgba(var(--ink), .72); font-variant-numeric: tabular-nums; }
+/* The tuner stands at the far end of the waterfall, and can be made larger. */
+body.tuning #stage { min-width: 180px; min-height: 150px; }
+#tuner { position: relative; flex: 0 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--paper); box-shadow: 0 0 0 1px rgba(var(--ink), .16); }
+#tuner-bar { flex: none; display: flex; align-items: center; height: 40px; padding: 0 calc(2px + var(--right)) 0 8px; }
+#tuner-bar .choices { flex: 1; flex-wrap: nowrap; margin: 0; } #tuner-bar .choices button { padding: 4px 11px; white-space: nowrap; }
+#tuner-a4 { height: 36px; padding: 0 8px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; color: rgba(var(--ink), .65); }
+#tuner-bar .icon { min-width: 40px; height: 40px; } #tuner-bar .icon svg { width: 18px; height: 18px; }
+#tuner-picture { flex: 1; display: block; width: 100%; min-height: 0; height: 0; }
+#tuner-edge { position: absolute; z-index: 1; left: 50%; top: -9px; width: 88px; height: 18px; margin-left: -44px; cursor: row-resize; touch-action: none; }
+#tuner-edge::after { content: ""; position: absolute; left: 26px; top: 7px; width: 36px; height: 4px; border-radius: 2px; background: rgba(var(--ink), .45); }
+body.side #tuner-edge { left: -9px; top: 50%; width: 18px; height: 88px; margin: -44px 0 0; cursor: ew-resize; } body.side #tuner-edge::after { left: 7px; top: 26px; width: 4px; height: 36px; }
 
 .pill { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); height: 30px; padding: 0 15px; font-size: 13px; border-radius: 15px; background: var(--accent); color: var(--paper); font-weight: 600; }
 /* The buttons for the picture, bottom right. */
@@ -103,8 +103,9 @@ body.side .bar { flex-direction: column; height: auto; padding: 0 4px; } body.si
 #record i { width: 42px; height: 42px; border-radius: 21px; background: #ee4b45; transition: all .18s; }
 #record.on i { width: 22px; height: 22px; border-radius: 5px; }
 
-body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #corner .icon:not(#eye), body.clean #tuner, body.clean #offer, body.clean .tools, body.clean #bars { display: none !important; }
-body.clean #eye { background: none; opacity: .4; bottom: calc(10px + var(--bottom)); }
+body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #corner .icon:not(#eye):not(#palette):not(#tune), body.clean #offer, body.clean .tools, body.clean #bars { display: none !important; }
+body.clean #corner .icon { background: none; opacity: .45; } body.clean #corner { bottom: calc(6px + var(--bottom)); }
+body.clean.tuning:not(.side) #corner { bottom: 6px; } body.clean #tuner { padding-bottom: var(--bottom); } body.clean.side #tuner { padding-top: var(--top); } body.clean #tuner-bar { opacity: .7; }
 
 #hint { position: absolute; left: 24px; right: 24px; top: 58%; margin: 0; text-align: center; font-size: 14px; color: rgba(var(--ink), .55); pointer-events: none; }
 

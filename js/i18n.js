@@ -18,11 +18,11 @@ export const NL = {
   'Drag to resize the response graph': 'Sleep om de grafiek groter of kleiner te maken',
   'Live': 'Live', 'Show only the waterfall': 'Toon alleen de waterval', 'Only the waterfall (H)': 'Alleen de waterval (H)',
   'What stays: tap to show or hide steady tones, peaks and troughs, hold for the list': 'Wat blijft: tik om vaste tonen, pieken en dalen te tonen of te verbergen, houd vast voor de lijst',
-  'Tap to close': 'Tik om te sluiten', 'Open the tuner?': 'Stemapparaat openen?',
+  'Drag to resize the tuner': 'Sleep om het stemapparaat groter of kleiner te maken', 'Dial': 'Wijzer', 'Twelve notes': 'Twaalf noten', 'Close the tuner': 'Stemapparaat sluiten',
+  'Play or sing a note': 'Speel of zing een noot', 'In tune': 'Zuiver', 'cents': 'cent', 'Open the tuner?': 'Stemapparaat openen?',
   'Bookmark: tap to start, tap again to end': 'Bladwijzer: tik om te beginnen, tik nog eens om te stoppen', 'Back to live': 'Terug naar live',
   'Note names on the waterfall': 'Nootnamen op de waterval', 'No note names on the waterfall': 'Geen nootnamen op de waterval',
  
-  'Tuner on. Play or sing a note.': 'Stemapparaat aan. Speel of zing een noot.',
   'Save {0}': '{0} bewaren', 'New version: tap to load': 'Nieuwe versie: tik om te laden', 'Version {0}': 'Versie {0}',
   'Save this sound': 'Dit geluid bewaren', 'Pinned sections': 'Vastgezette stukken', 'Play': 'Afspelen', 'Pause': 'Pauze', 'Position': 'Positie',
   'Open': 'Open', 'Library': 'Archief', 'Record': 'Opnemen', 'Record (R)': 'Opnemen (R)', 'Freeze': 'Bevries', 'Graph': 'Grafiek', 'Close': 'Sluiten',

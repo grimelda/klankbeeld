@@ -31,7 +31,6 @@
     <button id="axis-time" type="button" class="axis" aria-label="Time on screen: drag, or use the arrow keys" title="Drag to stretch time. Double-click to reset"></button>
     <button id="divider" type="button" aria-label="Drag to resize the response graph"></button>
     <button id="offer" type="button" class="pill" hidden></button>
-    <div id="tuner" title="Tap to close" hidden><div id="tuner-top"><div id="tuner-note"></div><div id="tuner-text"></div></div><div id="tuner-scale"><i></i><b id="tuner-needle"></b></div></div>
     <button id="live" type="button" class="pill" title="Back to live" hidden><svg viewBox="0 0 24 24"><path d="M19 12H9M13 7l-5 5 5 5M5 6v12"/></svg><span>Live</span></button>
     <div id="bars"></div>
     <div id="corner">
@@ -45,6 +44,16 @@
     <p id="hint" role="status" hidden></p>
     <div id="toast" role="status" aria-live="polite"></div>
   </main>
+
+  <section id="tuner" aria-label="Tuner" hidden>
+    <button id="tuner-edge" type="button" aria-label="Drag to resize the tuner"></button>
+    <div id="tuner-bar">
+      <div class="choices"><button type="button" value="dial">Dial</button><button type="button" value="notes">Twelve notes</button></div>
+      <button id="tuner-a4" type="button" title="Reference pitch"></button>
+      <button id="tuner-close" type="button" class="icon" aria-label="Close the tuner" title="Close the tuner"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <canvas id="tuner-picture" aria-label="Tuner"></canvas>
+  </section>
 
   <section id="strips" aria-label="Pinned sections"></section>
   </div>
