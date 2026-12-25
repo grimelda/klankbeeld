@@ -174,6 +174,26 @@ export class Take {
     this.version++;
   }
 
+  // Puts analysis that was redone elsewhere, on the same clock, in place of the old
+  // from t0 on. The rows that came in meanwhile, in the last segment, are added to it,
+  // so that what is remembered over a longer time goes on without a break.
+  replace(t0, redone) {
+    const now = this.segs[this.segs.length - 1], s = redone.segs[0], marks = this.marks.filter((m) => m.t >= now.t0), bins = s.layout.bins;
+    for (let i = now.first; i < now.count; i++) {
+      const slot = Math.floor(s.count / ROW_CHUNK), r = Take.row(now, i);
+      if (!s.chunks[slot]) s.chunks[slot] = new Uint8Array(ROW_CHUNK * bins);
+      s.chunks[slot].set(r[0].subarray(r[1], r[1] + bins), (s.count % ROW_CHUNK) * bins);
+      s.count++;
+    }
+    s.peaks = s.peaks.concat(now.peaks);
+    s.id = now.id;
+    s.markShift = now.markShift;
+    this.cutAfter(t0);
+    this.segs.push(s);
+    this.marks = this.marks.concat(redone.marks.filter((m) => m.t < now.t0), marks);
+    this.marks.forEach((m) => { this.markIndex[m.key] = m; });
+  }
+
   // A copy of a stretch of time that lives on when this take forgets it.
   section(t0, t1) {
     t0 = Math.max(t0, this.begins, this.firstSample / this.rate);

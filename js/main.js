@@ -1,5 +1,5 @@
 /* Klankbeeld: ties the microphone, the analysis, the picture and the files together. */
-import { settings as S, change, onChange, cycle, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS, SMOOTHING } from './settings.js';
+import { settings as S, change, onChange, cycle, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS, AVERAGING } from './settings.js';
 import { getPalette, colourAt, pitchColour, css, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
 import { Stage, PIN_COLOURS, centsMark, inTune, formatHz, formatTime, loudness } from './stage.js';
@@ -126,27 +126,60 @@ onChange((ids) => {
   if (has('graph') || has('graphSize') || has('clean')) stage.layout();
   if (has('clean')) document.body.classList.toggle('clean', S.clean);
   if (has('scale') && stage.take) {
-    const whole = stage.f0 <= 21 && stage.f1 >= stage.maxFreq() * 0.99;
+    const whole = stage.f0 <= stage.minFreq() + 21 && stage.f1 >= stage.maxFreq() * 0.99;
     if (whole) stage.resetRange(); else stage.setRange(stage.f0, stage.f1);
   }
-  if (has('held')) stage.response.resetMax();
+  if (has('low') || has('high')) { if (stage.take) stage.resetRange(); }
+  if (has('holds')) stage.response.resetMax();
   if (needsRestart(ids) && mic.stream) listen();
   else if (needsAnalysis(ids)) redoAnalysis();
   updateLabels();
 });
 
-let redoTimer = 0;
+/*
+ * After a change of settings the microphone goes on at once with the new ones. What is
+ * on screen is redone in the background and swapped in when it is ready, so nothing
+ * waits and the picture never goes blank.
+ */
+let redoTimer = 0, redoing = null;
 function redoAnalysis() {
   clearTimeout(redoTimer);
   redoTimer = setTimeout(() => {
-    if (liveTake) {
-      const t0 = Math.max(liveTake.begins, liveTake.firstSample / liveTake.rate, liveTake.end - Math.max(60, S.span));
-      liveTake.cutAfter(t0);
-      startAnalysis(t0);
-    }
+    if (liveTake && mic.stream) redoLive();
     if (file) analyseFile();
   }, 160);
 }
+
+function redoLive() {
+  const take = liveTake, c = analysisConfig(take.rate), to = take.length;
+  if (redoing) { redoing.terminate(); redoing = null; }
+  const t0 = Math.max(take.begins, take.firstSample / take.rate, to / take.rate - Math.max(60, S.span)), n = Math.floor((to - t0 * take.rate) / c.hop);
+  if (n < 10) { take.cutAfter(t0); startAnalysis(t0); return; }
+  startAnalysis(to / take.rate);
+  const from = to - n * c.hop, warm = Math.floor(Math.min(from - take.firstSample, c.fftSize * Math.pow(2, c.decimations)) / c.hop);
+  const done = new Take(take.rate), seg = newSegId(), w = redoing = new Worker('js/analysis-worker.js');
+  done.begin(seg, from / take.rate, c);
+  let p = from - warm * c.hop;
+  done.segs[0].markShift = p / take.rate;
+  // One piece at a time, which leaves the screen free in between.
+  const next = () => {
+    if (p >= to) {
+      w.terminate();
+      redoing = null;
+      if (liveTake === take && done.segs[0].count) take.replace(from / take.rate, done);
+      return;
+    }
+    const x = int16ToFloat(take.copyInt16(p, Math.min(to, p + take.rate)));
+    p += take.rate;
+    if (!x.length) { w.terminate(); redoing = null; return; }
+    w.postMessage({ type: 'pcm', samples: x }, [x.buffer]);
+  };
+  w.onmessage = (e) => { if (w === redoing) { done.addRows(e.data); next(); } };
+  w.onerror = () => { redoing = null; };
+  w.postMessage({ type: 'start', seg: seg, config: c, skip: warm });
+  next();
+}
+
 
 /* ---------- Files ---------- */
 
@@ -181,19 +214,28 @@ async function openFile(f) {
 
 function analyseFile() {
   const f = file, old = f.take, take = new Take(f.source.rate, f.started);
-  if (old && old.cancel) old.cancel();
+  if (f.job && f.job.cancel) f.job.cancel();
+  f.job = take;
   take.title = f.notes && f.notes.title || '';
   take.bookmarks = f.notes && f.notes.bookmarks || [];
-  f.take = take;
+  if (!old) f.take = take;
   const c = analysisConfig(f.source.rate);
   // At most 30,000 rows, so that long files fit in memory too.
   c.hop = Math.max(c.hop, Math.ceil(f.source.length / 30000));
   f.duration = f.source.length / f.source.rate;
-  if (old) { stage.take = take; stage.waterfall.invalidate(); } else stage.setTake(take, false);
+  // Done again with other settings: the old picture stays until the new one is ready.
+  if (!old) stage.setTake(take, false);
   let shown = 0;
   analyse(f.source, take, c, (p) => {
-    if (file !== f || f.take !== take) return;
-    take.version++;
+    if (file !== f || f.job !== take) return;
+    if (old) {
+      if (p < 1) return;
+      const look = fitLook(take);
+      f.take = stage.take = take;
+      stage.waterfall.adopt(take);
+      stage.base = look;
+      return;
+    }
     if (p - shown > 0.15 || p === 1) { stage.base = fitLook(take); shown = p; }
     if (f.fresh) stage.t = Math.min(S.span, take.end);
   }, true).done.then(() => { if (file === f) updateTransport(); }, (e) => toast('The analysis failed: ' + e.message, 5000));
@@ -202,7 +244,7 @@ function analyseFile() {
 function closeFile() {
   if (!file) return;
   if (player.what === file) player.stop();
-  if (file.take && file.take.cancel) file.take.cancel();
+  if (file.job && file.job.cancel) file.job.cancel();
   file = null;
   stage.playing = null;
 }
@@ -227,6 +269,9 @@ function toggleRecording() {
   recording = new Recording(liveTake.rate);
   recording.take = liveTake;
   recording.t0 = liveTake.length / liveTake.rate;
+  // The popup is there from the start and fills with the sound.
+  recording.item = { kind: 'recording', rec: recording, started: recording.started, name: '', saved: false, live: true, thumb: el('canvas', { width: 560, height: 120 }) };
+  savePopup(recording.item);
   keepAwake();
   updateLabels();
 }
@@ -236,18 +281,18 @@ function stopRecording() {
   recording = null;
   r.finish();
   updateLabels(); updateRoute();
-  if (r.length < r.rate * 0.2) { toast('That was too short to keep'); return; }
+  const item = r.item;
+  item.live = false;
+  if (r.length < r.rate * 0.2) { if (popup && popup.item === item) popup.close(); toast('That was too short to keep'); return; }
   r.t1 = r.t0 + r.length / r.rate;
-  const item = { kind: 'recording', rec: r, started: r.started, name: '', saved: false };
   // Keep a small picture, in case the live view has moved on by the time it is shown.
-  item.thumb = el('canvas', { width: 560, height: 120 });
   item.paint = () => { if (r.take.begins < r.t1) paintThumb(item.thumb, r.take, Math.max(r.t0, r.take.begins), r.t1); };
   item.paint();
   library.unshift(item);
-  setTimeout(() => { item.paint(); savePopup(item); }, 60); // the last rows are still on their way
+  setTimeout(() => { item.paint(); if (popup && popup.item === item) popup.finish(); else savePopup(item); }, 60); // the last rows are still on their way
 }
 
-const wholeView = (take) => ({ f0: S.scale === 'linear' ? 0 : 20, f1: Math.min(20000, take.rate / 2), linear: S.scale === 'linear' });
+const wholeView = (take) => ({ f0: S.scale === 'linear' ? 0 : S.low, f1: Math.min(S.high, take.rate / 2), linear: S.scale === 'linear' });
 
 function itemSource(item) { return item.kind === 'recording' ? item.rec : item.take; }
 function itemSeconds(item) { const s = itemSource(item); return s.length / s.rate; }
@@ -281,31 +326,32 @@ async function paintWave(canvas, item) {
 
 /*
  * A small popup to name, hear and save a sound. It closes by itself when left
- * alone, and then the sound simply stays in the library.
+ * alone, and then the sound stays in the library. While recording it already shows
+ * what comes in, and can be given a name and tags.
  */
-const POPUP_SECONDS = 12;
+const POPUP_SECONDS = 30;
 let popup = null;        // { close } while it is open
 
 function savePopup(item) {
   if (popup) popup.close();
   toast('');
-  const box = $('popup'), total = itemSeconds(item), tags = new Set(item.tags || []);
-  let left = POPUP_SECONDS, busy = false, at = 0, last = performance.now(), over = false, dragging = false, timer = 0;
+  const box = $('popup'), tags = new Set(item.tags || []);
+  let total = itemSeconds(item), left = POPUP_SECONDS, busy = false, at = 0, last = performance.now(), over = false, dragging = false, timer = 0;
   const touch = () => { left = POPUP_SECONDS; };
-  const playing = () => player.what === item;
+  const playing = () => !item.live && player.what === item;
   const playFrom = (t) => { at = t; playItem(item, t, () => { at = 0; }); };
 
-  const play = el('button', { type: 'button', class: 'mini', onclick: () => { if (playing()) { at = player.position(); player.stop(); } else playFrom(at > total - 0.05 ? 0 : at); } });
+  const play = el('button', { type: 'button', class: 'mini', onclick: () => { if (item.live) return; if (playing()) { at = player.position(); player.stop(); } else playFrom(at > total - 0.05 ? 0 : at); } });
   const wave = el('canvas', { width: 560, height: 36 }), head = el('i'), clock = el('small');
   const view = el('div', { class: 'scrub', role: 'slider', tabIndex: 0, 'aria-label': 'Position in the sound', 'aria-valuemin': 0, 'aria-valuemax': Math.round(total) }, [item.thumb, wave, head]);
   const spot = (e) => { const r = view.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total; };
-  view.addEventListener('pointerdown', (e) => { dragging = true; view.setPointerCapture(e.pointerId); player.stop(); at = spot(e); });
+  view.addEventListener('pointerdown', (e) => { if (item.live) return; dragging = true; view.setPointerCapture(e.pointerId); player.stop(); at = spot(e); });
   view.addEventListener('pointermove', (e) => { if (dragging) at = spot(e); });
   view.addEventListener('pointerup', () => { if (dragging) { dragging = false; playFrom(at); } });
   view.addEventListener('pointercancel', () => { dragging = false; });
   view.addEventListener('keydown', (e) => {
     const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (!d) return;
+    if (!d || item.live) return;
     e.preventDefault();
     const to = Math.max(0, Math.min(total, (playing() ? player.position() : at) + d * Math.max(0.2, total / 20)));
     if (playing()) playFrom(to); else at = to;
@@ -325,6 +371,7 @@ function savePopup(item) {
   markKind();
 
   const go = el('button', { type: 'button', class: 'save', onclick: async () => {
+    if (item.live) { toggleRecording(); return; }
     busy = go.disabled = true;
     try {
       const files = await save({ source: itemSource(item), started: item.started, title: full(), section: item.section, bookmarks: bookmarksOf(item) }, S.format,
@@ -335,6 +382,7 @@ function savePopup(item) {
       }
       item.saved = true;
       if (full()) item.name = full();
+      updateCount();
       if (popup === me) me.close();
       toast('Saved ' + files.map((f) => f.name).join(' and '), 3500);
     } catch (e) {
@@ -346,7 +394,7 @@ function savePopup(item) {
   const bar = el('i', { class: 'time' });
 
   const listeners = [['pointerdown', touch], ['keydown', touch], ['input', touch], ['pointerenter', (e) => { over = e.pointerType === 'mouse'; }], ['pointerleave', () => { over = false; touch(); }]];
-  const me = { close: () => {
+  const me = { item: item, finish: () => { total = itemSeconds(item); view.setAttribute('aria-valuemax', Math.round(total)); touch(); begin(); }, close: () => {
     popup = null;
     cancelAnimationFrame(timer);
     listeners.forEach((l) => box.removeEventListener(l[0], l[1]));
@@ -359,17 +407,50 @@ function savePopup(item) {
   listeners.forEach((l) => box.addEventListener(l[0], l[1]));
 
   box.textContent = '';
-  [bar, el('button', { type: 'button', class: 'mini later', 'aria-label': 'Close, keep it in the library', title: 'Later: it stays in the library', onclick: () => me.close() }, [icon('close')]),
+  [bar, el('button', { type: 'button', class: 'mini later', 'aria-label': 'Close, keep it in the library', title: 'Later: it stays in the library', onclick: () => leave() }, [icon('close')]),
     el('div', { class: 'hear' }, [play, view]), el('div', { class: 'named' }, [title, clock]), tagRow, el('div', { class: 'end' }, [kinds, go])].forEach((x) => box.appendChild(x));
   box.hidden = false;
   popup = me;
-  paintWave(wave, item).catch(() => { /* only decoration */ });
 
-  let shown = null;
+  // Closing keeps the sound; the picture flies to where it can be found again.
+  const leave = () => {
+    const live = item.live, from = item.thumb.getBoundingClientRect(), ghost = el('canvas', { width: 560, height: 120, class: 'flying' });
+    ghost.getContext('2d').drawImage(item.thumb, 0, 0);
+    me.close();
+    if (live || item.saved) return;
+    keep(item);
+    updateCount();
+    const to = $('marks').getBoundingClientRect();
+    ghost.style.cssText = 'left:' + from.left + 'px;top:' + from.top + 'px;width:' + from.width + 'px;height:' + from.height + 'px';
+    if (ghost.animate) {
+      document.body.appendChild(ghost);
+      ghost.animate([{ transform: 'none', opacity: 1 }, { transform: 'translate(' + (to.left + to.width / 2 - 14 - from.left) + 'px,' + (to.top + 8 - from.top) + 'px) scale(' + 28 / from.width + ')', opacity: 0.5 }],
+        { duration: 650, easing: 'cubic-bezier(.5,0,.3,1)' }).onfinish = () => ghost.remove();
+    }
+    toast('Kept in the Library, below', 3500);
+  };
+
+  let shown = null, sketch = null;
+  const begin = () => {
+    box.classList.toggle('recording', !!item.live);
+    play.classList.toggle('rec', !!item.live);
+    shown = null;
+    play.textContent = '';
+    go.textContent = item.live ? 'Stop' : 'Save';
+    if (item.live) { sketch = liveSketch(item, wave); play.setAttribute('aria-label', 'Recording'); return; }
+    wave.getContext('2d').clearRect(0, 0, wave.width, wave.height);
+    paintWave(wave, item).catch(() => { /* only decoration */ });
+  };
+  begin();
   const tick = (now) => {
     timer = requestAnimationFrame(tick);
     const dt = (now - last) / 1000;
     last = now;
+    if (item.live) {
+      head.style.left = sketch(now) * 100 + '%';
+      clock.textContent = formatTime(itemSeconds(item));
+      return;
+    }
     if (playing()) at = player.position();
     if (shown !== playing()) { shown = playing(); setIcon(play, shown ? 'pause' : 'play'); play.setAttribute('aria-label', shown ? 'Pause' : 'Play'); }
     head.style.left = Math.min(1, at / total) * 100 + '%';
@@ -378,9 +459,58 @@ function savePopup(item) {
     // The clock waits while the popup is in use.
     if (over || busy || dragging || shown || document.activeElement === title) left = POPUP_SECONDS; else left -= Math.min(dt, 0.5);
     bar.style.transform = 'scaleX(' + Math.max(0, left / POPUP_SECONDS) + ')';
-    if (left <= 0) { me.close(); if (!item.saved) { keep(item); toast('Kept in the library', 1800); } }
+    if (left <= 0) leave();
   };
   tick(performance.now());
+}
+
+/*
+ * Draws a running recording from left to right. When the width is full, everything
+ * moves up to half of it and it goes on. Returns how far it is, from 0 to 1.
+ */
+function liveSketch(item, wave) {
+  const picture = item.thumb.getContext('2d'), W = item.thumb.width, H = item.thumb.height, lines = wave.getContext('2d');
+  const r = item.rec, take = r.take, part = el('canvas', { height: H });
+  let span = 12, done = 0, drawn = 0, tops = [];
+  return (now) => {
+    const ready = Math.max(0, Math.min(r.length / r.rate, take.end - r.t0));
+    if (now - drawn > 90) {
+      drawn = now;
+      while (ready > span) {
+        const half = el('canvas', { width: W, height: H });
+        half.getContext('2d').drawImage(item.thumb, 0, 0, W / 2, H);
+        picture.clearRect(0, 0, W, H);
+        picture.drawImage(half, 0, 0);
+        tops = tops.filter((v, i) => i % 2 === 0).map((v, i) => Math.max(v, tops[i * 2 + 1] || 0));
+        done = Math.floor(done / 2);
+        span *= 2;
+      }
+      const to = Math.floor(ready / span * W), at = (x) => r.t0 + x / W * span;
+      if (to > done) {
+        part.width = to - done;
+        paintThumb(part, take, at(done), at(to));
+        picture.drawImage(part, done, 0);
+        done = to;
+      }
+      while (tops.length * 2 + 2 <= to) {
+        const x = tops.length * 2, v = take.copyInt16(at(x) * r.rate, at(x + 2) * r.rate);
+        let top = 0;
+        for (let i = 0; i < v.length; i++) top = Math.max(top, Math.abs(v[i]));
+        tops.push(top);
+      }
+      const loud = Math.max.apply(null, tops.concat(300));
+      lines.clearRect(0, 0, wave.width, wave.height);
+      lines.fillStyle = stage.line;
+      tops.forEach((v, i) => { const y = Math.max(1, v / loud * wave.height); lines.fillRect(i * 2, (wave.height - y) / 2, 1, y); });
+    }
+    return Math.min(1, ready / span);
+  };
+}
+
+// How many recordings wait in the library to be saved, on its button.
+function updateCount() {
+  const n = library.filter((x) => x.kind === 'recording' && !x.saved).length, b = $('marks');
+  if (n) b.dataset.count = n; else delete b.dataset.count;
 }
 
 window.addEventListener('beforeunload', (e) => {
@@ -499,7 +629,7 @@ function librarySheet() {
       if (!items.length) return;
       body.appendChild(el('h3', {}, [title]));
       items.forEach((x) => body.appendChild(el('div', { class: 'item' }, [
-        el('button', { type: 'button', class: 'what', 'aria-label': 'Play ' + (x.name || 'recording'), onclick: () => playSection(x) }, [
+        el('button', { type: 'button', class: 'what', 'aria-label': 'Open ' + (x.name || 'recording'), onclick: () => { if (kind === 'recording') { closeSheet(); savePopup(x); } else playSection(x); } }, [
           el('b', {}, [x.name || 'Recording ' + x.started.toTimeString().slice(0, 5)]),
           el('small', {}, [formatTime(itemSeconds(x)) + (kind === 'recording' ? (x.saved ? ', saved' : ', not saved yet') : x.saved ? ', saved' : '')])]),
         kind === 'section' ? el('button', { type: 'button', class: 'act', onclick: () => { const p = stage.pins.find((q) => q.item === x); if (p) unpin(p); else pin(x); list(); } }, [stage.pins.some((q) => q.item === x) ? 'Unpin' : 'Pin']) : null,
@@ -509,7 +639,7 @@ function librarySheet() {
     group('Recordings', 'recording');
     group('Bookmarks', 'section');
     if (!body.children.length) body.appendChild(el('p', {}, ['Recordings and bookmarks of this visit appear here. To bookmark a stretch of sound, press and hold on the waterfall, then drag up or down.']));
-    else body.appendChild(el('p', {}, ['Tap a name to hear it. What you do not save disappears when you close the page.']));
+    else body.appendChild(el('p', {}, ['Tap a recording to open it again, or a bookmark to hear it. What you do not save disappears when you close the page.']));
   };
   const remove = (x) => {
     if (x.kind === 'recording' && !x.saved && !x.sure) { x.sure = true; toast('Not saved yet. Tap again to remove it for good.', 3500); setTimeout(() => { x.sure = false; }, 3500); return; }
@@ -517,6 +647,7 @@ function librarySheet() {
     const p = stage.pins.find((q) => q.item === x);
     if (p) unpin(p);
     library.splice(library.indexOf(x), 1);
+    updateCount();
     list();
   };
   list();
@@ -634,15 +765,18 @@ function placeControls() {
   cover('divider', W / 2 - 44, top, W / 2 + 44, Math.min(H, top + 26));
   // On a wide screen the graph is a column; its chips stay on it.
   const edge = Math.max(stage.spot(0, 0).x, stage.spot(0, g).x);
-  ['legend', 'reset-max'].forEach((id) => { $(id).style.right = stage.side ? H - edge + 8 + 'px' : ''; });
+  ['chips', 'reset-max'].forEach((id) => { $(id).style.right = stage.side ? H - edge + 8 + 'px' : ''; });
   $('compare').style.left = stage.side ? edge - g + 8 + 'px' : '';
   updateLabels();
 }
 
 function updateLabels() {
-  $('legend').textContent = S.octaves ? SMOOTHING.find((o) => o[0] === S.octaves)[1] : 'Raw';
-  $('legend').hidden = !stage.graphH;
-  $('reset-max').hidden = !stage.graphH || S.held !== 'ever';
+  $('legend').textContent = S.graphMs ? 'Average ' + AVERAGING.find((o) => o[0] === S.graphMs)[1] : 'Raw';
+  $('chips').hidden = !stage.graphH;
+  $('names').classList.toggle('on', S.graphNotes);
+  $('names').setAttribute('aria-pressed', String(S.graphNotes));
+  updateCount();
+  $('reset-max').hidden = !stage.graphH || S.holds.indexOf('ever') < 0;
   $('compare').hidden = !stage.graphH || !stage.pins.length;
   $('compare').textContent = stage.difference ? (stage.pins.length > 1 ? 'Difference of two pins' : 'Difference with pin') : 'Curves';
   $('axis-db').hidden = !stage.graphH;
@@ -705,12 +839,14 @@ function updateTuner(now) {
   const note = $('tuner-note');
   if (note.dataset.name !== n.name) {
     note.dataset.name = n.name;
-    note.textContent = n.letter;
+    note.textContent = '';
+    note.appendChild(el('b', {}, [n.letter]));
     note.appendChild(el('span', {}, [el('sup'), el('sub', {}, [String(n.octave)])]));
   }
   note.querySelector('sup').textContent = centsMark(n.cents);
-  note.style.opacity = inTune(n.cents);
+  // An outline that fills with colour towards the exact note.
   note.style.color = stage.noteColour(n.f);
+  note.querySelector('b').style.webkitTextFillColor = inTune(n.cents) === 1 ? '' : stage.noteColour(n.f, 0, inTune(n.cents));
   $('tuner-needle').style.left = 50 + n.cents + '%';
   $('tuner-text').textContent = formatHz(n.f, true);
 }
@@ -736,7 +872,7 @@ function fitBrightness() {
 }
 
 function settingsText() {
-  return JSON.stringify({ app: 'Klankbeeld settings', version: '1.1', settings: exportSettings(), view: { f0: Math.round(stage.f0), f1: Math.round(stage.f1) },
+  return JSON.stringify({ app: 'Klankbeeld settings', version: '1.4', settings: exportSettings(), view: { f0: Math.round(stage.f0), f1: Math.round(stage.f1) },
     screen: { width: innerWidth, height: innerHeight, scale: window.devicePixelRatio }, sound: { rate: info().rate }, browser: navigator.userAgent }, null, 2);
 }
 function saveSettings() { download(new Blob([settingsText()], { type: 'application/json' }), fileName(new Date(), 'settings') + '.json'); }
@@ -798,13 +934,14 @@ function toggleClean() {
   if (S.clean) toast('Tap the eye to bring everything back', 1800);
 }
 
-tapAndHold($('legend'), () => cycle('octaves'), () => openSettings('octaves'));
+$('names').addEventListener('click', () => change({ graphNotes: !S.graphNotes }));
+tapAndHold($('legend'), () => cycle('graphMs'), () => openSettings('graphMs'));
 
 // Where the pointer is on the picture, in u and v.
 const onPicture = (e) => { const b = $('stage').getBoundingClientRect(); return stage.place(e.clientX - b.left, e.clientY - b.top); };
 
 /*
- * The axes are handles. o: { start(event), move(du, dv, from), tap, reset }.
+ * The axes are handles. o: { start(event), move(du, dv, from), reset }.
  * A double tap goes back to the normal range.
  */
 function handle(node, o) {
@@ -820,7 +957,7 @@ function handle(node, o) {
   node.addEventListener('click', () => {
     if (moved) { moved = false; return; }
     const now = performance.now();
-    if (now - last < 350 && o.reset) { o.reset(); last = 0; } else { last = now; if (o.tap) o.tap(); }
+    if (now - last < 350) { o.reset(); last = 0; } else last = now;
   });
   node.addEventListener('keydown', (e) => {
     const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
@@ -841,10 +978,9 @@ handle($('axis-hz'), {
   start: (e) => ({ f0: stage.f0, f1: stage.f1, at: e ? onPicture(e).x / stage.W : 0.5, way: '' }),
   move: (dx, dy, from) => {
     if (!from.way) from.way = Math.abs(dx) >= Math.abs(dy) ? 'pan' : 'zoom';
-    if (from.way === 'pan') stage.panFrom(from, -dx / stage.W); else stage.zoomFrom(from, from.at, Math.exp(-dy / 120));
+    if (from.way === 'pan') stage.dragAxis(from, from.at, from.at + dx / stage.W); else stage.zoomFrom(from, from.at, Math.exp(-dy / 120));
   },
-  tap: () => toast(cycle('scale'), 900),
-  reset: () => { cycle('scale'); cycle('scale'); stage.resetRange(); } // undoes the first tap
+  reset: () => stage.resetRange()
 });
 handle($('axis-time'), {
   // The moment that was grabbed stays under the pointer.
@@ -853,7 +989,7 @@ handle($('axis-time'), {
   reset: () => change({ span: defaultOf('span') })
 });
 
-// The edge of the graph: drag to resize, all the way up or a tap to fold.
+// The edge of the graph: drag to resize, or all the way up to fold.
 (() => {
   const d = $('divider');
   let from = null, moved = false;
@@ -867,7 +1003,6 @@ handle($('axis-time'), {
     if (h < 40) change({ graph: false }); else change({ graph: true, graphSize: Math.min(0.7, Math.max(0.1, h / stage.H)) });
   });
   ['pointerup', 'pointercancel'].forEach((n) => d.addEventListener(n, () => { from = null; }));
-  d.addEventListener('click', () => { if (!moved) change({ graph: !S.graph }); });
 })();
 
 document.addEventListener('keydown', (e) => {

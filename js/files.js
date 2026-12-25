@@ -172,7 +172,7 @@ export async function drawPicture(source, o, progress) {
   const take = new Take(source.rate);
   await analyse(source, take, c, progress).done;
   const palette = getPalette(settings.palette), l = fitLook(take);
-  const linear = settings.scale === 'linear', view = { f0: linear ? 0 : 20, f1: Math.min(20000, source.rate / 2), linear: linear };
+  const linear = settings.scale === 'linear', view = { f0: linear ? 0 : settings.low, f1: Math.min(settings.high, source.rate / 2), linear: linear };
   paintBlock(plot, take, view, 0, Math.max(0.01, take.end), makeLut(palette, { mid: l.mid - settings.brightness, width: l.width / settings.contrast }), settings.sharpness, true);
 
   const ctx = canvas.getContext('2d'), ink = css(colourAt(palette, 1)), dim = css(colourAt(palette, 1), 0.6);
@@ -219,7 +219,7 @@ export async function save(what, format, progress) {
   const title = what.title || name.replace(/^Klankbeeld /, '');
   const notes = {
     app: 'Klankbeeld', version: 1, title: what.title || '', started: what.started.toISOString(), bookmarks: what.bookmarks || [],
-    settings: ['fftSize', 'decimations', 'window', 'interval', 'smoothMs', 'octaves', 'scale', 'a4', 'palette'].reduce((o, k) => { o[k] = settings[k]; return o; }, {})
+    settings: ['fftSize', 'decimations', 'window', 'interval', 'scale', 'a4', 'palette'].reduce((o, k) => { o[k] = settings[k]; return o; }, {})
   };
   const d = what.started, caption = d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + '  ' + two(d.getHours()) + ':' + two(d.getMinutes()) + '  ' + stamp(seconds) + 's';
   const picture = (w, h) => drawPicture(src, { width: w, height: h, title: title, caption: caption }, (p) => progress('Drawing the waterfall', p));

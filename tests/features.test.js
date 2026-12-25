@@ -5,7 +5,7 @@ globalThis.self = globalThis;
 await import('../js/dsp.js');
 const { Take } = await import('../js/take.js');
 const { longAverage, findHums, findShape } = await import('../js/features.js');
-const { tone, hueOf, makeLut, getPalette, LUT_SIZE, HUES } = await import('../js/palettes.js');
+const { tone, colourAt, PALETTES, hueOf, makeLut, getPalette, LUT_SIZE, HUES } = await import('../js/palettes.js');
 const KB = globalThis.KB, RATE = 48000;
 
 let seed = 5;
@@ -66,6 +66,8 @@ test('dips and peaks of a known shape are found with their frequency and gain', 
 });
 
 test('the colour curve never flattens out: every level keeps its own shade', () => {
+  // Quiet levels keep clearly different shades, even at the highest contrast.
+  for (let db = -115; db < -5; db += 10) assert.ok(tone(db + 10, { mid: -80, width: 8 }) - tone(db, { mid: -80, width: 8 }) > 0.02, 'too flat at ' + db);
   for (const look of [{ mid: -80, width: 16 }, { mid: -120, width: 8 }, { mid: -40, width: 8 }]) {
     let before = -1;
     for (let db = -127; db <= 0; db++) { const v = tone(db, look); assert.ok(v > before && v <= 1, JSON.stringify(look) + ' at ' + db); before = v; }
@@ -83,7 +85,7 @@ test('held lines keep the loudest of their own time span, also when looking back
   rows.forEach((r, i) => flat.set(r, i * a.layout.bins));
   take.begin(1, 0, config);
   take.addRows({ seg: 1, count: rows.length, rows: flat, peaks: peaks, marks: [] });
-  const view = { f0: 900, f1: 1100, linear: true }, held = new Held(), top = (t) => held.at(take, t, [1, 5, 20], 0.016).map((h) => Math.max(...curve(h, view, 400, 0)) > -30);
+  const view = { f0: 900, f1: 1100, linear: true }, held = new Held(), top = (t) => held.at(take, t, [1, 5, 20], 0.016, false, Infinity).map((h) => Math.max(...curve(h, view, 400, 0)) > -30);
   assert.deepEqual(top(1.8), [true, true, true]);
   assert.deepEqual(top(4), [false, true, true]);
   assert.deepEqual(top(8.5), [false, false, true]);
@@ -94,8 +96,8 @@ test('held lines keep the loudest of their own time span, also when looking back
   assert.ok(c[tip] - c[tip - 100] > 50 && c[tip] - c[tip + 100] > 50, 'not steep enough');
 });
 
-test('colour by pitch: black to white for every pitch, always lighter when louder, no jumps between pitches', () => {
-  const lut = makeLut(getPalette('spectrum'), { mid: -80, width: 16 });
+for (const id of ['viridis', 'plasma', 'spectrum']) test(id + ' by pitch: black to white for every pitch, always lighter when louder, no jumps between pitches', () => {
+  const lut = makeLut(getPalette(id), { mid: -80, width: 16 });
   const light = (v) => 0.2126 * Math.pow((v & 255) / 255, 2.2) + 0.7152 * Math.pow((v >> 8 & 255) / 255, 2.2) + 0.0722 * Math.pow((v >> 16 & 255) / 255, 2.2);
   for (let h = 0; h < HUES; h++) {
     const row = lut.subarray(h * LUT_SIZE, (h + 1) * LUT_SIZE);
@@ -104,4 +106,51 @@ test('colour by pitch: black to white for every pitch, always lighter when loude
     if (h) for (let i = 0; i < LUT_SIZE; i += 64) for (const k of [0, 8, 16]) assert.ok(Math.abs((row[i] >> k & 255) - (lut[(h - 1) * LUT_SIZE + i] >> k & 255)) < 30, 'jump at hue ' + h);
   }
   assert.ok(hueOf(60) < hueOf(500) && hueOf(500) < hueOf(5000));
+});
+
+test('every palette runs evenly from its silence to its peak', () => {
+  const light = (c) => 0.2126 * Math.pow(c[0] / 255, 2.2) + 0.7152 * Math.pow(c[1] / 255, 2.2) + 0.0722 * Math.pow(c[2] / 255, 2.2);
+  PALETTES.forEach((p) => {
+    for (let x = 0.05; x <= 1; x += 0.05) {
+      const step = light(colourAt(p, x)) - light(colourAt(p, x - 0.05));
+      assert.ok((p.light ? -step : step) > -0.002, p.name + ' turns back at ' + x.toFixed(2));
+    }
+  });
+});
+
+test('smoothing never reaches the raw line or the highest level', async () => {
+  const { Response } = await import('../js/render.js');
+  const loud = 200, bins = 4, rows = [0, loud, 0, 0].map((v) => new Uint8Array(bins).fill(v));
+  const seg = { id: 1, t0: 0, dt: 0.02, first: 0, count: 4, noise: 1, layout: { bins: bins } };
+  const { Take } = await import('../js/take.js'), row = Take.row, index = Take.rowIndex;
+  Take.row = (s, i) => [rows[i], 0]; Take.rowIndex = (s, t) => Math.round(t / 0.02);
+  try {
+    const take = { key: 'a', version: 1, segAt: () => seg }, r = new Response();
+    let now;
+    for (let i = 0; i < 4; i++) now = r.at(take, i * 0.02, 1000);
+    assert.ok(now.max[0] > 1000 * now.bare[0] && now.power[0] > now.bare[0] && now.power[0] < now.max[0] / 5);
+  } finally { Take.row = row; Take.rowIndex = index; }
+});
+
+test('sharpening never makes a sound darker than its quietest neighbour', async () => {
+  const { Painter } = await import('../js/render.js');
+  const a = Uint8Array.from({ length: 200 }, (_, i) => (i === 100 ? 220 : Math.abs(i - 100) < 4 ? 200 - 20 * Math.abs(i - 100) : 60 + i * 7 % 23)), out = new Painter(3).sharpen(a, 0, 200);
+  assert.equal(out[100], 220);
+  assert.ok(out[98] < 100, 'the flank is thinned');
+  for (let b = 0; b < 200; b++) assert.ok(out[b] >= Math.min(...a.subarray(Math.max(0, b - 6), b + 7)), 'bin ' + b);
+});
+
+test('calmer held levels follow what lasts, not a short peak', async () => {
+  const { Held } = await import('../js/render.js');
+  const { Take } = await import('../js/take.js'), row = Take.row, index = Take.rowIndex;
+  // Soft all the time, with one loud row, and with one bin that is loud for 4 seconds.
+  const seg = { id: 1, t0: 0, dt: 0.05, first: 0, count: 2400, noise: 1, layout: { bins: 2 } };
+  Take.row = (s, i) => [Uint8Array.of(i === 1200 ? 220 : 80, i >= 1000 && i < 1080 ? 220 : 80), 0];
+  Take.rowIndex = (s, t) => Math.min(2399, Math.round(t / 0.05));
+  try {
+    const take = { key: 'x', version: 1, segAt: () => seg }, level = (calm) => new Held().at(take, 110, [180], 0.016, calm, Infinity)[0].power;
+    const bare = level(false), calm = level(true);
+    assert.equal(bare[0], bare[1]);
+    assert.ok(calm[0] < bare[0] / 20 && calm[1] > bare[1] * 0.8);
+  } finally { Take.row = row; Take.rowIndex = index; }
 });

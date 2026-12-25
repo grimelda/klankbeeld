@@ -1,25 +1,30 @@
 # Klankbeeld
 
+**Open it here: https://grimelda.github.io/klankbeeld/**
+
 Watch sound fall like water. Klankbeeld (Dutch for "sound image") is a light
 spectrogram, tuner and recorder that runs in the browser of a laptop or phone.
 Everything stays on your device.
 
 ## What it does
 
-- **Waterfall** in twelve colour palettes, first of all one where the colour follows the pitch, drawn sharp, on a log-like colour curve that
-  clips nothing and never jumps.
+- **Waterfall** in fourteen colour palettes, from Viridis, Plasma and Synesthesia, where the
+  colour follows the pitch and loudness runs from black to white, to Ink on paper. Drawn sharp, on a log-like colour curve that clips nothing and never jumps.
 - **On a wide screen** new sound comes in at the left and rolls away to the right, with the
   high notes on top. Held upright, it falls down. Saved pictures read left to right.
 - **Response graph** that shows the bare, instant sound, where a note is a needle. Fainter
-  lines hold the loudest level of the last 1, 5 and 20 seconds.
-- **Exact frequency** with note, cents and level wherever you point.
+  lines hold the loudest level of the last seconds up to 10 minutes, each with its own switch.
+  Averaging lays a calm line on top; the raw sound stays visible.
+- **Frequency first**: each tone on the graph shows its hertz, and its note too if you switch
+  that on. Point anywhere for the exact frequency, note, cents and level. The axis goes from
+  1 Hz to 30 kHz, as far as the microphone reaches.
 - **What stays**: steady hums, broad peaks and dips are found over 20 seconds and marked
   on the graph. Point at one to read its gain and Q.
 - **Notes**: a held tone gets one small name where it begins, with cents as a raised flat
-  or sharp. The further out of tune, the fainter. A tuner shows the strongest one.
+  or sharp. The letter is an outline that fills with colour as you get in tune. A tuner shows the strongest one.
 - **Look back** through the last 10 minutes, select a stretch, bookmark it, or pin it as
   a strip to compare its tone with other sounds.
-- **Record**, hear it back with a cursor over its picture, and save it to MP3 with the waterfall as album art, or to WAV with a PNG or JPG. Open
+- **Record** and watch it fill in, name it meanwhile, hear it back with a cursor over its picture, and save it to MP3 with the waterfall as album art, or to WAV with a PNG or JPG. Open
   such a file in Klankbeeld and it is a living waterfall again, bookmarks included.
 - **Settings** of one line each, which you can copy or save as a file, and load again.
 - **Sound route**: which microphone, at what rate, and whether something filters it.
@@ -30,7 +35,7 @@ Everything stays on your device.
 | --- | --- |
 | Point, or touch with one finger | Read the exact frequency, note and level |
 | Drag the picture (mouse) or use two fingers | Move and zoom (double-tap resets) |
-| Drag the frequency axis | Sideways to move, up or down to zoom; tap for another scale |
+| Drag the frequency axis | Along to move, its ends to stretch, across to zoom (double-tap resets) |
 | Drag the level axis | Middle to move, ends to stretch (double-tap resets) |
 | Drag the time axis | Stretch time |
 | Drag the waterfall up or down | Move through time |

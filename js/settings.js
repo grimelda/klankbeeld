@@ -3,7 +3,7 @@
 const hz = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' Hz';
 const ms = (v) => (v >= 1000 ? (v / 1000).toFixed(1) + ' s' : Math.round(v) + ' ms');
 
-export const SMOOTHING = [[0, 'Off'], [24, '1/24 oct'], [12, '1/12 oct'], [6, '1/6 oct'], [3, '1/3 oct'], [1, '1 oct']];
+export const AVERAGING = [[0, 'Raw'], [100, '0.1 s'], [300, '0.3 s'], [1000, '1 s'], [3000, '3 s'], [10000, '10 s']];
 export const SCALES = [['log', 'Logarithmic'], ['linear', 'Linear'], ['notes', 'Note names']];
 
 /*
@@ -11,29 +11,38 @@ export const SCALES = [['log', 'Logarithmic'], ['linear', 'Linear'], ['notes', '
  * real sampling rate. more: shown when you tap the name. analysis: the sound that
  * is still in view is analysed again after a change.
  */
-export const HELD = [['off', 'Off'], ['three', '1, 5 and 20 s'], ['ever', 'And highest ever']];
+// Seconds of each held level that can be switched on.
+export const HOLDS = [['1', '1 s'], ['3', '3 s'], ['10', '10 s'], ['30', '30 s'], ['60', '1 m'], ['180', '3 m'], ['600', '10 m'], ['ever', 'Ever']];
 
 export const DEFS = [
   { group: 'Picture' },
   { id: 'brightness', label: 'Brightness', def: 0, range: [-40, 40, 1], show: (v) => (v > 0 ? '+' : '') + v + ' dB', note: 'Lifts quiet sound',
-    more: 'Moves the middle of the colour curve. The curve has a soft toe and shoulder, so nothing is cut off at either end.' },
+    more: 'Moves the middle of the colour curve. The curve works like a compressor: nothing is cut off at either end.' },
   { id: 'contrast', label: 'Contrast', def: 1, range: [0.5, 2, 0.05], show: (v) => v.toFixed(2), note: 'Of the colour curve',
-    more: 'Lower shows more dynamic range at once, higher separates levels that are close together.' },
-  { id: 'sharpness', label: 'Sharpness', def: 1, range: [0, 3, 0.1], show: (v) => v.toFixed(1), note: 'Thins the lines',
-    more: 'Every tone spreads over a few neighbouring frequencies. This darkens that spread and leaves the tone itself as it is. 0 shows the bare analysis.' },
-  { id: 'scale', label: 'Frequency axis', def: 'log', options: SCALES, note: 'Or tap the axis' },
+    more: 'Lower evens out loud and quiet, higher separates levels that are close together. Quiet sound keeps its colour at any contrast.' },
+  { id: 'sharpness', label: 'Sharpness', def: 1, range: [0, 3, 0.1], show: (v) => v.toFixed(1), release: true, note: 'Thins the lines',
+    more: 'Every tone spreads over a few neighbouring frequencies. This darkens that spread, never below the sound around it, and leaves the tone itself as it is. 0 shows the bare analysis.' },
+  { id: 'scale', label: 'Frequency axis', def: 'log', options: SCALES, note: 'Drag the axis to zoom' },
+
+  { id: 'low', label: 'Lowest', def: 20, options: [1, 2, 5, 10, 20, 50, 100].map((f) => [f, f + ' Hz']), note: 'Or drag the low end of the axis',
+    more: 'Where the axis starts. Very low sound needs more decimations to show detail, and many microphones hear little below 20 Hz.' },
+  { id: 'high', label: 'Highest', def: 20000, options: [5000, 10000, 16000, 20000, 24000, 30000, 48000].map((f) => [f, f / 1000 + ' kHz']),
+    note: (s, r) => 'This sound reaches ' + +(r / 2000).toFixed(1) + ' kHz',
+    more: 'Where the axis ends. The sound itself stops at half the sampling rate: 24 kHz for the usual 48 kHz. To see more, choose 96 kHz under Sound in and out, with a microphone that can do it.' },
 
   { group: 'Graph' },
-  { id: 'octaves', label: 'Smoothing', def: 0, options: SMOOTHING, note: 'Or tap the chip on the graph',
-    more: 'Off shows every frequency as it is, sharpest for notes. Otherwise the sound is added up in bands of a musical width. Pink noise reads as a flat line, and a single tone keeps its true level. Costs almost nothing.' },
-  { id: 'graphMs', label: 'Calmness', def: 20, range: [0, 2000, 10], show: (v) => (v ? ms(v) : 'Off'), note: 'Memory of the line' },
-  { id: 'held', label: 'Held levels', def: 'three', options: HELD, note: 'Longer is fainter',
-    more: 'Lines at the loudest level of the last 1, 5 and 20 seconds. The longer ago, the fainter. The last choice also keeps the highest level until you reset it.' },
+  { id: 'graphMs', label: 'Averaging', def: 0, options: AVERAGING, note: 'Or tap the chip on the graph',
+    more: 'Lays a calm line over the graph: the average of the last moments. The raw sound stays visible underneath.' },
+  { id: 'holds', label: 'Held levels', def: '3,30,180', many: HOLDS, note: 'Longer is fainter',
+    more: 'Lines at the loudest level of the last seconds or minutes, from the raw sound. Switch on as many as you like. Ever keeps the highest until you reset it. Looking back is limited by Look back, below.' },
+  { id: 'holdCalm', label: 'Longer is calmer', def: false, toggle: true, note: 'Averages longer held levels more',
+    more: 'Off, a held level shows every short peak. On, the sound is averaged before its loudest is kept: 0.1 s for the line of 3 seconds, up to 10 s for the line of 10 minutes.' },
 
   { group: 'Labels' },
   { id: 'steady', label: 'Hums, peaks and dips', def: true, toggle: true, note: 'What stays, marked on the graph',
     more: 'Finds steady lines and the broad shape in the average of the last 20 seconds. Point at one for its gain and Q.' },
-  { id: 'notes', label: 'Held notes', def: true, toggle: true, note: 'One small name where a note begins' },
+  { id: 'notes', label: 'Notes on the waterfall', def: true, toggle: true, note: 'A small name where one begins' },
+  { id: 'graphNotes', label: 'Notes on the graph', def: false, toggle: true, note: 'Beside the frequency' },
   { id: 'tuner', label: 'Tuner', def: true, toggle: true, note: 'Strongest held note, with cents' },
   { id: 'strength', label: 'Label strength', def: 0.6, range: [0.2, 1, 0.05], show: (v) => Math.round(v * 100) + '%', note: 'How visible they are' },
   { id: 'a4', label: 'A4', def: 440, range: [415, 466, 0.5], show: (v) => v + ' Hz', note: 'Reference pitch' },
@@ -49,7 +58,6 @@ export const DEFS = [
     note: 'How a slice fades', more: 'Blackman-Harris separates loud from quiet, Hann draws thinner lines, flat top reads levels most steadily. All cost the same.' },
   { id: 'interval', label: 'Interval', def: 20, options: [[10, '10 ms'], [15, '15 ms'], [20, '20 ms'], [30, '30 ms'], [50, '50 ms'], [100, '100 ms']], analysis: true,
     note: (s) => Math.round(1000 / s.interval) + ' looks per second', more: 'Time between two looks. Longer is coarser and saves battery. No sound is skipped, whatever you choose.' },
-  { id: 'smoothMs', label: 'Averaging', def: 0, range: [0, 300, 10], show: (v) => (v ? ms(v) : 'Off'), analysis: true, note: 'Blurs the timing' },
 
   { group: 'Recording' },
   { id: 'format', label: 'Save as', def: 'mp3', options: [['mp3', 'MP3 with album art'], ['wav-png', 'WAV and PNG'], ['wav-jpg', 'WAV and JPG']], note: 'MP3 is small' },
@@ -63,7 +71,7 @@ export const DEFS = [
   { id: 'floor', def: -120, hidden: true, limits: [-128, -20] },
   { id: 'graph', def: true, hidden: true },
   { id: 'graphSize', def: 0.3, hidden: true, limits: [0.1, 0.7] },
-  { id: 'palette', def: 'spectrum', hidden: true },
+  { id: 'palette', def: 'viridis', hidden: true },
   { id: 'rate', def: 0, hidden: true, restart: true, options: [[0, 'Automatic'], [96000, '96 kHz'], [48000, '48 kHz'], [44100, '44.1 kHz'], [22050, '22 kHz'], [16000, '16 kHz']] },
   { id: 'clean', def: false, hidden: true, own: true },
   { id: 'device', def: '', hidden: true, own: true },
@@ -72,10 +80,10 @@ export const DEFS = [
 ];
 
 export const PRESETS = [
-  { name: 'Waterfall', set: { fftSize: 2048, decimations: 4, window: 'blackman-harris', interval: 20, smoothMs: 0, octaves: 0, graphMs: 20, held: 'three' } },
-  { name: 'Tuner', set: { fftSize: 4096, decimations: 4, window: 'blackman-harris', interval: 30, smoothMs: 0, octaves: 0, graphMs: 50, tuner: true, notes: true } },
-  { name: 'Room', set: { fftSize: 4096, decimations: 5, window: 'hann', interval: 50, smoothMs: 80, octaves: 12, graphMs: 2000, steady: true } },
-  { name: 'Rhythm', set: { fftSize: 1024, decimations: 2, window: 'hann', interval: 10, smoothMs: 0, octaves: 0, graphMs: 0 } }
+  { name: 'Waterfall', set: { fftSize: 2048, decimations: 4, window: 'blackman-harris', interval: 20, graphMs: 0, holds: '3,30,180' } },
+  { name: 'Tuner', set: { fftSize: 4096, decimations: 4, window: 'blackman-harris', interval: 30, graphMs: 0, tuner: true, notes: true } },
+  { name: 'Room', set: { fftSize: 4096, decimations: 5, window: 'hann', interval: 50, graphMs: 1000, steady: true } },
+  { name: 'Rhythm', set: { fftSize: 1024, decimations: 2, window: 'hann', interval: 10, graphMs: 0 } }
 ];
 
 const KEY = 'klankbeeld-settings-2';
@@ -91,6 +99,7 @@ export function accept(values) {
   DEFS.forEach((d) => {
     const v = values && values[d.id], r = d.range || d.limits;
     if (!d.id || v === undefined || typeof v !== typeof d.def) return;
+    if (d.many && !v.split(',').every((x) => !x || d.many.some((o) => o[0] === x))) return;
     if (d.options && !d.options.some((o) => o[0] === v)) return;
     if (r && !(v >= r[0] && v <= r[1])) return;
     out[d.id] = v;
@@ -101,8 +110,12 @@ export function accept(values) {
 
 try {
   const saved = localStorage.getItem(KEY), old = JSON.parse(localStorage.getItem('klankbeeld-settings') || '{}');
+  // Version 1.1 stored its defaults as if they were chosen; let the new ones through once.
+  const kept = saved ? JSON.parse(saved) : null;
+  if (kept && !kept.since) { if (kept.palette === 'spectrum') delete kept.palette; if (kept.graphMs === 20) delete kept.graphMs; }
+  if (kept && kept.held === 'off' && kept.holds === undefined) kept.holds = '';
   // From version 1.0 only take over what still means the same.
-  Object.assign(settings, saved ? accept(JSON.parse(saved)) : accept({ palette: old.palette === 'deep-water' ? undefined : old.palette, device: old.device, sink: old.sink, format: old.format, a4: old.a4, graphSize: old.graphSize }));
+  Object.assign(settings, kept ? accept(kept) : accept({ palette: old.palette === 'deep-water' ? undefined : old.palette, device: old.device, sink: old.sink, format: old.format, a4: old.a4, graphSize: old.graphSize }));
   settings.clean = false;
 } catch (e) { /* private browsing: start with the defaults */ }
 
@@ -110,7 +123,7 @@ export function change(values) {
   const changed = Object.keys(values).filter((k) => settings[k] !== values[k]);
   if (!changed.length) return;
   changed.forEach((k) => { settings[k] = values[k]; });
-  try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch (e) { /* not kept, still applied */ }
+  try { localStorage.setItem(KEY, JSON.stringify(Object.assign({ since: '1.2' }, settings))); } catch (e) { /* not kept, still applied */ }
   listeners.forEach((f) => f(changed));
 }
 
@@ -144,7 +157,7 @@ export function analysisConfig(rate) {
   const s = settings;
   return {
     rate: rate, fftSize: s.fftSize, decimations: s.decimations, window: s.window,
-    hop: Math.max(32, Math.round(rate * s.interval / 1000)), smoothMs: s.smoothMs,
+    hop: Math.max(32, Math.round(rate * s.interval / 1000)), smoothMs: 0,
     peaks: { minDb: -105, clarity: 16, max: 4, holdMs: 400 }
   };
 }
