@@ -1,0 +1,66 @@
+name: Android app
+
+# Every change on main becomes a new APK under Releases. Pull requests get a test APK on
+# their run page. "Run workflow" in the Actions tab builds one by hand.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'tests/**']
+  pull_request:
+    paths-ignore: ['**.md', 'tests/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write # to make the release
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # Goes up by one with every run. Do not rename this file: that starts the count at 1
+      # again, and phones refuse a lower number than the one they have.
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Get the signing key
+        id: key
+        env:
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+        run: |
+          if [ -n "$ANDROID_KEY" ]; then
+            printf '%s' "$ANDROID_KEY" | base64 --decode --ignore-garbage > "$RUNNER_TEMP/klankbeeld.p12"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/klankbeeld.p12" >> "$GITHUB_ENV"
+            echo "own=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No ANDROID_KEY secret, so this APK has a throwaway key and is not released. See android/README.md."
+          fi
+
+      - name: Build
+        id: build
+        run: |
+          (cd android && ./gradlew --no-daemon --console=plain assembleRelease)
+          version=$(jq -r .version package.json)
+          file="Klankbeeld-$version-build$BUILD_NUMBER${{ steps.key.outputs.own != 'true' && '-testkey' || '' }}.apk"
+          mv android/build/outputs/apk/release/*-release.apk "$file"
+          ls -l "$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.build.outputs.file }}
+          archive: false
+
+      - name: Release
+        if: github.ref == 'refs/heads/main' && steps.key.outputs.own == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.build.outputs.version }}
+          FILE: ${{ steps.build.outputs.file }}
+        run: |
+          tag="v$VERSION-build$BUILD_NUMBER"
+          gh release view "$tag" > /dev/null 2>&1 ||
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Klankbeeld $VERSION, build $BUILD_NUMBER" --generate-notes
+          gh release upload "$tag" "$FILE" --clobber
