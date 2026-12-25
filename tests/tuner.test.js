@@ -68,31 +68,35 @@ test('a note that stops stays readable for a while, then goes', () => {
   assert.equal(k.lanes(4.5)[9], null);
 });
 
-const { Scope } = await import('../js/scope.js');
-// How many waves per second the picture moves to the right.
-function drift(midi, cents) {
-  const f = pitch(midi, cents), s = new Scope(600), sound = { rate: RATE, read: (from, n) => Float32Array.from({ length: n }, (_, i) => 0.2 * Math.sin(2 * Math.PI * f * (from + i) / RATE) + 0.002 * noise()) };
-  let old = null, sum = 0, n = 0;
-  for (let k = 0; k < 150; k++) {
-    const y = s.update(1 / 60, sound, Math.round(RATE * (1 + k / 60)), { f: f, cents: cents });
-    let a = 0, b = 0;
-    // The phase of the three waves in sight.
-    for (let i = 0; i < y.length - 1; i++) { a += y[i] * Math.cos(6 * Math.PI * i / (y.length - 1)); b += y[i] * Math.sin(6 * Math.PI * i / (y.length - 1)); }
-    const now = Math.atan2(b, a) / (2 * Math.PI);
-    if (k > 90) { let d = now - old; d -= Math.round(d); sum += d; n++; }
-    old = now;
+test('the picture of all sound puts a tone where it is, as a thin line, and leaves the noise in', () => {
+  for (const [midi, cents] of [[45, 0], [57, 23], [69, -31], [88, 8]]) {
+    const f = pitch(midi, cents), c = new Chroma(RATE);
+    c.hear((from, n) => Float32Array.from({ length: n }, (_, i) => 0.1 * Math.sin(2 * Math.PI * f * (from + i) / RATE) + 0.0005 * noise()), RATE * 2);
+    const all = c.fold(440), top = all.indexOf(Math.max(...all)), want = (midi % 12 + 0.5 + cents / 100) * 50 - 0.5;
+    assert.ok(Math.abs(top - want) <= 1.5, midi + ': ' + top + ' for ' + want);
+    assert.ok(Math.abs(all[top] + 20) < 4, 'its own level: ' + all[top]);
+    assert.ok(all[top - 6] < all[top] - 20 && all[top + 6] < all[top] - 20, 'thin');
+    assert.ok(all.filter((v) => v > -120).length > 300, 'the rest is still there');
   }
-  return sum / n * 60;
+});
+
+const { Scope } = await import('../js/scope.js');
+function watch(midi, cents, seconds) {
+  const f = pitch(midi, cents), s = new Scope(300), sound = { rate: RATE, read: (from, n) => Float32Array.from({ length: n }, (_, i) => { const p = 2 * Math.PI * f * (from + i) / RATE; return 0.2 * Math.sin(p) + 0.1 * Math.sin(2 * p + 1) + 0.002 * noise(); }) };
+  for (let k = 0; k < seconds * 60; k++) s.update(1 / 60, sound, Math.round(RATE * (1 + k / 60)), { f: f, cents: cents, midi: midi });
+  return s;
 }
 
-test('the scope stands still for a note in tune and drifts the way it is off', () => {
-  for (const midi of [40, 57, 69, 88]) assert.ok(Math.abs(drift(midi, 0)) < 0.02, midi + ' moves: ' + drift(midi, 0));
-  for (const [midi, cents] of [[40, 20], [57, -15], [64, 8]]) {
-    const want = pitch(midi, cents) - pitch(midi, 0);
-    assert.ok(Math.abs(drift(midi, cents) - want) < 0.05 * Math.abs(want) + 0.02, midi + ': ' + drift(midi, cents) + ' for ' + want);
+test('the scope holds one peak in the middle, and the tail leans the way the note is off', () => {
+  for (const [midi, cents] of [[40, 0], [57, 12], [69, -20], [88, 5]]) {
+    const s = watch(midi, cents, 2), rows = s.rows.slice(-60);
+    rows.forEach((r) => { const top = r.y.indexOf(Math.max(...r.y)); assert.ok(Math.abs(top - 149.5) < 9, midi + ': ' + top); });
+    // One wave only: nothing at the sides.
+    assert.ok(Math.abs(rows[59].y[3]) < 0.03 && Math.abs(rows[59].y[296]) < 0.03);
+    assert.equal(Math.sign(s.shift(rows[0])), Math.sign(cents));
+    assert.equal(s.shift(rows[59]), 0);
   }
-  assert.ok(drift(88, 30) > 1 && drift(88, 30) < 12, 'high notes stay slow enough to see');
-  assert.ok(drift(88, -30) < -1);
+  assert.ok(watch(57, 20, 1).lean > 1.9 * watch(57, 10, 1).lean);
 });
 
 test('without a note the scope shows the sound itself, and silence stays flat', () => {
@@ -100,6 +104,7 @@ test('without a note the scope shows the sound itself, and silence stays flat', 
   let y;
   for (let k = 0; k < 60; k++) y = s.update(1 / 60, { rate: RATE, read: (a, n) => Float32Array.from({ length: n }, () => 0.01 * noise()) }, RATE + k * 800, null);
   assert.equal(s.zoom, 0);
+  assert.equal(s.lean, 0);
   assert.ok(Math.max(...y) > 0.2 && Math.max(...y) <= 1);
   const flat = new Scope(300).update(1 / 60, { rate: RATE, read: (a, n) => new Float32Array(n) }, RATE, null);
   assert.ok(flat.every((v) => v === 0));

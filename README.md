@@ -27,11 +27,12 @@ Everything stays on your device.
   with a + for sharp and in blue with a − for flat. Whistling is followed too. Hold one
   clear note and a small button offers the tuner.
 - **Tuner** in a popup over the far end of the waterfall; drag its edge to make it larger. The
-  dial shows one note, above a scope of the sound itself. The scope zooms in on the note and
-  works as a stroboscope: in tune the wave stands still, sharp it runs to the right and flat to
-  the left, faster the further it is off. *Twelve notes* has a line for each, all octaves on top
-  of each other, and flows the way the waterfall does, with the rest of the sound as a soft
-  texture behind the notes. Each note gets its cents, so several strings can be tuned at once.
+  dial shows one note, with a scope of the sound behind it. The scope zooms in on one wave of
+  the note and holds its peak in the middle. Older sound hangs below it as a tail: straight
+  down in tune, to the right when sharp, to the left when flat, further the more it is off.
+  *Twelve notes* is a waterfall of all sound with the octaves on top of each other, on a line
+  for each note. It is drawn as it was measured, noise included; only the names and cents at
+  the head are an explanation, so several strings can be tuned at once.
   The slider sets A4. It opens again the way you left it.
 - **Only the waterfall**: the eye hides the rest, except the colours and the tuner.
 - **Input gain**: fixed, per microphone and browser, because one browser hands over the same
