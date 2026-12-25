@@ -1,5 +1,6 @@
 /* The microphone, playback, and what is known about the way sound travels. */
 import { t } from './i18n.js';
+import { makeSound } from './sounds.js';
 
 const Context = window.AudioContext || window.webkitAudioContext;
 let ctx = null, ctxRate = 0;
@@ -106,6 +107,56 @@ export async function devices() {
 export const canChooseOutput = () => !!(Context && Context.prototype.setSinkId);
 export async function setOutput(id) {
   if (ctx && ctx.setSinkId) await ctx.setSinkId(id === 'default' ? '' : id);
+}
+
+/* ---------- Test sounds ---------- */
+
+// Plays one test sound at a time, round and round. It fades in and out.
+export class TestSound {
+  constructor(onChange) { this.onChange = onChange; this.kind = ''; this.volume = 0.4; }
+
+  // The volume runs from silent to full in decibels, as the ear hears it.
+  get gain() { return this.volume > 0 ? Math.pow(10, -2.5 * (1 - this.volume)) : 0; }
+
+  async play(kind) {
+    this.stop();
+    this.kind = kind;
+    this.onChange();
+    const c = await audioContext();
+    if (this.kind !== kind || this.node) return; // something else was chosen meanwhile
+    const parts = makeSound(kind, c.sampleRate), b = c.createBuffer(parts.length, parts[0].length, c.sampleRate);
+    parts.forEach((x, i) => b.getChannelData(i).set(x));
+    const n = this.node = c.createBufferSource(), g = this.level = c.createGain();
+    this.context = c;
+    n.buffer = b;
+    n.loop = true;
+    g.gain.setValueAtTime(0, c.currentTime);
+    g.gain.setTargetAtTime(this.gain, c.currentTime + 0.05, 0.4);
+    n.connect(g);
+    g.connect(c.destination);
+    n.start();
+  }
+  setVolume(v) {
+    this.volume = v;
+    if (!this.node) return;
+    this.level.gain.cancelScheduledValues(this.context.currentTime);
+    this.level.gain.setTargetAtTime(this.gain, this.context.currentTime, 0.05);
+  }
+  stop() {
+    if (!this.kind) return;
+    const n = this.node, g = this.level, c = this.context;
+    this.kind = '';
+    this.node = null;
+    if (n && c.state !== 'closed') {
+      g.gain.cancelScheduledValues(c.currentTime);
+      g.gain.setTargetAtTime(0, c.currentTime, 0.06);
+      n.stop(c.currentTime + 0.5);
+      n.onended = () => { n.disconnect(); g.disconnect(); };
+    }
+    this.onChange();
+  }
+  // Another microphone rate replaces the audio context, which silences everything in it.
+  carryOn() { if (this.node && this.context !== ctx) this.play(this.kind); }
 }
 
 /* ---------- Playback ---------- */
