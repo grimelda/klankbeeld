@@ -1,0 +1,200 @@
+/* The microphone, playback, and what is known about the way sound travels. */
+
+const Context = window.AudioContext || window.webkitAudioContext;
+let ctx = null, ctxRate = 0;
+
+// One audio context for everything. It must be started from a tap.
+export async function audioContext(rate) {
+  if (ctx && (rate === undefined || rate === ctxRate) && ctx.state !== 'closed') {
+    if (ctx.state !== 'running') await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]);
+    return ctx;
+  }
+  if (ctx) { try { await ctx.close(); } catch (e) { /* already closed */ } }
+  ctxRate = rate || 0;
+  try { ctx = rate ? new Context({ sampleRate: rate, latencyHint: 'interactive' }) : new Context({ latencyHint: 'interactive' }); } catch (e) { ctx = new Context(); }
+  ctx.workletReady = false;
+  await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]);
+  return ctx;
+}
+export const currentContext = () => ctx;
+
+export class Microphone {
+  constructor(onSamples, onEnd) {
+    this.onSamples = onSamples;
+    this.onEnd = onEnd;
+    this.stream = null;
+  }
+
+  async start(deviceId, rate) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error(window.isSecureContext === false ? 'The microphone only works on a secure (https) page.' : 'This browser gives no access to the microphone.');
+    }
+    this.stop();
+    // Ask for the bare signal: call processing treats steady tones as noise.
+    const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, voiceIsolation: false, channelCount: { ideal: 1 } };
+    if (rate) audio.sampleRate = { ideal: rate };
+    if (deviceId) audio.deviceId = { exact: deviceId };
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: audio }); } catch (e) {
+      if (!deviceId || e.name === 'NotAllowedError') throw e;
+      delete audio.deviceId; // the chosen microphone is gone: take the default one
+      stream = await navigator.mediaDevices.getUserMedia({ audio: audio });
+    }
+    this.stream = stream;
+    let c = await audioContext(rate || 0);
+    try { this.source = c.createMediaStreamSource(stream); } catch (e) {
+      // Some browsers refuse a rate that differs from the microphone's.
+      c = await audioContext(0);
+      this.source = c.createMediaStreamSource(stream);
+    }
+    this.mute = c.createGain();
+    this.mute.gain.value = 0;
+    this.mute.connect(c.destination);
+    if (c.audioWorklet) {
+      if (!c.workletReady) { await c.audioWorklet.addModule('js/capture-worklet.js'); c.workletReady = true; }
+      this.node = new AudioWorkletNode(c, 'klankbeeld-capture');
+      this.node.port.onmessage = (e) => { if (this.stream === stream) this.onSamples(e.data); };
+    } else {
+      this.node = c.createScriptProcessor(1024, 1, 1); // older iPhones
+      this.node.onaudioprocess = (e) => { if (this.stream === stream) this.onSamples(new Float32Array(e.inputBuffer.getChannelData(0))); };
+    }
+    this.source.connect(this.node);
+    this.node.connect(this.mute);
+    this.track = stream.getAudioTracks()[0];
+    this.track.onended = () => { if (this.stream === stream) { this.stop(); this.onEnd(); } };
+    this.rate = c.sampleRate;
+    return this.rate;
+  }
+
+  stop() {
+    if (!this.stream) return;
+    this.stream.getTracks().forEach((t) => t.stop());
+    this.stream = null;
+    try { this.source.disconnect(); this.node.disconnect(); this.mute.disconnect(); } catch (e) { /* the context was closed */ }
+  }
+
+  // What is known about the input: name, kind, rate, and what the browser does to it.
+  info() {
+    if (!this.stream) return null;
+    const s = this.track.getSettings ? this.track.getSettings() : {}, name = cleanName(this.track.label);
+    const names = { echoCancellation: 'echo cancellation', noiseSuppression: 'noise reduction', autoGainControl: 'automatic gain', voiceIsolation: 'voice isolation' };
+    const on = Object.keys(names).filter((k) => s[k] && s[k] !== 'none').map((k) => names[k]);
+    const silent = ['echoCancellation', 'noiseSuppression', 'autoGainControl'].filter((k) => s[k] === undefined).map((k) => names[k]);
+    return { name: name, kind: kindOf(this.track.label), rate: this.rate, deviceRate: s.sampleRate, deviceId: s.deviceId, on: on, unknown: silent };
+  }
+}
+
+export function cleanName(label) {
+  return (label || '').replace(/^(Default|Standaard|Communications)\s*-\s*/i, '').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)/i, '') || 'Microphone';
+}
+
+export function kindOf(label) {
+  if (/bluetooth|airpod|hands-?free|headset|buds|\bbeats\b|jabra|wh-1000|wf-1000/i.test(label)) return 'bluetooth';
+  if (/built-?in|macbook|imac|internal|ingebouwd|iphone|ipad|speakerphone|array/i.test(label)) return 'built-in';
+  if (/usb|boya|\bby-|external|wired|r[oø]de|scarlett|focusrite|shure|interface|line in/i.test(label)) return 'external';
+  return '';
+}
+
+export async function devices() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return { inputs: [], outputs: [] };
+  const all = await navigator.mediaDevices.enumerateDevices();
+  const pick = (kind) => all.filter((d) => d.kind === kind && d.label && d.deviceId !== 'communications');
+  return { inputs: pick('audioinput'), outputs: canChooseOutput() ? pick('audiooutput') : [] };
+}
+
+export const canChooseOutput = () => !!(Context && Context.prototype.setSinkId);
+export async function setOutput(id) {
+  if (ctx && ctx.setSinkId) await ctx.setSinkId(id === 'default' ? '' : id);
+}
+
+/* ---------- Playback ---------- */
+
+export class Player {
+  constructor(onChange) { this.onChange = onChange; this.what = null; }
+
+  async play(buffer, offset, what, onEnd) {
+    this.stop();
+    const c = await audioContext();
+    const n = this.node = c.createBufferSource();
+    n.buffer = buffer;
+    n.connect(c.destination);
+    this.what = what;
+    this.offset = offset;
+    this.length = buffer.duration;
+    this.began = c.currentTime + 0.02;
+    n.start(this.began, offset);
+    n.onended = () => { if (this.node !== n) return; this.node = null; this.what = null; this.onChange(); if (onEnd) onEnd(); };
+    this.onChange();
+  }
+  // Seconds into the buffer that are being heard now.
+  position() {
+    if (!this.node) return this.offset || 0;
+    return Math.max(this.offset, Math.min(this.length, this.offset + ctx.currentTime - this.began - (ctx.outputLatency || ctx.baseLatency || 0)));
+  }
+  stop() {
+    if (!this.node) return;
+    const n = this.node;
+    this.node = null;
+    this.what = null;
+    try { n.stop(); } catch (e) { /* had not started */ }
+    n.disconnect();
+    this.onChange();
+  }
+}
+
+export function bufferFrom(samples, rate) {
+  const b = (ctx || new Context()).createBuffer(1, Math.max(1, samples.length), rate);
+  b.getChannelData(0).set(samples);
+  return b;
+}
+
+export async function decode(arrayBuffer) {
+  const c = await audioContext();
+  return new Promise((resolve, reject) => {
+    const p = c.decodeAudioData(arrayBuffer, resolve, (e) => reject(e || new Error('Unknown sound format')));
+    if (p && p.catch) p.catch(reject);
+  });
+}
+
+/* ---------- The 10-second filter check ---------- */
+
+/*
+ * Plays a steady tone, then the same tone 18 dB softer, while levelAt(f, t0, t1)
+ * reads back what the microphone picked up. Noise reduction makes the steady tone
+ * fade; automatic gain makes the soft tone swell.
+ */
+export const CHECK = { f: 1000, loud: 6, soft: 4 };
+
+export async function playCheckTone() {
+  const c = await audioContext(), o = c.createOscillator(), g = c.createGain(), t = c.currentTime + 0.05;
+  o.frequency.value = CHECK.f;
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.25, t + 0.05);
+  g.gain.setValueAtTime(0.25, t + CHECK.loud);
+  g.gain.linearRampToValueAtTime(0.25 * Math.pow(10, -18 / 20), t + CHECK.loud + 0.05);
+  g.gain.setValueAtTime(0.25 * Math.pow(10, -18 / 20), t + CHECK.loud + CHECK.soft);
+  g.gain.linearRampToValueAtTime(0, t + CHECK.loud + CHECK.soft + 0.05);
+  o.connect(g); g.connect(c.destination);
+  o.start(t); o.stop(t + CHECK.loud + CHECK.soft + 0.1);
+  return new Promise((r) => { o.onended = r; });
+}
+
+export function judgeCheck(level) {
+  const L = CHECK.loud, before = level(-1.2, -0.2), early = level(0.6, 1.2), late = level(L - 1, L - 0.2);
+  const softEarly = level(L + 0.5, L + 1), softLate = level(L + CHECK.soft - 0.8, L + CHECK.soft - 0.2);
+  if (early - before < 20) return { result: 'unheard', text: 'The microphone barely heard the tone. Turn the volume up, use the speaker instead of headphones, and try again.' };
+  if (early - late > 5) return { result: 'filtered', text: 'The steady tone faded by ' + Math.round(early - late) + ' dB. Something is reducing noise, and it treats held notes as noise.' };
+  if (softEarly - before < 8) return { result: 'unsure', text: 'The steady tone stayed level, which is a good sign. The soft tone was too close to the background to check automatic gain.' };
+  if (softLate - softEarly > 4 || late - softLate < 12) return { result: 'filtered', text: 'The soft tone came back louder than it should. Automatic gain is changing your levels.' };
+  return { result: 'clean', text: 'Both tones arrived as they were sent. Nothing seems to be filtering the sound.' };
+}
+
+// One tip for this device.
+export function tip(kind) {
+  if (kind === 'bluetooth') return 'Bluetooth microphones often switch to call quality and lose treble. Use a built-in, wired or USB microphone, and keep Bluetooth for listening.';
+  const ua = navigator.userAgent;
+  if (/Android/.test(ua)) return 'Some Android phones filter the microphone before the browser gets it. The Klankbeeld app for Android, planned next, can ask for the unprocessed microphone.';
+  if (/iPhone|iPad/.test(ua)) return 'While Klankbeeld listens, open Control Centre and set Mic Mode to Standard, not Voice Isolation.';
+  if (/Mac/.test(ua)) return 'While Klankbeeld listens, click the microphone or video icon in the menu bar and set Mic Mode to Standard, not Voice Isolation.';
+  return 'Check the sound settings of your computer for “enhancements” or noise reduction, and switch them off.';
+}
