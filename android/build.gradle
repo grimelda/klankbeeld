@@ -61,4 +61,5 @@ android {
 dependencies {
     // Google's payment code is not free software, so it must stay out of Klankbeeld.
     soundfallImplementation 'com.android.billingclient:billing:9.2.1'
+    soundfallImplementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22') // its parts ask for clashing versions
 }
