@@ -11,6 +11,8 @@ export const SCALES = [['log', 'Logarithmic'], ['linear', 'Linear'], ['notes', '
  * real sampling rate. more: shown when you tap the name. analysis: the sound that
  * is still in view is analysed again after a change.
  */
+export const HELD = [['off', 'Off'], ['three', '1, 5 and 20 s'], ['ever', 'And highest ever']];
+
 export const DEFS = [
   { group: 'Picture' },
   { id: 'brightness', label: 'Brightness', def: 0, range: [-40, 40, 1], show: (v) => (v > 0 ? '+' : '') + v + ' dB', note: 'Lifts quiet sound',
@@ -22,14 +24,15 @@ export const DEFS = [
   { id: 'scale', label: 'Frequency axis', def: 'log', options: SCALES, note: 'Or tap the axis' },
 
   { group: 'Graph' },
-  { id: 'octaves', label: 'Smoothing', def: 12, options: SMOOTHING, note: 'Or tap the chip on the graph',
-    more: 'Adds up the sound in bands of a musical width. Pink noise reads as a flat line, and a single tone keeps its true level. Costs almost nothing.' },
-  { id: 'graphMs', label: 'Calmness', def: 150, range: [0, 2000, 50], show: (v) => (v ? ms(v) : 'Off'), note: 'Memory of the line' },
-  { id: 'maxHold', label: 'Highest level line', def: false, toggle: true, note: 'Remembers the loudest moment' },
+  { id: 'octaves', label: 'Smoothing', def: 0, options: SMOOTHING, note: 'Or tap the chip on the graph',
+    more: 'Off shows every frequency as it is, sharpest for notes. Otherwise the sound is added up in bands of a musical width. Pink noise reads as a flat line, and a single tone keeps its true level. Costs almost nothing.' },
+  { id: 'graphMs', label: 'Calmness', def: 20, range: [0, 2000, 10], show: (v) => (v ? ms(v) : 'Off'), note: 'Memory of the line' },
+  { id: 'held', label: 'Held levels', def: 'three', options: HELD, note: 'Longer is fainter',
+    more: 'Lines at the loudest level of the last 1, 5 and 20 seconds. The longer ago, the fainter. The last choice also keeps the highest level until you reset it.' },
 
   { group: 'Labels' },
   { id: 'steady', label: 'Hums, peaks and dips', def: true, toggle: true, note: 'What stays, marked on the graph',
-    more: 'Finds steady lines and the broad shape in the average of the last 10 seconds. Point at one for its gain and Q.' },
+    more: 'Finds steady lines and the broad shape in the average of the last 20 seconds. Point at one for its gain and Q.' },
   { id: 'notes', label: 'Held notes', def: true, toggle: true, note: 'One small name where a note begins' },
   { id: 'tuner', label: 'Tuner', def: true, toggle: true, note: 'Strongest held note, with cents' },
   { id: 'strength', label: 'Label strength', def: 0.6, range: [0.2, 1, 0.05], show: (v) => Math.round(v * 100) + '%', note: 'How visible they are' },
@@ -69,10 +72,10 @@ export const DEFS = [
 ];
 
 export const PRESETS = [
-  { name: 'Waterfall', set: { fftSize: 2048, decimations: 4, window: 'blackman-harris', interval: 20, smoothMs: 0, octaves: 12, graphMs: 150 } },
-  { name: 'Tuner', set: { fftSize: 4096, decimations: 4, window: 'blackman-harris', interval: 30, smoothMs: 0, octaves: 24, graphMs: 150, tuner: true, notes: true } },
+  { name: 'Waterfall', set: { fftSize: 2048, decimations: 4, window: 'blackman-harris', interval: 20, smoothMs: 0, octaves: 0, graphMs: 20, held: 'three' } },
+  { name: 'Tuner', set: { fftSize: 4096, decimations: 4, window: 'blackman-harris', interval: 30, smoothMs: 0, octaves: 0, graphMs: 50, tuner: true, notes: true } },
   { name: 'Room', set: { fftSize: 4096, decimations: 5, window: 'hann', interval: 50, smoothMs: 80, octaves: 12, graphMs: 2000, steady: true } },
-  { name: 'Rhythm', set: { fftSize: 1024, decimations: 2, window: 'hann', interval: 10, smoothMs: 0, octaves: 12, graphMs: 50 } }
+  { name: 'Rhythm', set: { fftSize: 1024, decimations: 2, window: 'hann', interval: 10, smoothMs: 0, octaves: 0, graphMs: 0 } }
 ];
 
 const KEY = 'klankbeeld-settings-2';
@@ -99,7 +102,7 @@ export function accept(values) {
 try {
   const saved = localStorage.getItem(KEY), old = JSON.parse(localStorage.getItem('klankbeeld-settings') || '{}');
   // From version 1.0 only take over what still means the same.
-  Object.assign(settings, saved ? accept(JSON.parse(saved)) : accept({ palette: old.palette, device: old.device, sink: old.sink, format: old.format, a4: old.a4, octaves: old.octaves, maxHold: old.maxHold, graphSize: old.graphSize }));
+  Object.assign(settings, saved ? accept(JSON.parse(saved)) : accept({ palette: old.palette, device: old.device, sink: old.sink, format: old.format, a4: old.a4, graphSize: old.graphSize }));
   settings.clean = false;
 } catch (e) { /* private browsing: start with the defaults */ }
 

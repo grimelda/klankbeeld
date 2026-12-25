@@ -2,11 +2,13 @@
 import { settings as S, change } from './settings.js';
 import { getPalette, colourAt, css, makeLut, LUT_SIZE } from './palettes.js';
 import { Take } from './take.js';
-import { Waterfall, Response, curve, freqAt, xAt } from './render.js';
+import { Waterfall, Response, Held, curve, freqAt, xAt } from './render.js';
 import { longAverage, asPower, findHums, findShape, Steady } from './features.js';
 
 const KB = self.KB;
 const AXIS = 22;
+// Lines at the loudest level of these spans; the last is the highest ever.
+const HELD_SECONDS = [1, 5, 20], HELD_ALPHA = [0.6, 0.36, 0.2, 0.2];
 const STEADY_SECONDS = 20;       // how far back hums, peaks and dips are looked for
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
 
@@ -61,6 +63,7 @@ export class Stage {
 
   fresh() {
     this.response = new Response();
+    this.held = new Held();
     this.steady = new Steady();
     this.average = null;
     this.lookedAt = 0;
@@ -126,6 +129,7 @@ export class Stage {
     this.halo = css(colourAt(this.palette, 0), 0.5);
     this.line = css(colourAt(this.palette, 0.78));
     this.noteColour = this.palette.note;
+    this.bright = css(colourAt(this.palette, 0.92));
     this.lutKey = '';
   }
 
@@ -323,15 +327,18 @@ export class Stage {
 
   drawGraph(ctx, dt) {
     const H = this.graphH, W = this.W, view = this.view, diff = this.difference && this.pins.length > 0;
-    const now = this.response.at(this.take, this.t, S.graphMs), n = Math.max(2, Math.floor(W));
+    // As fine as the screen can show: a note is a needle, not a hill.
+    const now = this.response.at(this.take, this.t, S.graphMs), n = Math.max(2, Math.floor(W * this.dpr));
     const main = now && !diff ? curve(now, view, n, S.octaves) : null;
-    const high = main && S.maxHold && now.max ? curve({ layout: now.layout, noise: now.noise, power: now.max }, view, n, S.octaves) : null;
+    const held = main && S.held !== 'off' ? this.held.at(this.take, this.t, HELD_SECONDS, dt) : [];
+    if (main && S.held === 'ever' && now.max) held.push({ layout: now.layout, noise: now.noise, power: now.max });
+    const lines = held.map((h) => curve(h, view, n, S.octaves));
     this.curveNow = main;
     if (main) {
       // Nothing may leave through the top: make room at once, give it back slowly.
       let loud = -200;
-      const c = high || main;
-      for (let x = 0; x < n; x++) if (c[x] > loud) loud = c[x];
+      const c = lines[lines.length - 1] || main;
+      for (let x = 0; x < n; x++) loud = Math.max(loud, c[x], main[x]);
       const need = Math.max(0, loud + 6 - S.top);
       this.lift = need > this.lift ? need : Math.max(need, this.lift - dt * 6);
     }
@@ -358,7 +365,7 @@ export class Stage {
 
     const path = (c, to) => {
       ctx.beginPath();
-      for (let x = 0; x < n; x++) { const y = Math.min(H + 4, Math.max(-4, this.gy(c[x] + (to || 0), scale))); if (x) ctx.lineTo(x + 0.5, y); else ctx.moveTo(0, y); }
+      for (let x = 0; x < n; x++) { const y = Math.min(H + 4, Math.max(-4, this.gy(c[x] + (to || 0), scale))); if (x) ctx.lineTo((x + 0.5) / n * W, y); else ctx.moveTo(0, y); }
     };
     const stroke = (colour, width) => { ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.lineJoin = 'round'; ctx.stroke(); };
     const curves = this.pins.map((p) => ({ colour: p.colour, c: curve(p.average, view, n, S.octaves), shift: this.pins[0].loudness - p.loudness }));
@@ -378,13 +385,21 @@ export class Stage {
       ctx.lineTo(W, H + 4); ctx.lineTo(0, H + 4); ctx.closePath();
       ctx.fillStyle = `rgba(${this.ink},0.045)`;
       ctx.fill();
-      if (high) { path(high); stroke(`rgba(${this.ink},0.35)`, 1); }
+      for (let i = lines.length - 1; i >= 0; i--) { path(lines[i]); ctx.globalAlpha = HELD_ALPHA[i]; stroke(this.line, 1); }
+      ctx.globalAlpha = 1;
       curves.forEach((p) => { path(p.c, p.shift); stroke(p.colour, 1.25); });
-      path(main); stroke(this.line, 1.25);
+      path(main); stroke(this.bright, S.octaves ? 1.25 : 1);
       if (S.steady && this.average && this.steady.list.length) {
-        const slow = curve(asPower(this.average), view, n, S.octaves);
-        ctx.setLineDash([2, 3]); path(slow); stroke(`rgba(${this.ink},${0.4 * S.strength})`, 1); ctx.setLineDash([]);
-        this.drawSteady(ctx, (x) => this.gy(slow[Math.min(n - 1, Math.max(0, Math.floor(x)))], scale));
+        // Without smoothing the slow line follows the shape only, at the same height.
+        const slow = curve(asPower(this.average), view, n, S.octaves || 12, !S.octaves);
+        if (S.octaves) { ctx.setLineDash([2, 3]); path(slow); stroke(`rgba(${this.ink},${0.4 * S.strength})`, 1); ctx.setLineDash([]); }
+        this.drawSteady(ctx, (x, item) => {
+          const at = Math.min(n - 1, Math.max(0, Math.floor(x / W * n)));
+          if (S.octaves) return this.gy(slow[at], scale);
+          // The bare line dances around its average; labels stay clear of it.
+          if (item.kind === 'hum') return this.gy(item.db, scale);
+          return this.gy(slow[at] + (item.kind === 'dip' ? -16 : 13), scale);
+        });
       }
       if (S.notes) this.drawLiveNotes(ctx, main, scale);
     }
@@ -412,7 +427,7 @@ export class Stage {
       if (at < 14 || at > this.W - 14) return;
       const hum = x.kind === 'hum', down = x.kind === 'dip', s = hum ? formatHz(x.f, true) : String(Math.round(x.f));
       ctx.font = (hum ? 600 : 500) + ' ' + (hum ? 11 : 10) + 'px ' + FONT;
-      const w = ctx.measureText(s).width, y0 = yAt(at);
+      const w = ctx.measureText(s).width, y0 = yAt(at, x);
       const y = Math.max(8, Math.min((flat ? this.H : this.graphH) - 7, y0 + (down ? 13 : hum ? -16 : -11)));
       const left = Math.max(2, Math.min(this.W - w - 2, at - w / 2)), box = [left - 3, y - 6, left + w + 3, y + 6];
       if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return;
@@ -429,7 +444,7 @@ export class Stage {
 
   isHum(f) { return S.steady && this.steady.list.some((x) => x.kind === 'hum' && x.times >= 3 && Math.abs(x.f / f - 1) < 0.02); }
 
-  // The note that sounds now, with its overtones as dots, on the line itself.
+  // The name of the note that sounds now, beside the tip of its needle.
   drawLiveNotes(ctx, c, scale) {
     const p = this.take.peaksAt(this.t);
     if (!p) return;
@@ -440,10 +455,10 @@ export class Stage {
     list.sort((a, b) => a.n - b.n || a.f - b.f).forEach((m) => {
       const x = xAt(this.view, m.f) * this.W;
       if (x < 0 || x > this.W || m.f > 8500 || this.isHum(m.f)) return;
-      const y = Math.max(14, this.gy(c[Math.min(c.length - 1, Math.max(0, Math.floor(x)))], scale)), a = S.strength * (m.n > 1 ? 0.55 : 1);
-      ctx.beginPath(); ctx.arc(x, y, m.n > 1 ? 2.5 : 3.5, 0, 7);
-      ctx.strokeStyle = `rgba(${this.ink},${a})`; ctx.lineWidth = 1; ctx.stroke();
-      if (m.n > 1 || used.some((u) => Math.abs(u - x) < 34)) return; // overtones only get a dot
+      // The tip itself; the needle is left free of any mark.
+      const at = Math.round(x / this.W * c.length), tip = Math.max.apply(null, c.subarray(Math.max(0, at - 4), at + 5));
+      const y = Math.max(14, this.gy(tip, scale));
+      if (m.n > 1 || used.some((u) => Math.abs(u - x) < 34)) return; // overtones speak for themselves
       used.push(x);
       const note = KB.note(m.f, S.a4);
       this.noteText(ctx, note, x + 7, y, Math.min(1, S.strength * 1.4) * inTune(note.cents), 14);
@@ -488,7 +503,7 @@ export class Stage {
     const c = this.cursor, f = freqAt(this.view, c.x / this.W);
     const out = { hz: formatHz(f, true), note: f > 16 && f < 12600 ? KB.note(f, S.a4) : null, db: '', more: '' };
     if (c.y < this.graphH) {
-      const v = this.curveNow && this.curveNow[Math.min(this.curveNow.length - 1, Math.max(0, Math.floor(c.x)))];
+      const v = this.curveNow && this.curveNow[Math.min(this.curveNow.length - 1, Math.max(0, Math.floor(c.x / this.W * this.curveNow.length)))];
       if (v > -128) out.db = formatDb(v);
       const near = (this.points || []).filter((p) => Math.abs(p.x - c.x) < 9).sort((a, b) => Math.abs(a.x - c.x) - Math.abs(b.x - c.x))[0];
       if (near) {

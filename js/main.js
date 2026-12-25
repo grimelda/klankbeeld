@@ -129,7 +129,7 @@ onChange((ids) => {
     const whole = stage.f0 <= 21 && stage.f1 >= stage.maxFreq() * 0.99;
     if (whole) stage.resetRange(); else stage.setRange(stage.f0, stage.f1);
   }
-  if (has('maxHold')) stage.response.resetMax();
+  if (has('held')) stage.response.resetMax();
   if (needsRestart(ids) && mic.stream) listen();
   else if (needsAnalysis(ids)) redoAnalysis();
   updateLabels();
@@ -539,9 +539,9 @@ function placeControls() {
 }
 
 function updateLabels() {
-  $('legend').textContent = S.octaves ? SMOOTHING.find((o) => o[0] === S.octaves)[1] : 'No smoothing';
+  $('legend').textContent = S.octaves ? SMOOTHING.find((o) => o[0] === S.octaves)[1] : 'Raw';
   $('legend').hidden = !stage.graphH;
-  $('reset-max').hidden = !stage.graphH || !S.maxHold;
+  $('reset-max').hidden = !stage.graphH || S.held !== 'ever';
   $('compare').hidden = !stage.graphH || !stage.pins.length;
   $('compare').textContent = stage.difference ? (stage.pins.length > 1 ? 'Difference of two pins' : 'Difference with pin') : 'Curves';
   $('axis-db').hidden = !stage.graphH;

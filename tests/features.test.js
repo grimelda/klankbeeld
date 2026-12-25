@@ -72,3 +72,24 @@ test('the colour curve never flattens out: every level keeps its own shade', () 
   }
   assert.equal(tone(0, { mid: -80, width: 16 }), 1);
 });
+
+test('held lines keep the loudest of their own time span, also when looking back', async () => {
+  const { Held, Response, curve } = await import('../js/render.js');
+  const config = { rate: RATE, fftSize: 2048, decimations: 4, window: 'blackman-harris', hop: 960, smoothMs: 0, peaks: { minDb: -105, clarity: 16, max: 4, holdMs: 400 } };
+  const a = new KB.Analyzer(config), take = new Take(RATE), rows = [], peaks = [];
+  // A tone of one second, then silence.
+  a.process(Float32Array.from({ length: 9 * RATE }, (_, i) => (i > RATE && i < 2 * RATE ? 0.1 * Math.sin(2 * Math.PI * 1000 * i / RATE) : 0)), (b, p) => { rows.push(b.slice()); peaks.push(p); });
+  const flat = new Uint8Array(rows.length * a.layout.bins);
+  rows.forEach((r, i) => flat.set(r, i * a.layout.bins));
+  take.begin(1, 0, config);
+  take.addRows({ seg: 1, count: rows.length, rows: flat, peaks: peaks, marks: [] });
+  const view = { f0: 900, f1: 1100, linear: true }, held = new Held(), top = (t) => held.at(take, t, [1, 5, 20], 0.016).map((h) => Math.max(...curve(h, view, 400, 0)) > -30);
+  assert.deepEqual(top(1.8), [true, true, true]);
+  assert.deepEqual(top(4), [false, true, true]);
+  assert.deepEqual(top(8.5), [false, false, true]);
+  assert.deepEqual(top(4), [false, true, true]);
+  // The live line is a needle with its tip at 1000 Hz.
+  const c = curve(new Response().at(take, 1.8, 20), view, 400, 0), tip = c.indexOf(Math.max(...c));
+  assert.ok(Math.abs(900 + (tip + 0.5) / 2 - 1000) < 1.5, 'tip at ' + (900 + tip / 2));
+  assert.ok(c[tip] - c[tip - 100] > 50 && c[tip] - c[tip + 100] > 50, 'not steep enough');
+});

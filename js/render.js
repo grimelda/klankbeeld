@@ -172,9 +172,11 @@ export function paintBlock(canvas, take, view, t0, t1, lut, sharp) {
 /*
  * Level in dB for each of n positions across the view. With smoothing, the power
  * within a band of 1/octaves octave is added up, so noise does not depend on the
- * FFT size and a single tone keeps its level.
+ * FFT size and a single tone keeps its level. Without it every bin shows as it is,
+ * with a tone drawn to its true tip. `mean` takes the average of the band instead of
+ * its sum: a calm line at the height of the bare one.
  */
-export function curve(spectrum, view, n, octaves) {
+export function curve(spectrum, view, n, octaves, mean) {
   const layout = spectrum.layout, P = spectrum.power, bins = layout.bins, out = new Float32Array(n);
   const db = (p) => (p > 1e-13 ? 10 * Math.log10(p) : -130);
   if (!octaves) {
@@ -182,20 +184,22 @@ export function curve(spectrum, view, n, octaves) {
       const p0 = binAt(layout, freqAt(view, x / n)), p1 = binAt(layout, freqAt(view, (x + 1) / n));
       const lo = Math.ceil(p0), hi = Math.ceil(p1) - 1;
       if (hi >= lo) { let v = 0; for (let b = lo; b <= hi; b++) if (P[b] > v) v = P[b]; out[x] = db(v); } else {
-        const m = (p0 + p1) / 2, b = Math.min(bins - 2, Math.floor(m));
-        out[x] = db(P[b]) + (db(P[b + 1]) - db(P[b])) * (m - b);
+        // Zoomed in: a smooth line through the bins, which finds the tip between two.
+        const m = (p0 + p1) / 2, i = Math.max(1, Math.min(bins - 3, Math.floor(m))), u = Math.min(1, Math.max(0, m - i));
+        const a = db(P[i - 1]), b = db(P[i]), c = db(P[i + 1]), d = db(P[i + 2]);
+        out[x] = b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)));
       }
     }
     return out;
   }
   const sum = new Float64Array(bins + 1);
-  for (let b = 0; b < bins; b++) sum[b + 1] = sum[b] + P[b] / spectrum.noise / (1 + layout.blend[b]);
+  for (let b = 0; b < bins; b++) sum[b + 1] = sum[b] + (mean ? P[b] : P[b] / spectrum.noise / (1 + layout.blend[b]));
   const upTo = (p) => { const q = Math.min(bins - 1e-6, Math.max(0, p + 0.5)), i = Math.floor(q); return sum[i] + (sum[i + 1] - sum[i]) * (q - i); };
   const half = Math.pow(2, 0.5 / octaves);
   for (let x = 0; x < n; x++) {
     const f = freqAt(view, (x + 0.5) / n), mid = binAt(layout, f);
     const p0 = Math.min(binAt(layout, f / half), mid - 1.5), p1 = Math.max(binAt(layout, f * half), mid + 1.5);
-    out[x] = db(upTo(p1) - upTo(p0));
+    out[x] = db((upTo(p1) - upTo(p0)) / (mean ? p1 - p0 : 1));
   }
   return out;
 }
@@ -230,4 +234,58 @@ export class Response {
   }
 
   resetMax() { this.max = null; }
+}
+
+/*
+ * The loudest each frequency has been over the last seconds, for several time spans
+ * at once. Rows are kept as the loudest per block, so any moment is found quickly,
+ * also while looking back. A level that runs out falls down instead of jumping.
+ */
+export class Held {
+  constructor() { this.key = ''; this.blocks = new Map(); this.spans = []; }
+
+  // Returns one power spectrum for each span, in the order given.
+  at(take, t, spans, dt) {
+    const s = take.segAt(t);
+    if (!s || s.count <= s.first) return [];
+    const i = Take.rowIndex(s, t), bins = s.layout.bins, size = Math.max(1, Math.round(0.2 / s.dt)), now = Math.floor(i / size);
+    const key = [take.key, take.version, s.id, spans].join('/');
+    if (key !== this.key) {
+      this.key = key;
+      this.blocks.clear();
+      this.spans = spans.map(() => ({ block: -1, top: new Uint8Array(bins), shown: new Float32Array(bins), power: new Float64Array(bins) }));
+      this.i = -1;
+    }
+    const jump = this.i < 0 || i < this.i || i - this.i > 30;
+    this.i = i;
+    const current = this.loudest(s, now * size, i);
+    return this.spans.map((h, n) => {
+      if (h.block !== now) {
+        h.block = now;
+        h.top.fill(0);
+        for (let b = Math.max(Math.floor(s.first / size), now - Math.round(spans[n] / s.dt / size)); b < now; b++) {
+          let L = this.blocks.get(b);
+          if (!L) { L = this.loudest(s, b * size, (b + 1) * size - 1); this.blocks.set(b, L); }
+          for (let k = 0; k < bins; k++) if (L[k] > h.top[k]) h.top[k] = L[k];
+        }
+      }
+      const fall = jump ? 255 : 160 * dt; // in half dB
+      for (let k = 0; k < bins; k++) {
+        const v = Math.max(h.top[k], current[k], h.shown[k] - fall);
+        h.shown[k] = v;
+        h.power[k] = POWER[Math.round(v)];
+      }
+      if (this.blocks.size > 600) this.blocks.clear();
+      return { layout: s.layout, noise: s.noise, power: h.power };
+    });
+  }
+
+  loudest(s, from, to) {
+    const out = new Uint8Array(s.layout.bins);
+    for (let i = Math.max(s.first, from); i <= to; i++) {
+      const r = Take.row(s, i), A = r[0], o = r[1];
+      for (let k = 0; k < out.length; k++) if (A[o + k] > out[k]) out[k] = A[o + k];
+    }
+    return out;
+  }
 }

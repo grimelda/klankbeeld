@@ -7,7 +7,9 @@ Everything stays on your device.
 ## What it does
 
 - **Waterfall** with eleven colour palettes, drawn sharp, on a log-like colour curve that
-  clips nothing and never jumps. The response graph above it can be folded away.
+  clips nothing and never jumps.
+- **Response graph** that shows the bare, instant sound, where a note is a needle. Fainter
+  lines hold the loudest level of the last 1, 5 and 20 seconds.
 - **Exact frequency** with note, cents and level wherever you point.
 - **What stays**: steady hums, broad peaks and dips are found over 20 seconds and marked
   on the graph. Point at one to read its gain and Q.
