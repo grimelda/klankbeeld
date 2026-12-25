@@ -1,0 +1,49 @@
+import groovy.json.JsonSlurper
+
+plugins { id 'com.android.application' version '8.13.2' }
+
+// The version lives in package.json; the build number comes from the GitHub Action.
+def web = rootDir.parentFile
+def version = new JsonSlurper().parse(new File(web, 'package.json')).version
+def build = (System.getenv('BUILD_NUMBER') ?: '1') as int
+def keystore = System.getenv('KEYSTORE_FILE')
+
+// The app is the web page itself, copied in as it is.
+def pages = layout.buildDirectory.dir('web')
+def copyWeb = tasks.register('copyWeb', Sync) {
+    from(web) { include 'index.html', 'manifest.webmanifest', 'css/**', 'js/**', 'icons/**', 'vendor/**' }
+    into pages.map { it.dir('web') }
+}
+tasks.named('preBuild') { dependsOn copyWeb }
+
+android {
+    namespace 'io.github.grimelda.klankbeeld'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.github.grimelda.klankbeeld'
+        minSdk 29
+        targetSdk 36
+        versionCode build
+        versionName "$version ($build)"
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main.assets.srcDirs += pages.get().asFile
+    signingConfigs {
+        if (keystore) {
+            own {
+                storeFile file(keystore)
+                storeType 'PKCS12'
+                // Not a secret: the file itself is the secret, and it is never in the repository.
+                storePassword 'klankbeeld'
+                keyAlias 'klankbeeld'
+                keyPassword 'klankbeeld'
+            }
+        }
+    }
+    buildTypes {
+        release { signingConfig keystore ? signingConfigs.own : signingConfigs.debug }
+    }
+}
