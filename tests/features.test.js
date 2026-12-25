@@ -94,8 +94,8 @@ test('held lines keep the loudest of their own time span, also when looking back
   assert.ok(c[tip] - c[tip - 100] > 50 && c[tip] - c[tip + 100] > 50, 'not steep enough');
 });
 
-test('colour by pitch: black to white for every pitch, always lighter when louder, no jumps between pitches', () => {
-  const lut = makeLut(getPalette('spectrum'), { mid: -80, width: 16 });
+for (const id of ['viridis', 'plasma', 'spectrum']) test(id + ' by pitch: black to white for every pitch, always lighter when louder, no jumps between pitches', () => {
+  const lut = makeLut(getPalette(id), { mid: -80, width: 16 });
   const light = (v) => 0.2126 * Math.pow((v & 255) / 255, 2.2) + 0.7152 * Math.pow((v >> 8 & 255) / 255, 2.2) + 0.0722 * Math.pow((v >> 16 & 255) / 255, 2.2);
   for (let h = 0; h < HUES; h++) {
     const row = lut.subarray(h * LUT_SIZE, (h + 1) * LUT_SIZE);
@@ -114,4 +114,18 @@ test('every palette runs evenly from its silence to its peak', () => {
       assert.ok((p.light ? -step : step) > -0.002, p.name + ' turns back at ' + x.toFixed(2));
     }
   });
+});
+
+test('smoothing never reaches the raw line or the highest level', async () => {
+  const { Response } = await import('../js/render.js');
+  const loud = 200, bins = 4, rows = [0, loud, 0, 0].map((v) => new Uint8Array(bins).fill(v));
+  const seg = { id: 1, t0: 0, dt: 0.02, first: 0, count: 4, noise: 1, layout: { bins: bins } };
+  const { Take } = await import('../js/take.js'), row = Take.row, index = Take.rowIndex;
+  Take.row = (s, i) => [rows[i], 0]; Take.rowIndex = (s, t) => Math.round(t / 0.02);
+  try {
+    const take = { key: 'a', version: 1, segAt: () => seg }, r = new Response();
+    let now;
+    for (let i = 0; i < 4; i++) now = r.at(take, i * 0.02, 1000);
+    assert.ok(now.max[0] > 1000 * now.bare[0] && now.power[0] > now.bare[0] && now.power[0] < now.max[0] / 5);
+  } finally { Take.row = row; Take.rowIndex = index; }
 });

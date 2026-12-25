@@ -236,10 +236,16 @@ export class Response {
     for (let k = from; k <= i; k++) {
       const r = Take.row(s, k), A = r[0], o = r[1];
       for (let b = 0; b < bins; b++) P[b] = P[b] * a + POWER[A[o + b]] * (1 - a);
-      if (!this.max) this.max = Float64Array.from(P); else for (let b = 0; b < bins; b++) if (P[b] > this.max[b]) this.max[b] = P[b];
+      // The highest ever is taken from the raw sound, never from the calm line.
+      if (!this.max) this.max = new Float64Array(bins);
+      for (let b = 0; b < bins; b++) { const v = POWER[A[o + b]]; if (v > this.max[b]) this.max[b] = v; }
     }
     this.i = i;
-    return { layout: s.layout, noise: s.noise, power: P, max: this.max };
+    if (!this.bare || this.bare.length !== bins) this.bare = new Float64Array(bins);
+    const r = Take.row(s, i);
+    for (let b = 0; b < bins; b++) this.bare[b] = POWER[r[0][r[1] + b]];
+    // power is the calm version, bare the sound of this very moment.
+    return { layout: s.layout, noise: s.noise, power: P, bare: this.bare, max: this.max };
   }
 
   resetMax() { this.max = null; }
@@ -257,7 +263,7 @@ export class Held {
   at(take, t, spans, dt) {
     const s = take.segAt(t);
     if (!s || s.count <= s.first) return [];
-    const i = Take.rowIndex(s, t), bins = s.layout.bins, size = Math.max(1, Math.round(0.2 / s.dt)), now = Math.floor(i / size);
+    const i = Take.rowIndex(s, t), bins = s.layout.bins, size = Math.max(1, Math.round(0.5 / s.dt)), now = Math.floor(i / size);
     const key = [take.key, take.version, s.id, spans].join('/');
     if (key !== this.key) {
       this.key = key;
@@ -284,7 +290,7 @@ export class Held {
         h.shown[k] = v;
         h.power[k] = POWER[Math.round(v)];
       }
-      if (this.blocks.size > 600) this.blocks.clear();
+      if (this.blocks.size > 900) this.blocks.clear();
       return { layout: s.layout, noise: s.noise, power: h.power };
     });
   }

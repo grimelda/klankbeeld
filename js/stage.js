@@ -18,7 +18,7 @@ const KB = self.KB;
 const NEWEST_LEFT = true;
 const AXIS = 22, SIDE_AXIS = 36;
 // Lines at the loudest level of these spans; the last is the highest ever.
-const HELD_SECONDS = [1, 5, 20], HELD_ALPHA = [0.6, 0.36, 0.2, 0.2];
+const HELD_SECONDS = [3, 20, 120], HELD_ALPHA = [0.6, 0.36, 0.2, 0.2];
 const STEADY_SECONDS = 20;       // how far back hums, peaks and dips are looked for
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
 
@@ -37,8 +37,8 @@ export function centsMark(c) {
   const r = Math.round(c);
   return Math.abs(r) < 3 ? '' : (r > 0 ? '♯' : '♭') + Math.abs(r);
 }
-// Notes fade as they get further out of tune, down to 30% halfway to the next one.
-export const inTune = (c) => 1 - 0.7 * Math.min(1, Math.abs(c) / 50);
+// How full a note is drawn: solid in tune, only its outline halfway to the next one.
+export const inTune = (c) => (Math.abs(c) < 3 ? 1 : Math.pow(1 - Math.min(1, Math.abs(c) / 50), 1.3));
 export function formatDb(v, sign) {
   const r = Math.round(v);
   return (r < 0 ? '−' : sign && r > 0 ? '+' : '') + Math.abs(r) + ' dB';
@@ -125,6 +125,24 @@ export class Stage {
       this.setRange(start.f0 * k, start.f1 * k);
     }
   }
+  /*
+   * Dragging the axis itself: the frequency that was grabbed stays under the pointer.
+   * The middle moves the axis, the outer fifths stretch that end. Where the axis can
+   * go no further it stretches too, so a drag always does something.
+   */
+  dragAxis(start, from, to) {
+    const linear = S.scale === 'linear', u = linear ? (f) => f : Math.log, f = linear ? (v) => v : Math.exp;
+    const lo = u(this.minFreq()), hi = u(this.maxFreq());
+    let a = u(Math.max(this.minFreq(), start.f0)), b = u(start.f1);
+    const g = a + (b - a) * from, x = Math.min(0.98, Math.max(0.02, to));
+    const upper = () => { b = a + (g - a) / x; }, lower = () => { a = b - (b - g) / (1 - x); };
+    if (from > 0.8) upper(); else if (from < 0.2) lower(); else {
+      const d = (b - a) * (from - x);
+      a += d; b += d;
+      if (a < lo) { a = lo; upper(); } else if (b > hi) { b = hi; lower(); }
+    }
+    this.setRange(f(Math.max(lo, a)), f(Math.min(hi, b)));
+  }
   // Zooms by k (above 1 is out) around position x, from 0 to 1.
   zoomFrom(start, x, k) {
     const f = freqAt({ f0: start.f0, f1: start.f1, linear: S.scale === 'linear' }, x);
@@ -142,7 +160,10 @@ export class Stage {
   }
 
   // Names and lines take the colour of their pitch where the palette has one.
-  noteColour(f, x) { return this.palette.byPitch ? css(pitchColour(this.palette, f, x || 0.86)) : this.palette.note; }
+  noteColour(f, x, alpha) {
+    if (this.palette.byPitch) return css(pitchColour(this.palette, f, x || 0.86), alpha);
+    return alpha === undefined ? this.palette.note : this.palette.note + ('0' + Math.round(alpha * 255).toString(16)).slice(-2);
+  }
   lineStyle(ctx, x) {
     if (!this.palette.byPitch) return css(colourAt(this.palette, x));
     const g = ctx.createLinearGradient(0, 0, this.W, 0);
@@ -259,27 +280,30 @@ export class Stage {
   }
 
   /*
-   * A note as musicians write it: bold coloured letter, small octave below, cents
-   * above. Returns the width; with alpha 0 it only measures.
+   * A note as musicians write it: bold letter, small octave below, cents above. The
+   * letter is an outline that fills with colour the closer it is to being in tune. Returns the width; with alpha 0 it only measures.
    */
   noteText(ctx, note, x, y, alpha, size, over) {
     const colour = alpha > 0 ? this.noteColour(S.a4 * Math.pow(2, (note.midi - 69) / 12), over ? 0.95 : 0.86) : '';
     const mark = centsMark(note.cents), small = Math.round(size * 0.72);
-    const part = (s, weight, px, at, dy) => {
+    const part = (s, weight, px, at, dy, fill) => {
       ctx.font = weight + ' ' + px + 'px ' + FONT;
       const w = ctx.measureText(s).width;
       if (alpha > 0) {
         ctx.lineJoin = 'round'; ctx.lineWidth = over ? 3.5 : 2; ctx.strokeStyle = this.halo; ctx.strokeText(s, at, y + dy);
-        ctx.fillStyle = colour; ctx.fillText(s, at, y + dy);
+        ctx.fillStyle = ctx.strokeStyle = colour;
+        if (fill < 1) { ctx.lineWidth = 0.9; ctx.strokeText(s, at, y + dy); ctx.globalAlpha = alpha * fill; }
+        ctx.fillText(s, at, y + dy);
+        ctx.globalAlpha = alpha;
       }
       return w;
     };
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    const letter = part(note.letter, 700, size, x, 0) + 0.5;
-    const octave = part(String(note.octave), 400, small, x + letter, size * 0.32);
-    const cents = mark ? part(mark, 400, small, x + letter + 1, -size * 0.38) : 0;
+    const letter = part(note.letter, 700, size, x, 0, inTune(note.cents)) + 0.5;
+    const octave = part(String(note.octave), 400, small, x + letter, size * 0.32, 1);
+    const cents = mark ? part(mark, 400, small, x + letter + 1, -size * 0.38, 1) : 0;
     ctx.restore();
     return letter + Math.max(octave, cents + 1);
   }
@@ -373,10 +397,12 @@ export class Stage {
     const H = this.graphH, W = this.W, view = this.view, diff = this.difference && this.pins.length > 0;
     // As fine as the screen can show: a note is a needle, not a hill.
     const now = this.response.at(this.take, this.t, S.graphMs), n = Math.max(2, Math.floor(W * this.dpr));
-    const main = now && !diff ? curve(now, view, n, S.octaves) : null;
+    // The raw sound of this moment is always there; smoothing only adds a line on top.
+    const main = now && !diff ? curve({ layout: now.layout, noise: now.noise, power: now.bare }, view, n, 0) : null;
+    const calm = main && (S.octaves || S.graphMs) ? curve(now, view, n, S.octaves, true) : null;
     const held = main && S.held !== 'off' ? this.held.at(this.take, this.t, HELD_SECONDS, dt) : [];
     if (main && S.held === 'ever' && now.max) held.push({ layout: now.layout, noise: now.noise, power: now.max });
-    const lines = held.map((h) => curve(h, view, n, S.octaves));
+    const lines = held.map((h) => curve(h, view, n, 0));
     this.curveNow = main;
     if (main) {
       // Nothing may leave through the top: make room at once, give it back slowly.
@@ -417,13 +443,13 @@ export class Stage {
       for (let x = 0; x < n; x++) { const y = Math.min(H + 4, Math.max(-4, this.gy(c[x] + (to || 0), scale))); if (x) ctx.lineTo((x + 0.5) / n * W, y); else ctx.moveTo(0, y); }
     };
     const stroke = (colour, width) => { ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.lineJoin = 'round'; ctx.stroke(); };
-    const curves = this.pins.map((p) => ({ colour: p.colour, c: curve(p.average, view, n, S.octaves), shift: this.pins[0].loudness - p.loudness }));
+    const curves = this.pins.map((p) => ({ colour: p.colour, c: curve(p.average, view, n, S.octaves, true), shift: this.pins[0].loudness - p.loudness }));
 
     if (diff) {
       // Two pinned sections: the second minus the first. One: the live sound minus it.
       const a = curves[0];
       let b = curves[1];
-      if (!b && now) b = { colour: this.line, c: curve(now, view, n, S.octaves), shift: this.pins[0].loudness - loudness(now) };
+      if (!b && now) b = { colour: this.line, c: curve(now, view, n, S.octaves, true), shift: this.pins[0].loudness - loudness(now) };
       if (b) { path(b.c.map((v, i) => v + b.shift - a.c[i])); stroke(b.colour, 1.5); }
       ctx.restore();
       return;
@@ -438,14 +464,12 @@ export class Stage {
       for (let i = lines.length - 1; i >= 0; i--) { path(lines[i]); ctx.globalAlpha = HELD_ALPHA[i]; stroke(soft, 1); }
       ctx.globalAlpha = 1;
       curves.forEach((p) => { path(p.c, p.shift); stroke(p.colour, 1.25); });
-      path(main); stroke(bright, S.octaves ? 1.25 : 1);
+      path(main); ctx.globalAlpha = calm ? 0.45 : 1; stroke(bright, 1); ctx.globalAlpha = 1;
+      if (calm) { path(calm); stroke(this.lineStyle(ctx, 0.95), 1.75); }
       if (S.steady && this.average && this.steady.list.length) {
-        // Without smoothing the slow line follows the shape only, at the same height.
-        const slow = curve(asPower(this.average), view, n, S.octaves || 12, !S.octaves);
-        if (S.octaves) { ctx.setLineDash([2, 3]); path(slow); stroke(`rgba(${this.ink},${0.4 * S.strength})`, 1); ctx.setLineDash([]); }
+        const slow = curve(asPower(this.average), view, n, 12, true);
         this.drawSteady(ctx, (x, item) => {
           const at = Math.min(n - 1, Math.max(0, Math.floor(x / W * n)));
-          if (S.octaves) return this.gy(slow[at], scale);
           // The bare line dances around its average; labels stay clear of it.
           if (item.kind === 'hum') return this.gy(item.db, scale);
           return this.gy(slow[at] + (item.kind === 'dip' ? -16 : 13), scale);
@@ -515,7 +539,7 @@ export class Stage {
       if (m.n > 1 || used.some((u) => Math.abs(u - x) < 34)) return; // overtones speak for themselves
       used.push(x);
       const note = KB.note(m.f, S.a4);
-      const p = this.spot(x, y), alpha = Math.min(1, S.strength * 1.4) * inTune(note.cents);
+      const p = this.spot(x, y), alpha = Math.min(1, S.strength * 1.4);
       this.flat(ctx);
       // Beside an upright needle, above a lying one.
       if (this.side) this.noteText(ctx, note, NEWEST_LEFT ? Math.max(5, p.x + 2) : Math.min(p.x, this.H - 2) - this.noteText(ctx, note, 0, 0, 0, 14), Math.max(14, p.y - 13), alpha, 14);
@@ -540,7 +564,7 @@ export class Stage {
       if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return;
       boxes.push(box);
       this.flat(ctx);
-      this.noteText(ctx, n, left, p.y, Math.min(1, S.strength * 1.4) * inTune(n.cents), 13, true);
+      this.noteText(ctx, n, left, p.y, Math.min(1, S.strength * 1.4), 13, true);
       this.turned(ctx);
     });
   }
@@ -610,7 +634,7 @@ export class Stage {
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     const put = (s, at, dy, weight, alpha) => { ctx.font = weight + ' 12px ' + FONT; ctx.fillStyle = `rgba(${this.ink},${alpha})`; ctx.fillText(s, x + 8 + at, y + dy); };
     put(r.hz, 0, 13, 600, 1);
-    if (r.note) this.noteText(ctx, r.note, x + 8 + noteAt, y + 13, inTune(r.note.cents), 13);
+    if (r.note) this.noteText(ctx, r.note, x + 8 + noteAt, y + 13, 1, 13);
     if (r.db) put(r.db, dbAt, 13, 500, 0.85);
     if (r.more) put(r.more, 0, 31, 500, 0.75);
   }

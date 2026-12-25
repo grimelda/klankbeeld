@@ -219,7 +219,7 @@ export async function save(what, format, progress) {
   const title = what.title || name.replace(/^Klankbeeld /, '');
   const notes = {
     app: 'Klankbeeld', version: 1, title: what.title || '', started: what.started.toISOString(), bookmarks: what.bookmarks || [],
-    settings: ['fftSize', 'decimations', 'window', 'interval', 'smoothMs', 'octaves', 'scale', 'a4', 'palette'].reduce((o, k) => { o[k] = settings[k]; return o; }, {})
+    settings: ['fftSize', 'decimations', 'window', 'interval', 'octaves', 'scale', 'a4', 'palette'].reduce((o, k) => { o[k] = settings[k]; return o; }, {})
   };
   const d = what.started, caption = d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + '  ' + two(d.getHours()) + ':' + two(d.getMinutes()) + '  ' + stamp(seconds) + 's';
   const picture = (w, h) => drawPicture(src, { width: w, height: h, title: title, caption: caption }, (p) => progress('Drawing the waterfall', p));

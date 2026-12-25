@@ -5,11 +5,13 @@
  */
 
 export const PALETTES = [
-  // The two well-known scales of matplotlib (public domain, CC0), on a black silence and with a white peak.
-  // They are bright by nature; deep keeps quiet sound in their dark end.
-  { id: 'plasma', name: 'Plasma', deep: 1.7, note: '#8ff0e6', stops: ['#020106', '#0d0887', '#43039e', '#6a00a8', '#8f0da4', '#b12a90', '#cc4778', '#e16462', '#f1834c', '#fca636', '#fcce25', '#f0f921', '#fffff2'] },
-  { id: 'viridis', name: 'Viridis', deep: 1.7, note: '#ffb3a1', stops: ['#030106', '#440154', '#482576', '#414487', '#355f8d', '#2a788e', '#21918c', '#22a884', '#42be71', '#7ad151', '#bddf26', '#fde725', '#fffff2'] },
-  // Here the colour follows the pitch; the stops only dress the buttons and lines.
+  // In the first three the colour follows the pitch: low notes take the start of `pitch`,
+  // high notes the end. The stops only dress the buttons. Viridis and Plasma are the scales
+  // of matplotlib (public domain, CC0).
+  { id: 'viridis', name: 'Viridis', byPitch: true, note: '#ffffff', pitch: ['#440154', '#482576', '#414487', '#355f8d', '#2a788e', '#21918c', '#22a884', '#42be71', '#7ad151', '#bddf26', '#fde725'],
+    stops: ['#030106', '#440154', '#482576', '#414487', '#355f8d', '#2a788e', '#21918c', '#22a884', '#42be71', '#7ad151', '#bddf26', '#fde725', '#fffff2'] },
+  { id: 'plasma', name: 'Plasma', byPitch: true, note: '#ffffff', pitch: ['#0d0887', '#43039e', '#6a00a8', '#8f0da4', '#b12a90', '#cc4778', '#e16462', '#f1834c', '#fca636', '#fcce25', '#f0f921'],
+    stops: ['#020106', '#0d0887', '#43039e', '#6a00a8', '#8f0da4', '#b12a90', '#cc4778', '#e16462', '#f1834c', '#fca636', '#fcce25', '#f0f921', '#fffff2'] },
   { id: 'spectrum', name: 'Synesthesia', note: '#ffffff', byPitch: true, stops: ['#020206', '#12123a', '#2b3fa8', '#4b8cf2', '#9fd8f5', '#ffffff'] },
   { id: 'deep-water', name: 'Deep water', note: '#ffb870', stops: ['#04070e', '#0a1c36', '#0d4562', '#1b8488', '#7acbab', '#f4f7dc'] },
   { id: 'ember', name: 'Ember', note: '#86dcea', stops: ['#090506', '#320c1c', '#80182c', '#d04e2b', '#f4a347', '#fff2d2'] },
@@ -99,31 +101,44 @@ const inside = (L, a, b) => {
 };
 
 const STEPS = 256;
-let wheel = null;
+const wheels = {};
+
+// The strongest colour the screen can show at lightness L in a given direction.
+function strongest(L, ca, sa) {
+  let lo = 0, hi = 0.4;
+  for (let k = 0; k < 11; k++) { const c = (lo + hi) / 2; if (L > 0.01 && inside(L, c * ca, c * sa)) lo = c; else hi = c; }
+  return lo;
+}
 
 /*
- * For each hue a path from black, through its fullest colour, to white. Lightness
- * rises all the way, so louder is always lighter, whatever the pitch.
+ * For each pitch a path from black, through its own colour, to white. Lightness
+ * rises all the way, so louder is always lighter, whatever the pitch. Dark colours
+ * are lifted part of the way to an even lightness, or loud bass would stay dark.
  */
-function pitchColours() {
-  if (wheel) return wheel;
-  wheel = new Uint8Array(HUES * STEPS * 3);
+function pitchColours(palette) {
+  if (wheels[palette.id]) return wheels[palette.id];
+  const wheel = wheels[palette.id] = new Uint8Array(HUES * STEPS * 3), labs = palette.pitch && palette.pitch.map(hexToLab);
+  const between = (list, h) => { const w = h / (HUES - 1) * (list.length - 1), i = Math.min(list.length - 2, Math.floor(w)); return [list[i], list[i + 1], w - i]; };
   for (let h = 0; h < HUES; h++) {
-    const w = h / (HUES - 1) * (WHEEL.length - 1), i = Math.min(WHEEL.length - 2, Math.floor(w)), angle = (WHEEL[i] + (WHEEL[i + 1] - WHEEL[i]) * (w - i)) * Math.PI / 180;
-    const ca = Math.cos(angle), sa = Math.sin(angle);
-    const most = (L) => { let lo = 0, hi = 0.4; for (let k = 0; k < 11; k++) { const c = (lo + hi) / 2; if (L > 0.01 && inside(L, c * ca, c * sa)) lo = c; else hi = c; } return lo; };
-    // The lightness at which this hue is at its fullest: dark for blue, light for yellow.
-    let full = 0.5, chroma = 0;
+    let angle, middle, own = 0;
     const limit = [];
-    for (let k = 0; k <= 40; k++) { const c = most(k / 40); limit.push(c); if (c > chroma) { chroma = c; full = k / 40; } }
-    const middle = 0.6 + 0.45 * (full - 0.6);
+    if (labs) {
+      const [p, q, t] = between(labs, h), L = p[0] + (q[0] - p[0]) * t, A = p[1] + (q[1] - p[1]) * t, B = p[2] + (q[2] - p[2]) * t;
+      angle = Math.atan2(B, A);
+      middle = 0.64 + 0.5 * (L - 0.64);
+      own = Math.hypot(A, B) * Math.max(1, middle / L); // as saturated as the original
+    } else { const [p, q, t] = between(WHEEL, h); angle = (p + (q - p) * t) * Math.PI / 180; }
+    const ca = Math.cos(angle), sa = Math.sin(angle);
+    let full = 0.5, chroma = 0;
+    for (let k = 0; k <= 40; k++) { const c = strongest(k / 40, ca, sa); limit.push(c); if (c > chroma) { chroma = c; full = k / 40; } }
+    if (!labs) middle = 0.6 + 0.45 * (full - 0.6);
     for (let n = 0; n < STEPS; n++) {
       // White is kept for the loudest quarter.
       const x = n / (STEPS - 1), over = Math.max(0, (x - 0.76) / 0.24);
       const L = over ? middle + (1 - middle) * over : 0.06 + (middle - 0.06) * Math.pow(x / 0.76, 1.15);
       const at = Math.min(39.999, L * 40), room = limit[Math.floor(at)] * (1 - at % 1) + limit[Math.floor(at) + 1] * (at % 1);
-      const c = room * 0.88 * Math.min(1, 0.45 + x) * (1 - 0.25 * over), rgb = labToRgb(L, c * ca, c * sa);
-      wheel.set(rgb, (h * STEPS + n) * 3);
+      const c = labs ? Math.min(room, own * Math.min(1, L / middle) * (1 - over)) : room * 0.88 * Math.min(1, 0.45 + x) * (1 - 0.25 * over);
+      wheel.set(labToRgb(L, c * ca, c * sa), (h * STEPS + n) * 3);
     }
   }
   // The screen's range has a sharp corner at blue; averaging neighbours rounds it off.
@@ -140,7 +155,7 @@ function pitchColours() {
 export function pitchColour(palette, f, x) {
   if (!palette.byPitch) return colourAt(palette, x);
   const at = (hueOf(f) * STEPS + Math.round(x * (STEPS - 1))) * 3;
-  return Array.from(pitchColours().subarray(at, at + 3));
+  return Array.from(pitchColours(palette).subarray(at, at + 3));
 }
 
 /*
@@ -148,10 +163,10 @@ export function pitchColour(palette, f, x) {
  * colour by pitch it holds one row of LUT_SIZE for each hue, otherwise just one.
  */
 export function makeLut(palette, look) {
-  const hues = palette.byPitch ? HUES : 1, lut = new Uint32Array(LUT_SIZE * hues), all = hues > 1 ? pitchColours() : null;
+  const hues = palette.byPitch ? HUES : 1, lut = new Uint32Array(LUT_SIZE * hues), all = hues > 1 ? pitchColours(palette) : null;
   for (let i = 0; i < LUT_SIZE; i++) {
     const x = tone(MIN - MIN * i / (LUT_SIZE - 1), look);
-    if (!all) { const c = colourAt(palette, Math.pow(x, palette.deep || 1)); lut[i] = (255 << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0; continue; }
+    if (!all) { const c = colourAt(palette, x); lut[i] = (255 << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0; continue; }
     const p = x * (STEPS - 1), n = Math.min(STEPS - 2, Math.floor(p)), u = p - n;
     for (let h = 0; h < hues; h++) {
       const o = (h * STEPS + n) * 3, mix = (k) => Math.round(all[o + k] + (all[o + k + 3] - all[o + k]) * u);

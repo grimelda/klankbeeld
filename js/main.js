@@ -705,12 +705,14 @@ function updateTuner(now) {
   const note = $('tuner-note');
   if (note.dataset.name !== n.name) {
     note.dataset.name = n.name;
-    note.textContent = n.letter;
+    note.textContent = '';
+    note.appendChild(el('b', {}, [n.letter]));
     note.appendChild(el('span', {}, [el('sup'), el('sub', {}, [String(n.octave)])]));
   }
   note.querySelector('sup').textContent = centsMark(n.cents);
-  note.style.opacity = inTune(n.cents);
+  // An outline that fills with colour towards the exact note.
   note.style.color = stage.noteColour(n.f);
+  note.querySelector('b').style.webkitTextFillColor = inTune(n.cents) === 1 ? '' : stage.noteColour(n.f, 0, inTune(n.cents));
   $('tuner-needle').style.left = 50 + n.cents + '%';
   $('tuner-text').textContent = formatHz(n.f, true);
 }
@@ -736,7 +738,7 @@ function fitBrightness() {
 }
 
 function settingsText() {
-  return JSON.stringify({ app: 'Klankbeeld settings', version: '1.1', settings: exportSettings(), view: { f0: Math.round(stage.f0), f1: Math.round(stage.f1) },
+  return JSON.stringify({ app: 'Klankbeeld settings', version: '1.2', settings: exportSettings(), view: { f0: Math.round(stage.f0), f1: Math.round(stage.f1) },
     screen: { width: innerWidth, height: innerHeight, scale: window.devicePixelRatio }, sound: { rate: info().rate }, browser: navigator.userAgent }, null, 2);
 }
 function saveSettings() { download(new Blob([settingsText()], { type: 'application/json' }), fileName(new Date(), 'settings') + '.json'); }
@@ -804,7 +806,7 @@ tapAndHold($('legend'), () => cycle('octaves'), () => openSettings('octaves'));
 const onPicture = (e) => { const b = $('stage').getBoundingClientRect(); return stage.place(e.clientX - b.left, e.clientY - b.top); };
 
 /*
- * The axes are handles. o: { start(event), move(du, dv, from), tap, reset }.
+ * The axes are handles. o: { start(event), move(du, dv, from), reset }.
  * A double tap goes back to the normal range.
  */
 function handle(node, o) {
@@ -820,7 +822,7 @@ function handle(node, o) {
   node.addEventListener('click', () => {
     if (moved) { moved = false; return; }
     const now = performance.now();
-    if (now - last < 350 && o.reset) { o.reset(); last = 0; } else { last = now; if (o.tap) o.tap(); }
+    if (now - last < 350) { o.reset(); last = 0; } else last = now;
   });
   node.addEventListener('keydown', (e) => {
     const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
@@ -841,10 +843,9 @@ handle($('axis-hz'), {
   start: (e) => ({ f0: stage.f0, f1: stage.f1, at: e ? onPicture(e).x / stage.W : 0.5, way: '' }),
   move: (dx, dy, from) => {
     if (!from.way) from.way = Math.abs(dx) >= Math.abs(dy) ? 'pan' : 'zoom';
-    if (from.way === 'pan') stage.panFrom(from, -dx / stage.W); else stage.zoomFrom(from, from.at, Math.exp(-dy / 120));
+    if (from.way === 'pan') stage.dragAxis(from, from.at, from.at + dx / stage.W); else stage.zoomFrom(from, from.at, Math.exp(-dy / 120));
   },
-  tap: () => toast(cycle('scale'), 900),
-  reset: () => { cycle('scale'); cycle('scale'); stage.resetRange(); } // undoes the first tap
+  reset: () => stage.resetRange()
 });
 handle($('axis-time'), {
   // The moment that was grabbed stays under the pointer.
@@ -853,7 +854,7 @@ handle($('axis-time'), {
   reset: () => change({ span: defaultOf('span') })
 });
 
-// The edge of the graph: drag to resize, all the way up or a tap to fold.
+// The edge of the graph: drag to resize, or all the way up to fold.
 (() => {
   const d = $('divider');
   let from = null, moved = false;
@@ -867,7 +868,6 @@ handle($('axis-time'), {
     if (h < 40) change({ graph: false }); else change({ graph: true, graphSize: Math.min(0.7, Math.max(0.1, h / stage.H)) });
   });
   ['pointerup', 'pointercancel'].forEach((n) => d.addEventListener(n, () => { from = null; }));
-  d.addEventListener('click', () => { if (!moved) change({ graph: !S.graph }); });
 })();
 
 document.addEventListener('keydown', (e) => {
