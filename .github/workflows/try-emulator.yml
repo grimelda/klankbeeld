@@ -1,0 +1,28 @@
+name: Try on emulator (temporary)
+on: { push: { branches: ['claude/project-thread-iuzv2c'] } }
+permissions: { contents: read }
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { api: [31, 36] } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - run: |
+          git config user.name x; git config user.email x@x
+          git merge --no-edit origin/claude/project-thread-6ozcj6
+          cd android && ./gradlew --no-daemon --console=plain assembleDebug assembleRelease
+          ls -l build/outputs/apk/*/*.apk; unzip -l build/outputs/apk/release/*.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_3a
+          script: bash .github/try.sh ${{ matrix.api }}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: 'shots-${{ matrix.api }}', path: shots }
