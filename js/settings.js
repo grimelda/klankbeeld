@@ -1,7 +1,7 @@
 /* Every setting, its explanation, and where it is kept between visits. */
 import { t } from './i18n.js';
 
-export const VERSION = '1.6'; // the same as in package.json and sw.js; a test checks it
+export const VERSION = '1.7'; // the same as in package.json and sw.js; a test checks it
 
 const hz = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' Hz';
 const ms = (v) => (v >= 1000 ? (v / 1000).toFixed(1) + ' s' : Math.round(v) + ' ms');

@@ -22,7 +22,7 @@ const SHAPE_SECONDS = 20;        // how far back broad peaks and dips are looked
 const BAND = 13;                  // width of the highlighter under the cursor
 const HUM_SECONDS = [20, 120];   // steady tones: the time on screen, within these limits
 const CLEAR = 13;                // pixels between the graph and a label above it
-const CORNER = { w: 288, h: 52 }; // the buttons at the bottom right
+const CORNER = { w: 288, h: 52 }; // the buttons at the bottom right of a wide screen
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
 
 // The middle and width of the colour curve in dB. Live sound uses a fixed one, so
@@ -594,7 +594,7 @@ export class Stage {
    * stack behind them.
    */
   drawHums(ctx) {
-    const boxes = [], side = this.side, wide = side ? this.H : this.W, high = side ? this.W : this.H;
+    const boxes = [], side = this.side;
     this.standing().forEach((x) => {
       const at = xAt(this.view, x.f) * this.W;
       if (at < 2 || at > this.W - 2) return;
@@ -604,7 +604,7 @@ export class Stage {
       for (let row = 0; row < 3; row++) {
         let v = this.H - 5 - hv - row * (side ? 46 : 24);
         const p = this.spot(mid, v);
-        if (p.x + (side ? hv : hu) > wide - CORNER.w && p.y + 7 > high - CORNER.h) v -= side ? CORNER.w : CORNER.h - 4;
+        if (side && p.x + hv > this.H - CORNER.w && p.y + 7 > this.W - CORNER.h) v -= CORNER.w;
         const box = [mid - hu - 2, v - hv - 11, mid + hu + 2, v + hv + 1];
         if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
         boxes.push(box);

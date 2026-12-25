@@ -3,7 +3,7 @@
  * server on every load: the browser's own ten-minute cache could otherwise mix the files
  * of two versions.
  */
-const CACHE = 'klankbeeld-1.6';
+const CACHE = 'klankbeeld-1.7';
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
   'js/main.js', 'js/i18n.js', 'js/ui.js', 'js/settings.js', 'js/palettes.js', 'js/take.js', 'js/render.js', 'js/features.js', 'js/stage.js', 'js/audio.js', 'js/files.js',
   'js/dsp.js', 'js/analysis-worker.js', 'js/encode-worker.js', 'js/capture-worklet.js', 'vendor/WasmMediaEncoder.min.js', 'vendor/mp3.wasm'];

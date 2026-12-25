@@ -134,6 +134,7 @@ onChange((ids) => {
   if (has('language')) applyLanguage();
   if (has('palette')) applyPalette();
   if (has('graph') || has('graphSize') || has('clean')) stage.layout();
+  if (has('hums')) placeControls();
   if (has('clean')) document.body.classList.toggle('clean', S.clean);
   if (has('scale') && stage.take) {
     const whole = stage.f0 <= stage.minFreq() + 21 && stage.f1 >= stage.maxFreq() * 0.99;
@@ -804,6 +805,7 @@ function placeControls() {
   const edge = Math.max(stage.spot(0, 0).x, stage.spot(0, g).x);
   ['chips', 'reset-max'].forEach((id) => { $(id).style.right = stage.side ? H - edge + 8 + 'px' : ''; });
   $('compare').style.left = stage.side ? edge - g + 8 + 'px' : '';
+  $('corner').style.maxHeight = stage.side ? '' : Math.max(42, stage.wfH - (S.hums ? 62 : 12)) + 'px';
   updateLabels();
 }
 
