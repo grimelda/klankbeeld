@@ -64,6 +64,7 @@ export class Stage {
     this.waterfall = new Waterfall();
     this.take = null;
     this.live = false;           // is this take still growing?
+    this.covered = 0;            // how much of the far end lies under the tuner
     this.t = 0;                  // the moment at the top of the waterfall
     this.follow = true;          // keep rolling with the newest sound (or the playhead)
     this.behind = 0;             // seconds looked back, while it rolls on
@@ -399,7 +400,7 @@ export class Stage {
   drawTimes(ctx) {
     const step = [0.5, 1, 2, 5, 10, 20, 30].find((s) => S.span / s <= (this.side ? 10 : 6)) || 30;
     const from = this.timeAt(this.H), to = this.t, room = this.side ? 26 : 14;
-    const shown = (v) => v > this.wfTop + room && v < this.H - (S.hums ? (this.side ? 60 : 30) : this.side ? 18 : 8);
+    const shown = (v) => v > this.wfTop + room && v < this.H - this.covered - (S.hums ? (this.side ? 60 : 30) : this.side ? 18 : 8);
     if (this.live) {
       // Live: seconds ago. A file: its own clock.
       const now = this.take.end;
@@ -683,7 +684,8 @@ export class Stage {
       items.push({ x: x, at: at, s: s, half: side ? 7.5 : w / 2 + 4, rank: 100 - i });
     });
     // On a wide screen the buttons have the corner of the lowest notes.
-    const long = side ? 26 : 12, edge = this.H - 4;
+    const long = side ? 26 : 12, edge = this.H - 4 - this.covered;
+    if (edge < this.wfTop + 60) return;
     this.spread(items, side ? CORNER.h + 4 : 2, this.W - 2).forEach((i) => {
       const x = i.x, g = this.glide('edge' + x.kind + x.id, { aside: i.mid - i.at }), mid = i.at + g.aside, alpha = g.show * x.alpha * a, p = this.spot(mid, edge - long / 2), v = edge - long - LEAD;
       this.points.push({ x: i.at, item: x, edge: true });
@@ -720,7 +722,7 @@ export class Stage {
     const list = [];
     for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) list.push({ id: p[i], f: p[i + 1], db: p[i + 2], n: p[i + 5] });
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-    const used = [];
+    const used = [], boxes = [];
     list.sort((a, b) => a.n - b.n || a.f - b.f).forEach((m) => {
       const x = xAt(this.view, m.f) * this.W;
       if (x < 0 || x > this.W || m.f > 8500 || this.isHum(m.f, m.db)) return;
@@ -741,9 +743,14 @@ export class Stage {
         left = NEWEST_LEFT ? p.x - CLEAR - all : p.x + CLEAR; top = p.y;
         if (left < 5 || left + all > this.H - 2) { left = NEWEST_LEFT ? 5 : this.H - 2 - all; top = Math.max(14, p.y - 15); }
       } else if (top < 11) { top = 11; left = p.x + 12 + all > this.W ? p.x - 12 - all : p.x + 12; }
+      // Never over another label: then the note alone, or nothing.
+      const free = (from) => !boxes.some((b) => from < b[1] && left + all + 5 > b[0] && Math.abs(top - b[2]) < 17), full = free(left);
+      const from = full || !note ? left : left + w + 7;
+      if (!full && (!note || !free(from))) return;
+      boxes.push([from, left + all + 5, top]);
       this.tones.push(this.side ? [x - 14, x + 18] : [Math.min(x, left) - 6, Math.max(x, left + all) + 6]);
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      this.text(ctx, hz, left, top, alpha, 600, 12);
+      if (full) this.text(ctx, hz, left, top, alpha, 600, 12);
       if (note) this.noteText(ctx, note, left + w + 7, top, alpha, 14);
       this.turned(ctx);
     });

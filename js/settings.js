@@ -86,7 +86,7 @@ export const DEFS = [
   { id: 'clean', def: false, hidden: true, own: true },
   { id: 'tunerOn', def: false, hidden: true, own: true },
   { id: 'tunerView', def: 'dial', hidden: true, own: true, options: [['dial', 'Dial'], ['notes', 'Twelve notes']] },
-  { id: 'tunerSize', def: 0.42, hidden: true, own: true, limits: [0.2, 0.85] }, // part of the screen
+  { id: 'tunerPart', def: 0.5, hidden: true, own: true, limits: [0.25, 0.9] }, // part of the screen
   { id: 'device', def: '', hidden: true, own: true },
   { id: 'sink', def: '', hidden: true, own: true },
   { id: 'seenHints', def: 0, hidden: true, own: true }

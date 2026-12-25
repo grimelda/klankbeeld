@@ -67,3 +67,40 @@ test('a note that stops stays readable for a while, then goes', () => {
   k.update(4.5, [], 440);
   assert.equal(k.lanes(4.5)[9], null);
 });
+
+const { Scope } = await import('../js/scope.js');
+// How many waves per second the picture moves to the right.
+function drift(midi, cents) {
+  const f = pitch(midi, cents), s = new Scope(600), sound = { rate: RATE, read: (from, n) => Float32Array.from({ length: n }, (_, i) => 0.2 * Math.sin(2 * Math.PI * f * (from + i) / RATE) + 0.002 * noise()) };
+  let old = null, sum = 0, n = 0;
+  for (let k = 0; k < 150; k++) {
+    const y = s.update(1 / 60, sound, Math.round(RATE * (1 + k / 60)), { f: f, cents: cents });
+    let a = 0, b = 0;
+    // The phase of the three waves in sight.
+    for (let i = 0; i < y.length - 1; i++) { a += y[i] * Math.cos(6 * Math.PI * i / (y.length - 1)); b += y[i] * Math.sin(6 * Math.PI * i / (y.length - 1)); }
+    const now = Math.atan2(b, a) / (2 * Math.PI);
+    if (k > 90) { let d = now - old; d -= Math.round(d); sum += d; n++; }
+    old = now;
+  }
+  return sum / n * 60;
+}
+
+test('the scope stands still for a note in tune and drifts the way it is off', () => {
+  for (const midi of [40, 57, 69, 88]) assert.ok(Math.abs(drift(midi, 0)) < 0.02, midi + ' moves: ' + drift(midi, 0));
+  for (const [midi, cents] of [[40, 20], [57, -15], [64, 8]]) {
+    const want = pitch(midi, cents) - pitch(midi, 0);
+    assert.ok(Math.abs(drift(midi, cents) - want) < 0.05 * Math.abs(want) + 0.02, midi + ': ' + drift(midi, cents) + ' for ' + want);
+  }
+  assert.ok(drift(88, 30) > 1 && drift(88, 30) < 12, 'high notes stay slow enough to see');
+  assert.ok(drift(88, -30) < -1);
+});
+
+test('without a note the scope shows the sound itself, and silence stays flat', () => {
+  const s = new Scope(300);
+  let y;
+  for (let k = 0; k < 60; k++) y = s.update(1 / 60, { rate: RATE, read: (a, n) => Float32Array.from({ length: n }, () => 0.01 * noise()) }, RATE + k * 800, null);
+  assert.equal(s.zoom, 0);
+  assert.ok(Math.max(...y) > 0.2 && Math.max(...y) <= 1);
+  const flat = new Scope(300).update(1 / 60, { rate: RATE, read: (a, n) => new Float32Array(n) }, RATE, null);
+  assert.ok(flat.every((v) => v === 0));
+});

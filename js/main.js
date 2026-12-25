@@ -215,7 +215,7 @@ onChange((ids) => {
   if (has('graph') || has('graphSize') || has('clean')) stage.layout();
   if (has('hums')) placeControls();
   if (has('clean')) document.body.classList.toggle('clean', S.clean);
-  if (['tunerOn', 'tunerView', 'tunerSize', 'a4'].some(has)) placeTuner();
+  if (['tunerOn', 'tunerView', 'tunerPart', 'a4'].some(has)) placeControls();
   if (has('scale') && stage.take) {
     const whole = stage.f0 <= stage.minFreq() + 21 && stage.f1 >= stage.maxFreq() * 0.99;
     if (whole) stage.resetRange(); else stage.setRange(stage.f0, stage.f1);
@@ -966,7 +966,7 @@ function placeControls() {
   const edge = Math.max(stage.spot(0, 0).x, stage.spot(0, g).x);
   $('reset-max').style.right = stage.side ? H - edge + 8 + 'px' : '';
   $('compare').style.left = stage.side ? edge - g + 8 + 'px' : '';
-  $('corner').style.maxHeight = stage.side ? '' : Math.max(42, stage.wfH - (S.hums ? 46 : 12)) + 'px';
+  $('corner').style.maxHeight = stage.side ? '' : Math.max(42, stage.wfH - stage.covered - (S.hums ? 46 : 12)) + 'px';
   updateLabels();
 }
 
@@ -1042,16 +1042,23 @@ function openTuner(open) {
   change({ tunerOn: open });
 }
 
-// At the far end of the waterfall, which makes room for it.
+// Over the far end of the waterfall. What has its place there moves aside.
+const tunerPitch = $('tuner-a4').querySelector('input'), pitchDef = DEFS.find((d) => d.id === 'a4');
+['min', 'max', 'step'].forEach((k, i) => { tunerPitch[k] = pitchDef.range[i]; });
 function placeTuner() {
-  const box = $('tuner'), style = box.style, part = S.tunerSize * 100 + '%';
+  const box = $('tuner'), long = Math.round(S.tunerPart * (stage.H || 0)), style = box.style;
   if (box.hidden === S.tunerOn) tuner.reset();
   box.hidden = !S.tunerOn;
   document.body.classList.toggle('tuning', S.tunerOn);
-  const side = document.body.classList.contains('side');
-  style.width = side ? part : ''; style.height = side ? '' : part;
+  style.width = stage.side ? long + 'px' : ''; style.height = stage.side ? '' : long + 'px';
+  box.classList.toggle('narrow', (stage.side ? long : stage.W - 16) < 340);
+  document.body.style.setProperty('--tuner', long + 8 + 'px');
+  stage.covered = S.tunerOn ? long + 8 : 0;
+  // Upright under a large tuner there may be no room for the buttons.
+  document.body.classList.toggle('crowded', !stage.side && stage.wfH - stage.covered < 52);
   Array.from(box.querySelectorAll('.choices button')).forEach((b) => { b.classList.toggle('on', b.value === S.tunerView); b.setAttribute('aria-pressed', String(b.value === S.tunerView)); });
-  $('tuner-a4').textContent = 'A4 = ' + S.a4 + ' Hz';
+  tunerPitch.value = S.a4;
+  $('tuner-a4').querySelector('output').textContent = S.a4 + ' Hz';
 }
 
 // The sound that is on screen, for the tuner: what was heard, or the open file.
@@ -1105,7 +1112,7 @@ function offerTuner(now) {
 }
 
 function updateTuner(now) {
-  if (S.tunerOn) tuner.frame(now, S.tunerView === 'notes' ? soundOnScreen() : null); else offerTuner(now);
+  if (S.tunerOn) tuner.frame(now, soundOnScreen()); else offerTuner(now);
 }
 
 /* ---------- Buttons ---------- */
@@ -1231,7 +1238,8 @@ tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Shown
 $('notes').addEventListener('click', () => { change({ notes: !S.notes }); toast(S.notes ? t('Note names on the waterfall') : t('No note names on the waterfall'), 1200); });
 $('tune').addEventListener('click', () => openTuner(!S.tunerOn));
 $('tuner-close').addEventListener('click', () => openTuner(false));
-$('tuner-a4').addEventListener('click', () => openSettings('a4'));
+tunerPitch.addEventListener('input', () => change({ a4: +tunerPitch.value }));
+$('tuner-a4').addEventListener('dblclick', () => change({ a4: defaultOf('a4') }));
 $('tuner-bar').querySelector('.choices').addEventListener('click', (e) => { if (e.target.value) change({ tunerView: e.target.value }); });
 $('offer').addEventListener('click', () => openTuner(true));
 $('piece').addEventListener('click', () => {
@@ -1311,18 +1319,18 @@ handle($('axis-time'), {
 // The edge of the tuner: drag to resize, or all the way out to close.
 (() => {
   const d = $('tuner-edge');
-  let from = false;
-  const end = () => { from = false; };
-  d.addEventListener('pointerdown', (e) => { from = true; d.setPointerCapture(e.pointerId); });
+  let from = 0; // the size it had
+  const end = () => { from = 0; };
+  d.addEventListener('pointerdown', (e) => { from = S.tunerPart; d.setPointerCapture(e.pointerId); });
   d.addEventListener('pointermove', (e) => {
     if (!from) return;
-    const b = $('tuner').getBoundingClientRect(), all = $('field').getBoundingClientRect(), part = stage.side ? (b.right - e.clientX) / all.width : (b.bottom - e.clientY) / all.height;
-    if (part < 0.1) { end(); openTuner(false); } else change({ tunerSize: Math.round(Math.min(0.85, Math.max(0.2, part)) * 1000) / 1000 });
+    const b = $('tuner').getBoundingClientRect(), all = $('stage').getBoundingClientRect(), part = stage.side ? (b.right - e.clientX) / all.width : (b.bottom - e.clientY) / all.height;
+    if (part < 0.12) { change({ tunerPart: from }); end(); openTuner(false); } else change({ tunerPart: Math.round(Math.min(0.9, Math.max(0.25, part)) * 1000) / 1000 });
   });
   ['pointerup', 'pointercancel'].forEach((n) => d.addEventListener(n, end));
   d.addEventListener('keydown', (e) => {
     const s = { ArrowUp: 1, ArrowLeft: 1, ArrowDown: -1, ArrowRight: -1 }[e.key];
-    if (s) { e.preventDefault(); change({ tunerSize: Math.min(0.85, Math.max(0.2, S.tunerSize + s * 0.05)) }); }
+    if (s) { e.preventDefault(); change({ tunerPart: Math.min(0.9, Math.max(0.25, S.tunerPart + s * 0.05)) }); }
   });
 })();
 

@@ -14,6 +14,10 @@ const LOWEST = 27, HIGHEST = 4400;
 const OVERTONES = 12;
 const TAPS = 12;                  // of the low-pass filter, for each step of the reduction
 
+const FINE = 16;                  // steps in a semitone of the texture
+const TEXTURE_FROM = 100;         // Hz: lower down one tone would fill its whole lane
+export const TEXTURE = 12 * FINE;
+
 // Follows the sound at a reduced rate, and finds the partials in its last moment.
 export class Chroma {
   constructor(rate) {
@@ -51,6 +55,22 @@ export class Chroma {
       x[LONG - fresh + i] = v;
     }
     this.done = last;
+  }
+
+  // Everything that sounded in the last look (of partials()), noise as well, with all octaves
+  // laid over each other: a level in dB for each step, from the low side of C to the high side of B.
+  texture(a4) {
+    const out = new Float32Array(TEXTURE);
+    for (let i = 0; i < TEXTURE; i++) {
+      let sum = 0, f = a4 * Math.pow(2, ((i + 0.5) / FINE - 0.5 - 69) / 12);
+      for (; f < HIGHEST; f *= 2) {
+        if (f < TEXTURE_FROM) continue;
+        const L = this.looks[f < BORDER ? 0 : 1], p = f / L.df, k = Math.floor(p);
+        sum += Math.pow(10, (L.out[k] + (L.out[k + 1] - L.out[k]) * (p - k)) / 10);
+      }
+      out[i] = 10 * Math.log10(sum + 1e-15);
+    }
+    return out;
   }
 
   // The partials that stand clear of their surroundings: [{ f, db, clear }], low to high.

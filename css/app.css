@@ -43,18 +43,22 @@ body.side #divider::after { left: 5px; top: 26px; width: 4px; height: 36px; }
 body.side .strip .head { right: auto; top: 58px !important; bottom: 0; width: 2px; height: auto; }
 
 #offer { background: var(--panel); color: rgb(var(--ink)); box-shadow: inset 0 0 0 1px rgba(var(--ink), .3); font-weight: 500; animation: come .3s; } #offer b { color: var(--accent); margin-left: 5px; } @keyframes come { 0% { opacity: 0; } }
-/* The tuner stands at the far end of the waterfall, and can be made larger. */
-body.tuning #stage { min-width: 180px; min-height: 150px; }
-#tuner { position: relative; flex: 0 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--paper); box-shadow: 0 0 0 1px rgba(var(--ink), .16); }
-#tuner-bar { flex: none; display: flex; align-items: center; height: 40px; padding: 0 calc(2px + var(--right)) 0 8px; }
-#tuner-bar .choices { flex: 1; flex-wrap: nowrap; margin: 0; } #tuner-bar .choices button { padding: 4px 11px; white-space: nowrap; }
-#tuner-a4 { height: 36px; padding: 0 8px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; color: rgba(var(--ink), .65); }
-#tuner-bar .icon { min-width: 40px; height: 40px; } #tuner-bar .icon svg { width: 18px; height: 18px; }
+/* The tuner is a popup over the far end of the waterfall, and can be made larger. What else stands there makes room. */
+#tuner { position: absolute; z-index: 1; right: calc(8px + var(--right)); bottom: 8px; left: 8px; display: flex; flex-direction: column; overflow: hidden; border-radius: 16px; background: var(--paper); box-shadow: 0 0 0 1px rgba(var(--ink), .2), 0 8px 28px rgba(0,0,0,.4); }
+body.side #tuner { left: auto; top: 8px; bottom: 60px; }
+#tuner-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; min-height: 40px; padding: 2px 0 0 8px; background: var(--panel); }
+#tuner-bar .choices { flex: none; flex-wrap: nowrap; margin: 0; } #tuner-bar .choices button { padding: 4px 9px; white-space: nowrap; }
+#tuner-a4 { flex: 1; display: flex; align-items: center; justify-content: flex-end; min-width: 122px; height: 36px; padding-left: 8px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; color: rgba(var(--ink), .75); }
+#tuner-a4 output { margin: 0 6px 0 5px; min-width: 32px; } #tuner-a4 input { flex: 1; min-width: 50px; max-width: 170px; height: 28px; }
+.pro #tuner-a4 input { accent-color: var(--brass); }
+#tuner-bar .icon { min-width: 38px; height: 38px; } #tuner-bar .icon svg { width: 18px; height: 18px; }
+#tuner.narrow #tuner-close { order: 1; margin-left: auto; } #tuner.narrow #tuner-a4 { order: 2; flex: 1 0 100%; padding: 0 12px 0 2px; } #tuner.narrow #tuner-a4 input { max-width: none; }
 #tuner-picture { flex: 1; display: block; width: 100%; min-height: 0; height: 0; }
-#tuner-edge { position: absolute; z-index: 1; left: 50%; top: -9px; width: 88px; height: 18px; margin-left: -44px; cursor: row-resize; touch-action: none; }
-#tuner-edge::after { content: ""; position: absolute; left: 26px; top: 7px; width: 36px; height: 4px; border-radius: 2px; background: rgba(var(--ink), .45); }
-body.side #tuner-edge { left: -9px; top: 50%; width: 18px; height: 88px; margin: -44px 0 0; cursor: ew-resize; } body.side #tuner-edge::after { left: 7px; top: 26px; width: 4px; height: 36px; }
-
+#tuner-edge { position: absolute; z-index: 1; left: 50%; top: 0; width: 88px; height: 12px; margin-left: -44px; cursor: row-resize; touch-action: none; }
+#tuner-edge::after { content: ""; position: absolute; left: 28px; top: 3px; width: 32px; height: 3px; border-radius: 2px; background: rgba(var(--ink), .4); }
+body.side #tuner-edge { left: 0; top: 50%; width: 12px; height: 88px; margin: -44px 0 0; cursor: ew-resize; } body.side #tuner-edge::after { left: 3px; top: 28px; width: 3px; height: 32px; }
+body.tuning:not(.side) #corner { bottom: calc(var(--tuner) + 6px) !important; } body.tuning.hums:not(.side):not(.clean) #corner { bottom: calc(var(--tuner) + 40px) !important; }
+body.tuning:not(.side) #live { bottom: calc(var(--tuner) + 10px); } body.crowded:not(.clean) #corner { display: none; } body.tuning.side #live { left: calc((100% - var(--tuner)) / 2); }
 .pill { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); height: 30px; padding: 0 15px; font-size: 13px; border-radius: 15px; background: var(--accent); color: var(--paper); font-weight: 600; }
 /* The buttons for the picture, bottom right. */
 #corner { position: absolute; right: calc(6px + var(--right)); bottom: 6px; display: flex; gap: 3px; } #corner .icon { background: var(--panel); opacity: .85; margin: 0; } /* Held upright they stack, above the labels of what stays. When the waterfall is low, a second column starts. */
@@ -66,7 +70,7 @@ body:not(.side) #corner { flex-flow: column-reverse wrap-reverse; } body.hums:no
 #noise { top: calc(46px + var(--top)); right: calc(8px + var(--right)); align-items: center; flex-wrap: wrap; max-width: calc(100% - 16px); border-radius: 16px; } #noise button { height: 28px; margin: 5px 2px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(var(--ink), .24); } #noise button[aria-pressed=true] { color: var(--paper); background: var(--accent); box-shadow: none; }
 #noise input { width: 96px; margin: 0 8px; }
 #live { display: flex; align-items: center; gap: 4px; } #live[hidden] { display: none; } #live svg { width: 16px; height: 16px; } body:not(.side) #live svg { transform: rotate(90deg); }
-#toast { position: absolute; left: 16px; right: 16px; bottom: 104px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .25s; }
+#toast { position: absolute; z-index: 2; left: 16px; right: 16px; bottom: 104px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .25s; }
 #toast span { display: inline-block; max-width: 420px; padding: 9px 16px; border-radius: 18px; background: var(--panel); box-shadow: inset 0 0 0 1px rgba(var(--ink), .14); font-size: 13.5px; }
 #toast.on { opacity: 1; }
 
@@ -105,7 +109,7 @@ body.side .bar { flex-direction: column; height: auto; padding: 0 4px; } body.si
 
 body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #corner .icon:not(#eye):not(#palette):not(#tune), body.clean #offer, body.clean .tools, body.clean #bars { display: none !important; }
 body.clean #corner .icon { background: none; opacity: .45; } body.clean #corner { bottom: calc(6px + var(--bottom)); }
-body.clean.tuning:not(.side) #corner { bottom: 6px; } body.clean #tuner { padding-bottom: var(--bottom); } body.clean.side #tuner { padding-top: var(--top); } body.clean #tuner-bar { opacity: .7; }
+body.clean #tuner { bottom: calc(8px + var(--bottom)); } body.clean.side #tuner { top: calc(8px + var(--top)); bottom: calc(60px + var(--bottom)); }
 
 #hint { position: absolute; left: 24px; right: 24px; top: 58%; margin: 0; text-align: center; font-size: 14px; color: rgba(var(--ink), .55); pointer-events: none; }
 
