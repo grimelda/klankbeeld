@@ -13,8 +13,8 @@ Everything stays on your device.
 - **On a wide screen** new sound comes in at the left and rolls away to the right, with the
   high notes on top. Held upright, it falls down. Saved pictures read left to right.
 - **Response graph** that shows the bare, instant sound, where a note is a needle. Fainter
-  lines hold the loudest raw level of the last 3, 20 and 120 seconds. Smoothing lays a calm
-  line on top; the raw sound stays visible.
+  lines hold the loudest level of the last seconds up to 10 minutes, each with its own switch.
+  Averaging lays a calm line on top; the raw sound stays visible.
 - **Frequency first**: each tone on the graph shows its hertz, and its note too if you switch
   that on. Point anywhere for the exact frequency, note, cents and level. The axis goes from
   1 Hz to 30 kHz, as far as the microphone reaches.

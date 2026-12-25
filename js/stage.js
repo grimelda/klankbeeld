@@ -17,8 +17,6 @@ import { longAverage, asPower, findHums, findShape, Steady } from './features.js
 const KB = self.KB;
 const NEWEST_LEFT = true;
 const AXIS = 22, SIDE_AXIS = 36;
-// Lines at the loudest level of these spans; the last is the highest ever.
-const HELD_SECONDS = [3, 20, 120], HELD_ALPHA = [0.6, 0.36, 0.2, 0.2];
 const STEADY_SECONDS = 20;       // how far back hums, peaks and dips are looked for
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
 
@@ -407,16 +405,16 @@ export class Stage {
     const now = this.response.at(this.take, this.t, S.graphMs), n = Math.max(2, Math.floor(W * this.dpr));
     // The raw sound of this moment is always there; smoothing only adds a line on top.
     const main = now && !diff ? curve({ layout: now.layout, noise: now.noise, power: now.bare }, view, n, 0) : null;
-    const calm = main && (S.octaves || S.graphMs) ? curve(now, view, n, S.octaves, true) : null;
-    const held = main && S.held !== 'off' ? this.held.at(this.take, this.t, HELD_SECONDS, dt) : [];
-    if (main && S.held === 'ever' && now.max) held.push({ layout: now.layout, noise: now.noise, power: now.max });
+    const calm = main && S.graphMs ? curve(now, view, n, 0) : null;
+    const spans = S.holds.split(',').filter(Boolean), timed = spans.filter((x) => x !== 'ever').map(Number);
+    const held = main && timed.length ? this.held.at(this.take, this.t, timed, dt, S.holdCalm) : [];
+    if (main && spans.length > timed.length && now.max) held.push({ layout: now.layout, noise: now.noise, power: now.max });
     const lines = held.map((h) => curve(h, view, n, 0));
     this.curveNow = main;
     if (main) {
       // Nothing may leave through the top: make room at once, give it back slowly.
       let loud = -200;
-      const c = lines[lines.length - 1] || main;
-      for (let x = 0; x < n; x++) loud = Math.max(loud, c[x], main[x]);
+      [main].concat(lines).forEach((c) => { for (let x = 0; x < n; x++) if (c[x] > loud) loud = c[x]; });
       const need = Math.max(0, loud + 6 - S.top);
       this.lift = need > this.lift ? need : Math.max(need, this.lift - dt * 6);
     }
@@ -451,13 +449,13 @@ export class Stage {
       for (let x = 0; x < n; x++) { const y = Math.min(H + 4, Math.max(-4, this.gy(c[x] + (to || 0), scale))); if (x) ctx.lineTo((x + 0.5) / n * W, y); else ctx.moveTo(0, y); }
     };
     const stroke = (colour, width) => { ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.lineJoin = 'round'; ctx.stroke(); };
-    const curves = this.pins.map((p) => ({ colour: p.colour, c: curve(p.average, view, n, S.octaves, true), shift: this.pins[0].loudness - p.loudness }));
+    const curves = this.pins.map((p) => ({ colour: p.colour, c: curve(p.average, view, n, diff ? 12 : 0, true), shift: this.pins[0].loudness - p.loudness }));
 
     if (diff) {
       // Two pinned sections: the second minus the first. One: the live sound minus it.
       const a = curves[0];
       let b = curves[1];
-      if (!b && now) b = { colour: this.line, c: curve(now, view, n, S.octaves, true), shift: this.pins[0].loudness - loudness(now) };
+      if (!b && now) b = { colour: this.line, c: curve(now, view, n, 12, true), shift: this.pins[0].loudness - loudness(now) };
       if (b) { path(b.c.map((v, i) => v + b.shift - a.c[i])); stroke(b.colour, 1.5); }
       ctx.restore();
       return;
@@ -469,11 +467,12 @@ export class Stage {
       ctx.fillStyle = `rgba(${this.ink},0.045)`;
       ctx.fill();
       const soft = this.lineStyle(ctx, this.palette.byPitch ? 0.6 : 0.78), bright = this.lineStyle(ctx, this.palette.byPitch ? 0.82 : 0.92);
-      for (let i = lines.length - 1; i >= 0; i--) { path(lines[i]); ctx.globalAlpha = HELD_ALPHA[i]; stroke(soft, 1); }
+      for (let i = lines.length - 1; i >= 0; i--) { path(lines[i]); ctx.globalAlpha = Math.max(0.17, 0.6 * Math.pow(0.6, i)); stroke(soft, 1); }
       ctx.globalAlpha = 1;
       curves.forEach((p) => { path(p.c, p.shift); stroke(p.colour, 1.25); });
       path(main); ctx.globalAlpha = calm ? 0.45 : 1; stroke(bright, 1); ctx.globalAlpha = 1;
       if (calm) { path(calm); stroke(this.lineStyle(ctx, 0.95), 1.75); }
+      this.drawTones(ctx, main, scale);
       if (S.steady && this.average && this.steady.list.length) {
         const slow = curve(asPower(this.average), view, n, 12, true);
         this.drawSteady(ctx, (x, item) => {
@@ -483,7 +482,6 @@ export class Stage {
           return this.gy(slow[at] + (item.kind === 'dip' ? -16 : 13), scale);
         });
       }
-      this.drawTones(ctx, main, scale);
     }
     // Which colour each level has in the waterfall.
     const hue = this.palette.byPitch ? hueOf(this.cursor ? freqAt(view, this.cursor.x / W) : 200) * LUT_SIZE : 0;
@@ -507,6 +505,8 @@ export class Stage {
       if (x.alpha < 0.02 || flat && x.kind !== 'hum') return;
       const at = xAt(this.view, x.f) * this.W;
       if (at < 14 || at > this.W - 14) return;
+      // What sounds now goes before what always sounds.
+      if (!flat && (this.tones || []).some((u) => Math.abs(u - at) < (this.side ? 16 : 36))) return;
       const hum = x.kind === 'hum', down = x.kind === 'dip', s = hum ? formatHz(x.f, true) : String(Math.round(x.f));
       ctx.font = (hum ? 600 : 500) + ' ' + (hum ? 11 : 10) + 'px ' + FONT;
       // Half the size of the label along u and v.
@@ -534,6 +534,7 @@ export class Stage {
   // note after it for who wants that.
   drawTones(ctx, c, scale) {
     const p = this.take.peaksAt(this.t);
+    this.tones = [];
     if (!p) return;
     const list = [];
     for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) list.push({ f: p[i + 1], n: p[i + 5] });
@@ -547,6 +548,7 @@ export class Stage {
       const y = this.gy(tip, scale);
       if (m.n > 1 || used.some((u) => Math.abs(u - x) < 34)) return; // overtones speak for themselves
       used.push(x);
+      this.tones.push(x);
       const p = this.spot(x, y), alpha = Math.min(1, S.strength * 1.4), hz = formatHz(m.f, true);
       this.flat(ctx);
       ctx.font = '600 12px ' + FONT;

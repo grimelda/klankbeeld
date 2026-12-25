@@ -100,7 +100,15 @@ function control(d, refresh) {
     return el('select', { onchange: (e) => set(d.options[e.target.selectedIndex][0]) },
       d.options.map((o) => el('option', { selected: o[0] === v }, [o[1]])));
   }
-  return el('input', { type: 'range', min: d.range[0], max: d.range[1], step: d.range[2], value: v, oninput: (e) => set(+e.target.value) });
+  if (d.many) {
+    const flip = (x) => { const on = settings[d.id].split(',').filter(Boolean); set(d.many.map((o) => o[0]).filter((k) => (k === x) !== (on.indexOf(k) >= 0)).join(',')); };
+    return el('div', { class: 'tags' }, d.many.map((o) => el('button', { type: 'button', onclick: () => flip(o[0]) }, [o[1]])));
+  }
+  // What takes work waits until the slider is let go.
+  const c = el('input', { type: 'range', min: d.range[0], max: d.range[1], step: d.range[2], value: v,
+    oninput: (e) => { if (!d.release) { set(+e.target.value); return; } c.dataset.busy = 1; c.previousSibling.textContent = d.show(+e.target.value); },
+    onchange: (e) => { delete c.dataset.busy; if (d.release) set(+e.target.value); } });
+  return c;
 }
 
 /*
@@ -131,18 +139,19 @@ export function settingsSheet(info, focusId, actions) {
     const more = d.more ? el('p', { hidden: true }, [d.more]) : null;
     c.setAttribute('aria-label', d.label);
     const name = el(more ? 'button' : 'span', more ? { type: 'button', class: 'name', 'aria-expanded': 'false', onclick: () => { more.hidden = !more.hidden; name.setAttribute('aria-expanded', String(!more.hidden)); } } : { class: 'name' }, [d.label, note]);
-    const row = el('div', { class: 'row' }, [el('div', { class: 'line' }, [name, el('span', { class: 'set' }, [value, c])]), more]);
+    const row = el('div', { class: 'row' }, [el('div', { class: 'line' }, [name, d.many ? null : el('span', { class: 'set' }, [value, c])]), d.many ? c : null, more]);
     updates.push((i) => {
       const v = settings[d.id];
       note.textContent = typeof d.note === 'function' ? d.note(settings, i.rate, i.bins) : d.note;
-      if (value) { value.textContent = d.show(v); c.value = v; } else if (d.toggle) c.checked = v; else c.selectedIndex = d.options.findIndex((o) => o[0] === v);
+      if (d.many) Array.from(c.children).forEach((b, k) => b.setAttribute('aria-pressed', String(v.split(',').indexOf(d.many[k][0]) >= 0)));
+      else if (value) { if (c.dataset.busy) return; value.textContent = d.show(v); c.value = v; } else if (d.toggle) c.checked = v; else c.selectedIndex = d.options.findIndex((o) => o[0] === v);
     });
     if (d.id === focusId) { target = row; row.className += ' focus'; if (more) more.hidden = false; }
     body.appendChild(row);
   });
   body.appendChild(el('h3', {}, ['Share and reset']));
   body.appendChild(el('div', { class: 'choices' }, [button('Copy settings', actions.copy), button('Save as file', actions.save), button('Load file', actions.load), button('Reset', () => { resetAll(); refresh(); toast('All settings are back to normal'); })]));
-  body.appendChild(el('p', {}, ['Klankbeeld 1.3. MP3s are made with LAME.']));
+  body.appendChild(el('p', {}, ['Klankbeeld 1.4. MP3s are made with LAME.']));
   refresh();
   const timer = setInterval(refresh, 700);
   return { body: body, target: target, stop: () => clearInterval(timer) };

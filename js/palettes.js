@@ -73,14 +73,16 @@ export const LUT_SIZE = 1024;
 const MIN = -127.5;
 
 /*
- * From level to brightness, like the log curve of a film camera: steepest around
- * `mid`, with a long toe and shoulder. It keeps rising from silence to full scale,
- * so quiet detail never drops out and loud sound never burns out.
+ * From level to brightness, like the log curve of a film camera or a compressor:
+ * steepest around `mid`, with a long toe and shoulder. A part of it always rises
+ * evenly from silence to full scale, so however high the contrast, quiet sound keeps
+ * its colour and loud sound its detail.
  */
+const STEEP = 0.62;
 export function tone(db, look) {
   const s = (d) => 1 / (1 + Math.exp(-(d - look.mid) / look.width));
-  const a = s(MIN), b = s(0);
-  return Math.pow(Math.max(0, (s(db) - a) / (b - a)), 1.3);
+  const a = s(MIN), b = s(0), even = (db - MIN) / -MIN;
+  return Math.pow(Math.max(0, (1 - STEEP) * even + STEEP * (s(db) - a) / (b - a)), 1.2);
 }
 
 /* ---------- Colour by pitch ---------- */

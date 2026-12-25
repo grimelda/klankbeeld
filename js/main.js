@@ -1,5 +1,5 @@
 /* Klankbeeld: ties the microphone, the analysis, the picture and the files together. */
-import { settings as S, change, onChange, cycle, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS, SMOOTHING } from './settings.js';
+import { settings as S, change, onChange, cycle, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS, AVERAGING } from './settings.js';
 import { getPalette, colourAt, pitchColour, css, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
 import { Stage, PIN_COLOURS, centsMark, inTune, formatHz, formatTime, loudness } from './stage.js';
@@ -130,24 +130,56 @@ onChange((ids) => {
     if (whole) stage.resetRange(); else stage.setRange(stage.f0, stage.f1);
   }
   if (has('low') || has('high')) { if (stage.take) stage.resetRange(); }
-  if (has('held')) stage.response.resetMax();
+  if (has('holds')) stage.response.resetMax();
   if (needsRestart(ids) && mic.stream) listen();
   else if (needsAnalysis(ids)) redoAnalysis();
   updateLabels();
 });
 
-let redoTimer = 0;
+/*
+ * After a change of settings the microphone goes on at once with the new ones. What is
+ * on screen is redone in the background and swapped in when it is ready, so nothing
+ * waits and the picture never goes blank.
+ */
+let redoTimer = 0, redoing = null;
 function redoAnalysis() {
   clearTimeout(redoTimer);
   redoTimer = setTimeout(() => {
-    if (liveTake) {
-      const t0 = Math.max(liveTake.begins, liveTake.firstSample / liveTake.rate, liveTake.end - Math.max(60, S.span));
-      liveTake.cutAfter(t0);
-      startAnalysis(t0);
-    }
+    if (liveTake && mic.stream) redoLive();
     if (file) analyseFile();
   }, 160);
 }
+
+function redoLive() {
+  const take = liveTake, c = analysisConfig(take.rate), to = take.length;
+  if (redoing) { redoing.terminate(); redoing = null; }
+  const t0 = Math.max(take.begins, take.firstSample / take.rate, to / take.rate - Math.max(60, S.span)), n = Math.floor((to - t0 * take.rate) / c.hop);
+  if (n < 10) { take.cutAfter(t0); startAnalysis(t0); return; }
+  startAnalysis(to / take.rate);
+  const from = to - n * c.hop, warm = Math.floor(Math.min(from - take.firstSample, c.fftSize * Math.pow(2, c.decimations)) / c.hop);
+  const done = new Take(take.rate), seg = newSegId(), w = redoing = new Worker('js/analysis-worker.js');
+  done.begin(seg, from / take.rate, c);
+  let p = from - warm * c.hop;
+  done.segs[0].markShift = p / take.rate;
+  // One piece at a time, which leaves the screen free in between.
+  const next = () => {
+    if (p >= to) {
+      w.terminate();
+      redoing = null;
+      if (liveTake === take && done.segs[0].count) take.replace(from / take.rate, done);
+      return;
+    }
+    const x = int16ToFloat(take.copyInt16(p, Math.min(to, p + take.rate)));
+    p += take.rate;
+    if (!x.length) { w.terminate(); redoing = null; return; }
+    w.postMessage({ type: 'pcm', samples: x }, [x.buffer]);
+  };
+  w.onmessage = (e) => { if (w === redoing) { done.addRows(e.data); next(); } };
+  w.onerror = () => { redoing = null; };
+  w.postMessage({ type: 'start', seg: seg, config: c, skip: warm });
+  next();
+}
+
 
 /* ---------- Files ---------- */
 
@@ -182,19 +214,28 @@ async function openFile(f) {
 
 function analyseFile() {
   const f = file, old = f.take, take = new Take(f.source.rate, f.started);
-  if (old && old.cancel) old.cancel();
+  if (f.job && f.job.cancel) f.job.cancel();
+  f.job = take;
   take.title = f.notes && f.notes.title || '';
   take.bookmarks = f.notes && f.notes.bookmarks || [];
-  f.take = take;
+  if (!old) f.take = take;
   const c = analysisConfig(f.source.rate);
   // At most 30,000 rows, so that long files fit in memory too.
   c.hop = Math.max(c.hop, Math.ceil(f.source.length / 30000));
   f.duration = f.source.length / f.source.rate;
-  if (old) { stage.take = take; stage.waterfall.invalidate(); } else stage.setTake(take, false);
+  // Done again with other settings: the old picture stays until the new one is ready.
+  if (!old) stage.setTake(take, false);
   let shown = 0;
   analyse(f.source, take, c, (p) => {
-    if (file !== f || f.take !== take) return;
-    take.version++;
+    if (file !== f || f.job !== take) return;
+    if (old) {
+      if (p < 1) return;
+      const look = fitLook(take);
+      f.take = stage.take = take;
+      stage.waterfall.adopt(take);
+      stage.base = look;
+      return;
+    }
     if (p - shown > 0.15 || p === 1) { stage.base = fitLook(take); shown = p; }
     if (f.fresh) stage.t = Math.min(S.span, take.end);
   }, true).done.then(() => { if (file === f) updateTransport(); }, (e) => toast('The analysis failed: ' + e.message, 5000));
@@ -203,7 +244,7 @@ function analyseFile() {
 function closeFile() {
   if (!file) return;
   if (player.what === file) player.stop();
-  if (file.take && file.take.cancel) file.take.cancel();
+  if (file.job && file.job.cancel) file.job.cancel();
   file = null;
   stage.playing = null;
 }
@@ -730,12 +771,12 @@ function placeControls() {
 }
 
 function updateLabels() {
-  $('legend').textContent = S.octaves ? SMOOTHING.find((o) => o[0] === S.octaves)[1] : 'Raw';
+  $('legend').textContent = S.graphMs ? 'Average ' + AVERAGING.find((o) => o[0] === S.graphMs)[1] : 'Raw';
   $('chips').hidden = !stage.graphH;
   $('names').classList.toggle('on', S.graphNotes);
   $('names').setAttribute('aria-pressed', String(S.graphNotes));
   updateCount();
-  $('reset-max').hidden = !stage.graphH || S.held !== 'ever';
+  $('reset-max').hidden = !stage.graphH || S.holds.indexOf('ever') < 0;
   $('compare').hidden = !stage.graphH || !stage.pins.length;
   $('compare').textContent = stage.difference ? (stage.pins.length > 1 ? 'Difference of two pins' : 'Difference with pin') : 'Curves';
   $('axis-db').hidden = !stage.graphH;
@@ -831,7 +872,7 @@ function fitBrightness() {
 }
 
 function settingsText() {
-  return JSON.stringify({ app: 'Klankbeeld settings', version: '1.3', settings: exportSettings(), view: { f0: Math.round(stage.f0), f1: Math.round(stage.f1) },
+  return JSON.stringify({ app: 'Klankbeeld settings', version: '1.4', settings: exportSettings(), view: { f0: Math.round(stage.f0), f1: Math.round(stage.f1) },
     screen: { width: innerWidth, height: innerHeight, scale: window.devicePixelRatio }, sound: { rate: info().rate }, browser: navigator.userAgent }, null, 2);
 }
 function saveSettings() { download(new Blob([settingsText()], { type: 'application/json' }), fileName(new Date(), 'settings') + '.json'); }
@@ -894,7 +935,7 @@ function toggleClean() {
 }
 
 $('names').addEventListener('click', () => change({ graphNotes: !S.graphNotes }));
-tapAndHold($('legend'), () => cycle('octaves'), () => openSettings('octaves'));
+tapAndHold($('legend'), () => cycle('graphMs'), () => openSettings('graphMs'));
 
 // Where the pointer is on the picture, in u and v.
 const onPicture = (e) => { const b = $('stage').getBoundingClientRect(); return stage.place(e.clientX - b.left, e.clientY - b.top); };
