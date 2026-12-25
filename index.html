@@ -23,17 +23,18 @@
 
   <main id="stage">
     <canvas id="picture" aria-label="Spectrum and waterfall of the sound"></canvas>
-    <button id="legend" type="button" class="chip" title="Tap: per-octave smoothing. Hold: explanation"></button>
+    <button id="legend" type="button" class="chip" title="Per-octave smoothing"></button>
     <button id="reset-max" type="button" class="chip" hidden>Reset highest</button>
     <button id="compare" type="button" class="chip" hidden></button>
-    <button id="axis-db" type="button" class="axis" aria-label="Level range"></button>
-    <button id="axis-hz" type="button" class="axis" aria-label="Frequency axis"></button>
-    <button id="axis-time" type="button" class="axis" aria-label="Time on screen"></button>
+    <button id="axis-db" type="button" class="axis" aria-label="Level range: drag, or use the arrow keys" title="Drag to move or stretch. Double-click to reset"></button>
+    <button id="axis-hz" type="button" class="axis" aria-label="Frequency axis: drag, or use the arrow keys" title="Drag sideways to move, up or down to zoom. Click: logarithmic, linear or notes"></button>
+    <button id="axis-time" type="button" class="axis" aria-label="Time on screen: drag, or use the arrow keys" title="Drag to stretch time. Double-click to reset"></button>
     <button id="divider" type="button" aria-label="Drag to resize the response graph, tap to fold it"></button>
-    <div id="tuner" hidden><div id="tuner-top"><div id="tuner-note"></div><div id="tuner-cents"></div></div><div id="tuner-scale"><i></i><b id="tuner-needle"></b></div><div id="tuner-text"></div></div>
+    <div id="tuner" hidden><div id="tuner-top"><div id="tuner-note"></div><div id="tuner-text"></div></div><div id="tuner-scale"><i></i><b id="tuner-needle"></b></div></div>
     <button id="live" type="button" class="pill" hidden>Live</button>
     <div id="select" class="tools" hidden></div>
     <button id="eye" type="button" class="icon" aria-label="Show only the waterfall" title="Only the waterfall (H)"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <p id="hint" role="status" hidden></p>
     <div id="toast" role="status" aria-live="polite"></div>
   </main>
 
@@ -53,17 +54,8 @@
     <button id="graph" type="button" class="icon label"><svg viewBox="0 0 24 24"><path d="M3 18c3 0 3-10 6-10s3 6 5.5 6S18 5 21 5"/></svg><span>Graph</span></button>
   </footer>
 
-  <div id="welcome">
-    <div id="welcome-art" aria-hidden="true"></div>
-    <div id="welcome-text">
-      <h1>Klankbeeld</h1>
-      <p>Watch sound fall like water.</p>
-      <button id="listen" type="button" class="big">Start listening</button>
-      <button id="listen-file" type="button" class="quiet">Open a sound file</button>
-      <small>Everything stays on this device. Nothing is uploaded.</small>
-    </div>
-  </div>
   <input id="file" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg" hidden>
+  <input id="settings-file" type="file" accept=".json,application/json" hidden>
 </div>
 <div id="shade" hidden></div>
 <aside id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>

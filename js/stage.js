@@ -1,23 +1,35 @@
 /* The main picture: response graph, frequency axis and waterfall, with touch. */
 import { settings as S, change } from './settings.js';
-import { getPalette, colourAt, css, makeLut } from './palettes.js';
+import { getPalette, colourAt, css, makeLut, LUT_SIZE } from './palettes.js';
 import { Take } from './take.js';
 import { Waterfall, Response, curve, freqAt, xAt } from './render.js';
+import { longAverage, asPower, findHums, findShape, Steady } from './features.js';
 
 const KB = self.KB;
 const AXIS = 22;
+const STEADY_SECONDS = 20;       // how far back hums, peaks and dips are looked for
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
+
+// The middle and width of the colour curve in dB. Live sound uses a fixed one, so
+// that colours never jump; a file is looked at once and gets its own.
+const liveLook = () => ({ mid: S.middle, width: 16 });
 
 export const PIN_COLOURS = ['#ffb454', '#7fd4ff', '#ff8fb8', '#b7e36b', '#c9a6ff'];
 
-export function formatHz(f) {
-  if (f >= 10000) return (f / 1000).toFixed(1) + ' kHz';
-  if (f >= 1000) return (f / 1000).toFixed(2) + ' kHz';
-  return (f < 100 ? f.toFixed(1) : Math.round(f)) + ' Hz';
+// To the hertz, everywhere: 99.8 Hz, 253 Hz, 1832 Hz.
+export function formatHz(f, exact) {
+  return (f < 100 || exact && f < 1000 ? f.toFixed(1) : String(Math.round(f))) + ' Hz';
 }
-export function formatCents(c) {
+// Raised beside a note: how many cents flat or sharp. Nothing when it is in tune.
+export function centsMark(c) {
   const r = Math.round(c);
-  return r === 0 ? 'in tune' : (r > 0 ? '+' : '−') + Math.abs(r) + ' ¢';
+  return Math.abs(r) < 3 ? '' : (r > 0 ? '♯' : '♭') + Math.abs(r);
+}
+// Notes fade as they get further out of tune, down to 30% halfway to the next one.
+export const inTune = (c) => 1 - 0.7 * Math.min(1, Math.abs(c) / 50);
+export function formatDb(v, sign) {
+  const r = Math.round(v);
+  return (r < 0 ? '−' : sign && r > 0 ? '+' : '') + Math.abs(r) + ' dB';
 }
 export function formatTime(t) {
   t = Math.max(0, t);
@@ -29,9 +41,8 @@ export class Stage {
   constructor(canvas, hooks) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
-    this.hooks = hooks;          // { onSelect(t0, t1), onView(), onLayout() }
+    this.hooks = hooks;          // { onSelect, onLayout, onHold, onLive, onSeek }
     this.waterfall = new Waterfall();
-    this.response = new Response();
     this.take = null;
     this.live = false;           // is this take still growing?
     this.t = 0;                  // the moment at the top of the waterfall
@@ -40,11 +51,20 @@ export class Stage {
     this.pins = [];
     this.difference = false;
     this.selection = null;       // { t0, t1 }
-    this.probes = [];
-    this.auto = { floor: -100, top: -40, at: 0, quiet: 0 };
+    this.cursor = null;          // { x, y, touch }
+    this.base = null;            // the look of a file; null means the live one
     this.f0 = 20; this.f1 = 20000;
+    this.fresh();
     this.setPalette();
     this.gestures();
+  }
+
+  fresh() {
+    this.response = new Response();
+    this.steady = new Steady();
+    this.average = null;
+    this.lookedAt = 0;
+    this.lift = 0;               // how far the graph has made room above its top
   }
 
   /* ---------- view ---------- */
@@ -54,12 +74,11 @@ export class Stage {
     this.live = live;
     this.follow = true;
     this.selection = null;
-    this.probes = [];
     this.t = live ? take.end : 0;
-    this.auto = { floor: -100, top: -40, at: 0, quiet: 0 };
-    this.response = new Response();
+    this.base = null;            // the look of a file; null means the live one
+    this.fresh();
     this.waterfall.invalidate();
-    this.setRange(20, this.maxFreq());
+    this.setRange(this.f0, this.f1);
   }
 
   maxFreq() {
@@ -82,63 +101,40 @@ export class Stage {
       f1 = f0 * Math.exp(span);
     }
     this.f0 = f0; this.f1 = Math.min(hi, f1);
-    this.hooks.onView();
   }
   resetRange() { this.setRange(this.minFreq(), this.maxFreq()); }
+
+  // Moves the view by a part of its width without changing the zoom.
+  panFrom(start, part) {
+    const lo = this.minFreq(), hi = this.maxFreq();
+    if (S.scale === 'linear') { const d = part * (start.f1 - start.f0); this.setRange(start.f0 + d, start.f1 + d); } else {
+      const k = Math.min(hi / start.f1, Math.max(lo / start.f0, Math.pow(start.f1 / start.f0, part)));
+      this.setRange(start.f0 * k, start.f1 * k);
+    }
+  }
+  // Zooms by k (above 1 is out) around position x, from 0 to 1.
+  zoomFrom(start, x, k) {
+    const f = freqAt({ f0: start.f0, f1: start.f1, linear: S.scale === 'linear' }, x);
+    if (S.scale === 'linear') this.setRange(f - (f - start.f0) * k, f + (start.f1 - f) * k);
+    else this.setRange(f * Math.pow(start.f0 / f, k), f * Math.pow(start.f1 / f, k));
+  }
 
   setPalette() {
     this.palette = getPalette(S.palette);
     this.ink = this.palette.light ? '18,20,40' : '255,255,255';
     this.paper = css(colourAt(this.palette, 0));
-    this.halo = css(colourAt(this.palette, 0), 0.75);
+    this.halo = css(colourAt(this.palette, 0), 0.5);
     this.line = css(colourAt(this.palette, 0.78));
+    this.noteColour = this.palette.note;
     this.lutKey = '';
   }
 
-  levels() {
-    if (S.range === 'auto') return { floor: this.auto.floor, top: this.auto.top };
-    return { floor: S.top - S.range, top: S.top };
-  }
+  look() { const b = this.base || liveLook(); return { mid: b.mid - S.brightness, width: b.width / S.contrast }; }
 
   lut() {
-    const l = this.levels(), key = [S.palette, l.floor, l.top, S.contrast].join('/');
-    if (key !== this.lutKey) { this.lutKey = key; this.lutData = makeLut(this.palette, l.floor, l.top, S.contrast); }
+    const l = this.look(), key = [S.palette, l.mid, l.width].join('/');
+    if (key !== this.lutKey) { this.lutKey = key; this.lutData = makeLut(this.palette, l); }
     return this.lutData;
-  }
-
-  /*
-   * Automatic range: the background becomes dark and the loudest recent sound
-   * bright. It moves in steps and calms down slowly, so the picture never pumps.
-   */
-  updateAuto(now, force) {
-    if (S.range !== 'auto' || !this.live || !this.follow || (!force && now - this.auto.at < 250)) return;
-    this.auto.at = now;
-    const s = this.take.segAt(this.t);
-    if (!s || s.count - s.first < 5) return;
-    const end = Take.rowIndex(s, this.t), rows = Math.round((force ? 30 : 5) / s.dt), step = Math.max(1, Math.floor(rows / 40));
-    const all = [], view = this.view, F = s.layout.freqs;
-    let loud = 0;
-    for (let i = end; i >= s.first && i > end - rows; i -= step) {
-      const r = Take.row(s, i);
-      for (let b = 0; b < F.length; b += 3) {
-        const f = F[b], v = r[0][r[1] + b];
-        if (f < 30 || f < view.f0 || f > view.f1) continue;
-        all.push(v);
-        if (v > loud) loud = v;
-      }
-    }
-    if (all.length < 50 || loud < 20) return;
-    all.sort((a, b) => a - b);
-    const round = (v) => Math.round(v / 5) * 5;
-    const floor = Math.max(-120, round(KB.toDb(all[Math.floor(all.length * 0.4)]) + 2));
-    const top = Math.max(floor + 45, round(KB.toDb(loud) + 3));
-    const a = this.auto;
-    if (force || a.floor === -100 && a.top === -40) { a.floor = floor; a.top = top; return; }
-    if (top > a.top) a.top = top;
-    const drift = Math.abs(floor - a.floor) >= 10 || a.top - top >= 10;
-    a.quiet = drift ? a.quiet + 1 : 0;
-    if (a.quiet > 20) { a.floor = floor; a.top = Math.max(top, floor + 45); a.quiet = 0; }
-    if (a.top < a.floor + 45) a.top = a.floor + 45;
   }
 
   /* ---------- layout ---------- */
@@ -162,7 +158,7 @@ export class Stage {
     this.hooks.onLayout();
   }
 
-  // Whole device pixels keep the waterfall sharp while it moves.
+  // Seconds per device pixel.
   get px() { return S.span / Math.round(this.wfH * this.dpr); }
   yOf(t) { return this.wfTop + (this.t - t) / this.px / this.dpr; }
   timeAt(y) { return this.t - (y - this.wfTop) * this.dpr * this.px; }
@@ -172,9 +168,8 @@ export class Stage {
   frame(now) {
     const dt = Math.min(0.1, (now - (this.last || now)) / 1000);
     this.last = now;
-    if (!this.W) return;
     const ctx = this.ctx, take = this.take, d = this.dpr;
-    if (!take) { ctx.fillStyle = this.paper; ctx.fillRect(0, 0, this.canvas.width, this.canvas.height); return; }
+    if (!this.W || !take) return;
 
     if (this.follow) {
       if (this.live) {
@@ -185,33 +180,69 @@ export class Stage {
         this.t = Math.min(this.t, take.end);
       } else if (this.playing) this.t = Math.min(take.end, this.playing());
     } else if (this.live) this.t = Math.max(this.t, Math.min(take.end, take.begins + 0.5));
-    this.updateAuto(now);
+
+    if (S.steady && now - this.lookedAt > 250) {
+      this.lookedAt = now;
+      this.average = longAverage(take, this.t, STEADY_SECONDS);
+      let found = [];
+      if (this.average) { const hums = findHums(this.average); found = hums.concat(findShape(this.average, hums)); }
+      this.steady.update(found);
+    }
+    this.steady.fade(dt);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const px = this.px, lut = this.lut();
     const top = Math.min(Math.floor(this.t / px), Math.floor(take.end / px) - 1);
     const y0 = Math.round(this.wfTop * d);
-    this.waterfall.draw(ctx, take, this.view, top, px, lut, this.lutKey, 0, y0, this.canvas.width, this.canvas.height - y0);
+    this.waterfall.draw(ctx, take, this.view, top, px, lut, this.lutKey, 0, y0, this.canvas.width, this.canvas.height - y0, S.sharpness);
     ctx.setTransform(d, 0, 0, d, 0, 0);
     if (S.clean) return;
-    if (this.graphH) this.drawGraph(ctx);
+    this.curveNow = null;
+    if (this.graphH) this.drawGraph(ctx, dt);
     this.drawAxis(ctx);
     ctx.save();
     ctx.beginPath(); ctx.rect(0, this.wfTop, this.W, this.wfH); ctx.clip();
     this.drawTimes(ctx);
-    this.drawMarks(ctx);
+    if (S.notes) this.drawNotes(ctx);
+    if (!this.graphH && S.steady) this.drawSteady(ctx, () => this.wfTop + 12);
     this.drawSelection(ctx);
     ctx.restore();
+    this.drawCursor(ctx);
   }
 
   text(ctx, s, x, y, alpha, weight, size) {
     ctx.font = (weight || 500) + ' ' + (size || 11) + 'px ' + FONT;
     ctx.lineJoin = 'round';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2;
     ctx.strokeStyle = this.halo;
     ctx.strokeText(s, x, y);
     ctx.fillStyle = `rgba(${this.ink},${alpha})`;
     ctx.fillText(s, x, y);
+  }
+
+  /*
+   * A note as musicians write it: bold coloured letter, small octave below, cents
+   * above. Returns the width; with alpha 0 it only measures.
+   */
+  noteText(ctx, note, x, y, alpha, size) {
+    const mark = centsMark(note.cents), small = Math.round(size * 0.72);
+    const part = (s, weight, px, at, dy) => {
+      ctx.font = weight + ' ' + px + 'px ' + FONT;
+      const w = ctx.measureText(s).width;
+      if (alpha > 0) {
+        ctx.lineJoin = 'round'; ctx.lineWidth = 2; ctx.strokeStyle = this.halo; ctx.strokeText(s, at, y + dy);
+        ctx.fillStyle = this.noteColour; ctx.fillText(s, at, y + dy);
+      }
+      return w;
+    };
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const letter = part(note.letter, 700, size, x, 0) + 0.5;
+    const octave = part(String(note.octave), 400, small, x + letter, size * 0.32);
+    const cents = mark ? part(mark, 400, small, x + letter + 1, -size * 0.38) : 0;
+    ctx.restore();
+    return letter + Math.max(octave, cents + 1);
   }
 
   ticks() {
@@ -220,8 +251,8 @@ export class Stage {
       const wide = Math.log2(v.f1 / v.f0), a = KB.note(v.f0, S.a4).midi, b = KB.note(v.f1, S.a4).midi;
       const names = wide < 1.7 ? null : wide < 3.5 ? [0, 4, 7] : [0];
       for (let m = a; m <= b; m++) {
-        const f = S.a4 * Math.pow(2, (m - 69) / 12), n = KB.note(f, S.a4, S.flats);
-        if (!names || names.indexOf(m % 12) >= 0) out.push({ f: f, s: n.name, strong: m % 12 === 0 });
+        const f = S.a4 * Math.pow(2, (m - 69) / 12);
+        if (!names || names.indexOf(m % 12) >= 0) out.push({ f: f, s: KB.note(f, S.a4).name, strong: m % 12 === 0 });
       }
       return out;
     }
@@ -260,17 +291,16 @@ export class Stage {
   }
 
   drawTimes(ctx) {
-    const step = [0.5, 1, 2, 5, 10, 20].find((s) => S.span / s <= 7) || 20;
+    const step = [0.5, 1, 2, 5, 10, 20, 30].find((s) => S.span / s <= 6) || 30;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const live = this.live, ref = live ? this.take.end : 0;
-    // Live: seconds ago. A file: its own clock.
     const from = this.timeAt(this.H), to = this.t;
-    if (live) {
-      const ago = ref - this.t;
-      for (let a = Math.ceil((ago + 0.01) / step) * step; a <= ref - from; a += step) {
-        const y = this.yOf(ref - a);
-        if (y > this.wfTop + 14 && y < this.H - 8 && ref - a >= 0) this.tick(ctx, y, a >= 60 ? formatTime(a) + ' ago' : +a.toFixed(1) + ' s');
+    if (this.live) {
+      // Live: seconds ago. A file: its own clock.
+      const now = this.take.end;
+      for (let a = Math.ceil((now - this.t + 0.01) / step) * step; a <= now - from; a += step) {
+        const y = this.yOf(now - a);
+        if (y > this.wfTop + 14 && y < this.H - 8 && now - a >= 0) this.tick(ctx, y, a >= 60 ? formatTime(a) : +a.toFixed(1) + ' s');
       }
     } else {
       for (let t = Math.max(0, Math.ceil(from / step) * step); t <= to; t += step) {
@@ -282,146 +312,234 @@ export class Stage {
   tick(ctx, y, s) {
     ctx.fillStyle = `rgba(${this.ink},0.35)`;
     ctx.fillRect(0, Math.round(y), 5, 1);
-    this.text(ctx, s, 9, y, 0.6);
+    this.text(ctx, s, 9, y, 0.55);
   }
 
+  /* ----- the graph ----- */
+
+  // The levels at the bottom and top edge. The top gives way to loud sound.
+  scale() { return this.difference && this.pins.length ? { top: 24, floor: -24 } : { top: S.top + this.lift, floor: S.floor }; }
   gy(db, l) { return (l.top - db) / (l.top - l.floor) * this.graphH; }
 
-  drawGraph(ctx) {
-    const H = this.graphH, W = this.W, view = this.view, l = this.levels();
+  drawGraph(ctx, dt) {
+    const H = this.graphH, W = this.W, view = this.view, diff = this.difference && this.pins.length > 0;
+    const now = this.response.at(this.take, this.t, S.graphMs), n = Math.max(2, Math.floor(W));
+    const main = now && !diff ? curve(now, view, n, S.octaves) : null;
+    const high = main && S.maxHold && now.max ? curve({ layout: now.layout, noise: now.noise, power: now.max }, view, n, S.octaves) : null;
+    this.curveNow = main;
+    if (main) {
+      // Nothing may leave through the top: make room at once, give it back slowly.
+      let loud = -200;
+      const c = high || main;
+      for (let x = 0; x < n; x++) if (c[x] > loud) loud = c[x];
+      const need = Math.max(0, loud + 6 - S.top);
+      this.lift = need > this.lift ? need : Math.max(need, this.lift - dt * 6);
+    }
+    const scale = this.scale(), lut = this.lut();
+
     ctx.save();
     ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
     ctx.fillStyle = this.paper;
     ctx.fillRect(0, 0, W, H);
 
-    const diff = this.difference && this.pins.length > 0;
-    const scale = diff ? { top: 24, floor: -24 } : l;
-    const step = H / ((scale.top - scale.floor) / 10) > 24 ? 10 : 20;
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    for (let db = Math.floor(scale.top / step) * step; db > scale.floor; db -= step) {
-      const y = this.gy(db, scale);
-      ctx.fillStyle = `rgba(${this.ink},${diff && db === 0 ? 0.35 : 0.08})`;
-      ctx.fillRect(0, Math.round(y), W, 1);
-      if (y > 8 && y < H - 6) this.text(ctx, (diff && db > 0 ? '+' : '') + String(db).replace('-', '−') + (y < 40 ? ' dB' : ''), 9, y, 0.55);
-    }
     this.ticks().forEach((k) => {
       if (!k.strong) return;
       ctx.fillStyle = `rgba(${this.ink},0.06)`;
       ctx.fillRect(Math.round(xAt(view, k.f) * W), 0, 1, H);
     });
+    const step = [5, 10, 20, 40].find((s) => H * s / (scale.top - scale.floor) > 22) || 40;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    for (let db = Math.floor(scale.top / step) * step; db > scale.floor; db -= step) {
+      const y = this.gy(db, scale);
+      ctx.fillStyle = `rgba(${this.ink},${diff && db === 0 ? 0.35 : 0.07})`;
+      ctx.fillRect(0, Math.round(y), W, 1);
+      if (y > 8 && y < H - 6) this.text(ctx, (diff && db > 0 ? '+' : '') + String(db).replace('-', '−'), 9, y, 0.5);
+    }
 
-    const now = this.response.at(this.take, this.t, S.graphMs);
-    const n = Math.max(2, Math.floor(W));
     const path = (c, to) => {
       ctx.beginPath();
       for (let x = 0; x < n; x++) { const y = Math.min(H + 4, Math.max(-4, this.gy(c[x] + (to || 0), scale))); if (x) ctx.lineTo(x + 0.5, y); else ctx.moveTo(0, y); }
     };
     const stroke = (colour, width) => { ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.lineJoin = 'round'; ctx.stroke(); };
-    const curves = this.pins.map((p) => ({ colour: p.colour, c: curve(p.average, view, n, S.octaves), shift: 0, even: p.loudness }));
-    if (S.evenOut && curves.length) {
-      const ref = curves[0].even;
-      curves.forEach((c) => { c.shift = ref - c.even; });
-    }
+    const curves = this.pins.map((p) => ({ colour: p.colour, c: curve(p.average, view, n, S.octaves), shift: this.pins[0].loudness - p.loudness }));
 
     if (diff) {
       // Two pinned sections: the second minus the first. One: the live sound minus it.
       const a = curves[0];
       let b = curves[1];
-      if (!b && now) b = { colour: this.line, c: curve(now, view, n, S.octaves), shift: S.evenOut ? a.even - loudness(now) : 0 };
-      if (b) {
-        const c = b.c.map((v, i) => v + b.shift - a.c[i] - a.shift);
-        path(c); stroke(b.colour, 1.75);
-      }
+      if (!b && now) b = { colour: this.line, c: curve(now, view, n, S.octaves), shift: this.pins[0].loudness - loudness(now) };
+      if (b) { path(b.c.map((v, i) => v + b.shift - a.c[i])); stroke(b.colour, 1.5); }
       ctx.restore();
       return;
     }
 
-    if (now) {
-      const c = curve(now, view, n, S.octaves);
-      path(c);
+    if (main) {
+      path(main);
       ctx.lineTo(W, H + 4); ctx.lineTo(0, H + 4); ctx.closePath();
-      const g = ctx.createLinearGradient(0, 0, 0, H);
-      g.addColorStop(0, css(colourAt(this.palette, 0.8), 0.45));
-      g.addColorStop(1, css(colourAt(this.palette, 0.35), 0.1));
-      ctx.fillStyle = g;
+      ctx.fillStyle = `rgba(${this.ink},0.045)`;
       ctx.fill();
-      path(c); stroke(this.line, 1.5);
-      if (S.maxHold && now.max) { path(curve({ layout: now.layout, noise: now.noise, power: now.max }, view, n, S.octaves)); stroke(`rgba(${this.ink},0.4)`, 1); }
-      curves.forEach((p) => { path(p.c, p.shift); stroke(p.colour, 1.5); });
-      if (S.circles) this.drawPeaks(ctx, c);
+      if (high) { path(high); stroke(`rgba(${this.ink},0.35)`, 1); }
+      curves.forEach((p) => { path(p.c, p.shift); stroke(p.colour, 1.25); });
+      path(main); stroke(this.line, 1.25);
+      if (S.steady && this.average && this.steady.list.length) {
+        const slow = curve(asPower(this.average), view, n, S.octaves);
+        ctx.setLineDash([2, 3]); path(slow); stroke(`rgba(${this.ink},${0.4 * S.strength})`, 1); ctx.setLineDash([]);
+        this.drawSteady(ctx, (x) => this.gy(slow[Math.min(n - 1, Math.max(0, Math.floor(x)))], scale));
+      }
+      if (S.notes) this.drawLiveNotes(ctx, main, scale);
+    }
+    // Which colour each level has in the waterfall.
+    for (let y = 0; y < H; y++) {
+      const v = lut[Math.max(0, Math.min(LUT_SIZE - 1, Math.round((scale.top - (y + 0.5) / H * (scale.top - scale.floor) + 127.5) / 127.5 * (LUT_SIZE - 1))))];
+      ctx.fillStyle = `rgb(${v & 255},${v >> 8 & 255},${v >> 16 & 255})`;
+      ctx.fillRect(0, y, 3, 1);
     }
     ctx.restore();
   }
 
-  drawPeaks(ctx, c) {
+  /*
+   * Hums, peaks and dips on the slow average. A hum gets a small triangle pointing
+   * at its line, a broad peak or dip only its frequency.
+   */
+  drawSteady(ctx, yAt) {
+    const boxes = [], flat = !this.graphH, a = S.strength;
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+    this.points = [];
+    const weight = (x) => (x.kind === 'hum' ? 100 : 0) + Math.abs(x.gain);
+    this.steady.list.slice().sort((p, q) => weight(q) - weight(p)).forEach((x) => {
+      if (x.alpha < 0.02 || flat && x.kind !== 'hum') return;
+      const at = xAt(this.view, x.f) * this.W;
+      if (at < 14 || at > this.W - 14) return;
+      const hum = x.kind === 'hum', down = x.kind === 'dip', s = hum ? formatHz(x.f, true) : String(Math.round(x.f));
+      ctx.font = (hum ? 600 : 500) + ' ' + (hum ? 11 : 10) + 'px ' + FONT;
+      const w = ctx.measureText(s).width, y0 = yAt(at);
+      const y = Math.max(8, Math.min((flat ? this.H : this.graphH) - 7, y0 + (down ? 13 : hum ? -16 : -11)));
+      const left = Math.max(2, Math.min(this.W - w - 2, at - w / 2)), box = [left - 3, y - 6, left + w + 3, y + 6];
+      if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return;
+      boxes.push(box);
+      this.points.push({ x: at, y: y0, item: x });
+      const alpha = x.alpha * a;
+      this.text(ctx, s, left + w / 2, y, alpha * (hum ? 1 : 0.8), hum ? 600 : 500, hum ? 11 : 10);
+      ctx.fillStyle = `rgba(${this.ink},${alpha})`;
+      ctx.beginPath();
+      if (hum) { ctx.moveTo(at - 3, y + 7); ctx.lineTo(at + 3, y + 7); ctx.lineTo(at, y + 11); } else ctx.arc(at, y0, 1.5, 0, 7);
+      ctx.fill();
+    });
+  }
+
+  isHum(f) { return S.steady && this.steady.list.some((x) => x.kind === 'hum' && x.times >= 3 && Math.abs(x.f / f - 1) < 0.02); }
+
+  // The note that sounds now, with its overtones as dots, on the line itself.
+  drawLiveNotes(ctx, c, scale) {
     const p = this.take.peaksAt(this.t);
     if (!p) return;
     const list = [];
-    for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) list.push({ f: p[i + 1], db: p[i + 2], held: !!p[i + 3], root: p[i + 4], n: p[i + 5] });
-    this.place(ctx, list.sort((a, b) => rank(b) - rank(a)).map((m) => {
+    for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) list.push({ f: p[i + 1], n: p[i + 5] });
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    const used = [];
+    list.sort((a, b) => a.n - b.n || a.f - b.f).forEach((m) => {
       const x = xAt(this.view, m.f) * this.W;
-      return { m: m, x: x, y: Math.max(9, this.gy(c[Math.min(c.length - 1, Math.max(0, Math.floor(x)))], this.levels())) };
-    }));
-  }
-
-  drawMarks(ctx) {
-    const from = this.timeAt(this.H) - 0.2, marks = this.take.marks, list = [];
-    // Marks are nearly in order of time; the margin covers the exceptions.
-    if (S.circles) for (let i = marks.length - 1; i >= 0 && marks[i].t > from - 5; i--) if (marks[i].t <= this.t && marks[i].t >= from) list.push(marks[i]);
-    this.probes.forEach((m) => { if (m.t <= this.t && m.t >= from) list.push(m); });
-    list.sort((a, b) => rank(b) - rank(a) || a.t - b.t);
-    this.shown = this.place(ctx, list.map((m) => ({ m: m, x: xAt(this.view, m.f) * this.W, y: this.yOf(m.t) })));
-  }
-
-  // Draws all circles, then every label that finds a free spot beside its circle.
-  place(ctx, items) {
-    items = items.filter((i) => i.x >= 0 && i.x <= this.W && (S.harmonics || i.m.open || !(i.m.held && i.m.n > 1)));
-    const labels = [], circles = items.map((i) => { const r = this.circle(ctx, i.m, i.x, i.y); return [i.x - r, i.y - r, i.x + r, i.y + r]; });
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    items.forEach((i, at) => {
-      const m = i.m, main = m.open || m.held && m.n === 1, size = main ? 13 : 11, weight = main ? 650 : 500, s = this.label(m);
-      ctx.font = weight + ' ' + size + 'px ' + FONT;
-      const w = ctx.measureText(s).width, gap = circles[at][2] - i.x + 5, y = i.y - size / 2;
-      const free = (x, strict) => x > 0 && x + w < this.W - 2 &&
-        !labels.some((b) => x < b[2] + 5 && x + w > b[0] - 5 && y < b[3] + 1 && y + size > b[1] - 1) &&
-        (!strict || !circles.some((b, j) => j !== at && x < b[2] + 2 && x + w > b[0] - 2 && y < b[3] && y + size > b[1]));
-      const x = free(i.x + gap, true) ? i.x + gap : free(i.x - gap - w, true) ? i.x - gap - w : main && free(i.x + gap) ? i.x + gap : m.open ? Math.max(2, Math.min(this.W - w - 2, i.x + gap)) : NaN;
-      if (isNaN(x)) return;
-      labels.push([x, y, x + w, y + size]);
-      this.text(ctx, s, x, i.y + 0.5, main ? 1 : m.held ? 0.55 : 0.75, weight, size);
+      if (x < 0 || x > this.W || m.f > 8500 || this.isHum(m.f)) return;
+      const y = Math.max(14, this.gy(c[Math.min(c.length - 1, Math.max(0, Math.floor(x)))], scale)), a = S.strength * (m.n > 1 ? 0.55 : 1);
+      ctx.beginPath(); ctx.arc(x, y, m.n > 1 ? 2.5 : 3.5, 0, 7);
+      ctx.strokeStyle = `rgba(${this.ink},${a})`; ctx.lineWidth = 1; ctx.stroke();
+      if (m.n > 1 || used.some((u) => Math.abs(u - x) < 34)) return; // overtones only get a dot
+      used.push(x);
+      const note = KB.note(m.f, S.a4);
+      this.noteText(ctx, note, x + 7, y, Math.min(1, S.strength * 1.4) * inTune(note.cents), 14);
     });
-    return items;
   }
 
-  label(m) {
-    const n = KB.note(m.f, S.a4, S.flats);
-    if (m.open) return n.name + ' ' + formatCents(n.cents) + '  ' + formatHz(m.f) + '  ' + String(Math.round(m.db)).replace('-', '−') + ' dB';
-    if (!m.held || !S.notes || m.f > 8500) return formatHz(m.f);
-    return m.n > 1 ? n.name : n.name + (Math.abs(n.cents) >= 3 ? ' ' + formatCents(n.cents) : '');
-  }
-
-  // Bright for a held note, dimmer for its harmonics and for passing frequencies.
-  circle(ctx, m, x, y) {
-    const main = m.open || m.held && m.n === 1, r = main ? 5.5 : m.held ? 3.5 : 4;
-    ctx.beginPath();
-    if (m.probe) { ctx.moveTo(x - 5, y); ctx.lineTo(x + 5, y); ctx.moveTo(x, y - 5); ctx.lineTo(x, y + 5); } else ctx.arc(x, y, r, 0, 2 * Math.PI);
-    ctx.strokeStyle = this.halo; ctx.lineWidth = 4; ctx.stroke();
-    ctx.strokeStyle = `rgba(${this.ink},${main ? 1 : m.held ? 0.55 : 0.75})`;
-    ctx.lineWidth = main ? 1.75 : 1.25; ctx.stroke();
-    return r;
+  // Beside the start of each note, small and see-through. Overtones stay unlabelled.
+  drawNotes(ctx) {
+    const from = this.timeAt(this.H), marks = this.take.marks, boxes = [], list = [];
+    for (let i = marks.length - 1; i >= 0 && marks[i].t > from - 5; i--) {
+      const m = marks[i];
+      if (m.t <= this.t && m.t >= from && m.n === 1 && m.f < 8500) list.push(m);
+    }
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    list.sort((a, b) => a.t - b.t).forEach((m) => {
+      const x = xAt(this.view, m.f) * this.W, y = this.yOf(m.t);
+      if (x < 0 || x > this.W || this.isHum(m.f)) return;
+      const n = KB.note(m.f, S.a4), w = this.noteText(ctx, n, 0, 0, 0, 13), left = x + 8 + w > this.W ? x - 8 - w : x + 8, box = [left - 6, y - 9, left + w + 6, y + 9];
+      if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return;
+      boxes.push(box);
+      this.noteText(ctx, n, left, y, Math.min(1, S.strength * 1.4) * inTune(n.cents), 13);
+    });
   }
 
   drawSelection(ctx) {
     const s = this.selection;
     if (!s) return;
     const a = this.yOf(Math.max(s.t0, s.t1)), b = this.yOf(Math.min(s.t0, s.t1));
-    ctx.fillStyle = `rgba(${this.ink},0.14)`;
+    ctx.fillStyle = `rgba(${this.ink},0.12)`;
     ctx.fillRect(0, a, this.W, b - a);
-    ctx.fillStyle = `rgba(${this.ink},0.95)`;
-    ctx.fillRect(0, a - 1, this.W, 2);
-    ctx.fillRect(0, b - 1, this.W, 2);
+    ctx.fillStyle = `rgba(${this.ink},0.9)`;
+    ctx.fillRect(0, a, this.W, 1);
+    ctx.fillRect(0, b, this.W, 1);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    if (b - a > 20) this.text(ctx, Math.abs(s.t1 - s.t0).toFixed(1) + ' s', this.W / 2, (a + b) / 2, 1, 650, 14);
+    if (b - a > 20) this.text(ctx, Math.abs(s.t1 - s.t0).toFixed(1) + ' s', this.W / 2, (a + b) / 2, 1, 600, 13);
+  }
+
+  /* ----- the cursor ----- */
+
+  // What is under the cursor: { hz, note, db, more }.
+  readout() {
+    const c = this.cursor, f = freqAt(this.view, c.x / this.W);
+    const out = { hz: formatHz(f, true), note: f > 16 && f < 12600 ? KB.note(f, S.a4) : null, db: '', more: '' };
+    if (c.y < this.graphH) {
+      const v = this.curveNow && this.curveNow[Math.min(this.curveNow.length - 1, Math.max(0, Math.floor(c.x)))];
+      if (v > -128) out.db = formatDb(v);
+      const near = (this.points || []).filter((p) => Math.abs(p.x - c.x) < 9).sort((a, b) => Math.abs(a.x - c.x) - Math.abs(b.x - c.x))[0];
+      if (near) {
+        const i = near.item;
+        out.more = i.kind === 'hum' ? 'Steady hum at ' + formatHz(i.f, true) + ', ' + formatDb(i.gain, true)
+          : (i.kind === 'dip' ? 'Dip' : 'Peak') + ' at ' + formatHz(i.f) + ', ' + formatDb(i.gain, true) + ', Q ' + (i.q < 10 ? i.q.toFixed(1) : Math.round(i.q));
+      }
+    } else {
+      const t = this.timeAt(c.y);
+      if (t >= this.take.begins && t <= this.take.end && this.take.segs.length) out.db = formatDb(this.levelAt(t, f));
+    }
+    return out;
+  }
+
+  drawCursor(ctx) {
+    const c = this.cursor;
+    if (!c || c.x < 0 || c.x > this.W || c.y < 0 || c.y > this.H) return;
+    ctx.fillStyle = `rgba(${this.ink},0.45)`;
+    ctx.fillRect(Math.round(c.x), 0, 1, this.H);
+    const r = this.readout(), wide = (s) => ctx.measureText(s).width;
+    // Fixed columns, so that the numbers do not dance while the cursor moves.
+    ctx.font = '600 12px ' + FONT;
+    const noteAt = Math.max(54, wide(r.hz) + 10), dbAt = noteAt + (r.note ? 40 : 0);
+    const first = r.db ? dbAt + Math.max(44, wide(r.db)) : dbAt;
+    ctx.font = '500 12px ' + FONT;
+    const w = Math.max(first, r.more ? wide(r.more) : 0) + 16, h = r.more ? 42 : 25;
+    let x = c.x + 12, y = c.y - h - 10;
+    if (c.touch) { x = c.x - w / 2; y = c.y - h - 44; }
+    if (x + w > this.W - 4) x = c.touch ? this.W - 4 - w : c.x - 12 - w;
+    x = Math.max(4, x);
+    y = Math.max(4, y);
+    ctx.globalAlpha = 0.86;
+    ctx.fillStyle = this.paper;
+    ctx.fillRect(x, y, w, h);
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const put = (s, at, dy, weight, alpha) => { ctx.font = weight + ' 12px ' + FONT; ctx.fillStyle = `rgba(${this.ink},${alpha})`; ctx.fillText(s, x + 8 + at, y + dy); };
+    put(r.hz, 0, 13, 600, 1);
+    if (r.note) this.noteText(ctx, r.note, x + 8 + noteAt, y + 13, inTune(r.note.cents), 13);
+    if (r.db) put(r.db, dbAt, 13, 500, 0.85);
+    if (r.more) put(r.more, 0, 31, 500, 0.75);
+  }
+
+  // Level at a moment and frequency, straight from the analysis.
+  levelAt(t, f) {
+    const s = this.take.segAt(t);
+    if (!s || !s.count) return -127;
+    const r = Take.row(s, Take.rowIndex(s, t)), F = s.layout.freqs;
+    let lo = 0, hi = F.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (F[m] <= f) lo = m; else hi = m; }
+    return KB.toDb(Math.max(r[0][r[1] + lo], r[0][r[1] + hi]));
   }
 
   // The strongest held note, for the tuner.
@@ -430,60 +548,49 @@ export class Stage {
     if (!p) return null;
     const power = {}, roots = {};
     for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) {
-      if (!p[i + 3]) continue;
       power[p[i + 4]] = (power[p[i + 4]] || 0) + Math.pow(10, p[i + 2] / 10);
-      if (p[i + 5] === 1) roots[p[i]] = p[i + 1];
+      if (p[i + 5] === 1 && !this.isHum(p[i + 1])) roots[p[i]] = p[i + 1];
     }
     let best = null;
     Object.keys(roots).forEach((id) => { if (best === null || power[id] > power[best]) best = id; });
-    return best === null ? null : Object.assign({ f: roots[best] }, KB.note(roots[best], S.a4, S.flats));
-  }
-
-  // Level at a moment and frequency, for a tap on an empty spot.
-  levelAt(t, f) {
-    const s = this.take.segAt(t);
-    if (!s) return -127;
-    const r = Take.row(s, Take.rowIndex(s, t)), F = s.layout.freqs;
-    let b = 0;
-    while (b < F.length - 1 && F[b + 1] <= f) b++;
-    return KB.toDb(Math.max(r[0][r[1] + b], r[0][r[1] + Math.min(F.length - 1, b + 1)]));
+    return best === null ? null : Object.assign({ f: roots[best] }, KB.note(roots[best], S.a4));
   }
 
   /* ---------- touch and mouse ---------- */
 
+  /*
+   * Mouse: moving shows the cursor, dragging moves the picture. Touch: a finger
+   * sets the cursor and slides it sideways; two fingers move and zoom.
+   */
   gestures() {
     const el = this.canvas, points = new Map();
-    let mode = '', start = null, timer = 0, pinch = null, lastTap = 0, tapped = null;
+    let mode = '', start = null, timer = 0, pinch = null, lastTap = 0;
     const at = (e) => { const b = el.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
-    const u = (x) => freqAt(this.view, x / this.W);
 
     const beginPinch = () => {
       const p = Array.from(points.values());
-      const a = Math.min(p[0].x, p[1].x), b = Math.max(p[0].x, p[1].x);
-      pinch = { fa: u(a), fb: u(b), wide: b - a > 24 };
+      pinch = { mid: (p[0].x + p[1].x) / 2, gap: Math.abs(p[0].x - p[1].x), f0: this.f0, f1: this.f1 };
       mode = 'pinch';
-    };
-    // Choose the range so that frequency fa sits at a, and fb at b (in pixels).
-    const place = (fa, a, fb, b) => {
-      if (S.scale === 'linear') { const k = (fb - fa) / (b - a); this.setRange(fa - a * k, fa + (this.W - a) * k); } else {
-        const k = Math.log(fb / fa) / (b - a);
-        this.setRange(fa * Math.exp(-a * k), fa * Math.exp((this.W - a) * k));
-      }
+      this.cursor = null;
     };
 
     el.addEventListener('pointerdown', (e) => {
       if (!this.take || e.button > 0) return;
       try { el.setPointerCapture(e.pointerId); } catch (err) { /* the pointer is already gone */ }
-      const p = at(e);
+      const p = at(e), touch = e.pointerType !== 'mouse';
       points.set(e.pointerId, p);
       clearTimeout(timer);
       if (points.size === 2) { beginPinch(); return; }
       if (points.size > 2) return;
       mode = 'press';
-      start = { x: p.x, y: p.y, f0: this.f0, f1: this.f1, t: this.t, top: this.levels().top };
+      const old = this.cursor;
+      start = { x: p.x, y: p.y, f0: this.f0, f1: this.f1, t: this.t, top: S.top, floor: S.floor, touch: touch,
+        same: touch && old && Math.hypot(old.x - p.x, old.y - p.y) < 14 };
+      if (touch) this.cursor = { x: p.x, y: p.y, touch: true };
       if (p.y > this.wfTop && !S.clean) timer = setTimeout(() => {
         if (mode !== 'press') return;
         mode = 'select';
+        this.cursor = null;
         this.hold();
         const t = this.timeAt(start.y);
         this.selection = { t0: t, t1: t };
@@ -493,31 +600,28 @@ export class Stage {
     });
 
     el.addEventListener('pointermove', (e) => {
-      if (!points.has(e.pointerId)) return;
       const p = at(e);
+      if (e.pointerType === 'mouse' && mode !== 'select') this.cursor = { x: p.x, y: p.y };
+      if (!points.has(e.pointerId)) return;
       points.set(e.pointerId, p);
       if (mode === 'pinch' && points.size === 2) {
-        const q = Array.from(points.values()), a = Math.min(q[0].x, q[1].x), b = Math.max(q[0].x, q[1].x);
-        if (pinch.wide && b - a > 12) place(pinch.fa, a, pinch.fb, b);
+        const q = Array.from(points.values()), gap = Math.abs(q[0].x - q[1].x), mid = (q[0].x + q[1].x) / 2;
+        // First move along with the fingers, then zoom around the point between them.
+        this.panFrom(pinch, (pinch.mid - mid) / this.W);
+        if (pinch.gap > 24 && gap > 12) this.zoomFrom({ f0: this.f0, f1: this.f1 }, mid / this.W, pinch.gap / gap);
         return;
       }
       const dx = p.x - start.x, dy = p.y - start.y;
       if (mode === 'press' && Math.hypot(dx, dy) > 8) {
         clearTimeout(timer);
-        mode = Math.abs(dx) > Math.abs(dy) ? 'pan' : start.y < this.graphH ? 'level' : start.y > this.wfTop ? 'rewind' : 'pan';
+        mode = Math.abs(dx) > Math.abs(dy) ? (start.touch ? 'cursor' : 'pan') : start.y < this.graphH ? 'level' : start.y > this.wfTop ? 'rewind' : 'pan';
         if (mode === 'rewind') { this.hold(); start.t = this.t; }
       }
-      if (mode === 'pan') {
-        if (S.scale === 'linear') { const k = (start.f1 - start.f0) / this.W; this.setRange(start.f0 - dx * k, start.f1 - dx * k); } else {
-          const k = Math.pow(start.f1 / start.f0, -dx / this.W);
-          const lo = this.minFreq(), hi = this.maxFreq(), m = Math.min(hi / start.f1, Math.max(lo / start.f0, k));
-          this.setRange(start.f0 * m, start.f1 * m);
-        }
-      } else if (mode === 'rewind') this.seek(start.t + dy * this.dpr * this.px);
-      else if (mode === 'level') {
-        const l = this.levels(), span = l.top - l.floor, top = Math.round((start.top + dy / this.graphH * span) / 5) * 5;
-        if (top !== l.top) change({ range: S.range === 'auto' ? (span <= 60 ? 60 : span <= 90 ? 90 : 120) : S.range, top: Math.min(10, Math.max(-80, top)) });
-      } else if (mode === 'select') this.selection.t1 = Math.max(this.take.begins, Math.min(this.t, this.timeAt(p.y)));
+      if (start.touch && mode !== 'select' && mode !== 'pinch' && mode !== 'done') this.cursor = mode === 'rewind' || mode === 'level' ? null : { x: p.x, y: p.y, touch: true };
+      if (mode === 'pan') this.panFrom(start, -dx / this.W);
+      else if (mode === 'rewind') this.seek(start.t + dy * this.dpr * this.px);
+      else if (mode === 'level') this.shiftLevels(start, dy);
+      else if (mode === 'select') this.selection.t1 = Math.max(this.take.begins, Math.min(this.t, this.timeAt(p.y)));
     });
 
     const end = (e) => {
@@ -526,7 +630,11 @@ export class Stage {
       clearTimeout(timer);
       if (mode === 'press' && e.type === 'pointerup') {
         const now = performance.now();
-        if (now - lastTap < 320) { if (tapped) tapped(); this.resetRange(); lastTap = 0; } else { tapped = this.tap(start.x, start.y); lastTap = now; }
+        if (now - lastTap < 320) { this.resetRange(); this.cursor = start.touch ? null : this.cursor; lastTap = 0; } else {
+          lastTap = now;
+          if (this.selection) { this.selection = null; this.hooks.onSelect(null); }
+          if (start.same) this.cursor = null; // tapping the cursor puts it away
+        }
       } else if (mode === 'select') {
         const s = this.selection, a = Math.min(s.t0, s.t1), b = Math.max(s.t0, s.t1);
         if (b - a < 0.15) { this.selection = null; this.hooks.onSelect(null); } else { this.selection = { t0: a, t1: b }; this.hooks.onSelect(this.selection); }
@@ -536,41 +644,29 @@ export class Stage {
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
+    el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !points.size) this.cursor = null; });
     el.addEventListener('contextmenu', (e) => e.preventDefault());
 
     el.addEventListener('wheel', (e) => {
       if (!this.take) return;
       e.preventDefault();
-      const p = at(e);
-      if (e.ctrlKey || e.metaKey) {
-        const k = Math.exp(e.deltaY * 0.01), f = u(p.x);
-        if (S.scale === 'linear') this.setRange(f - (f - this.f0) * k, f + (this.f1 - f) * k);
-        else this.setRange(f * Math.pow(this.f0 / f, k), f * Math.pow(this.f1 / f, k));
-      } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-        const s = e.deltaX / this.W, a = freqAt(this.view, s), b = freqAt(this.view, 1 + s);
-        if (a >= this.minFreq() * 0.999 && b <= this.maxFreq() * 1.001) this.setRange(a, b);
-      } else if (p.y > this.wfTop) { this.hold(); this.seek(this.t - e.deltaY * this.dpr * this.px); }
+      const p = at(e), start = { f0: this.f0, f1: this.f1 };
+      if (e.ctrlKey || e.metaKey) this.zoomFrom(start, p.x / this.W, Math.exp(e.deltaY * 0.01));
+      else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) this.panFrom(start, e.deltaX / this.W);
+      else if (p.y > this.wfTop) { this.hold(); this.seek(this.t - e.deltaY * this.dpr * this.px); }
     }, { passive: false });
   }
 
-  // Tap: open the label of the nearest peak, or read the spot. Returns an undo.
-  tap(x, y) {
-    if (S.clean) return null;
-    if (this.selection) { this.selection = null; this.hooks.onSelect(null); return null; }
-    if (y < this.wfTop) return null;
-    let best = null, dist = 26;
-    (this.shown || []).forEach((s) => { const d = Math.hypot(s.x - x, s.y - y); if (d < dist) { dist = d; best = s.m; } });
-    if (best) {
-      if (best.probe) { this.probes = this.probes.filter((p) => p !== best); return null; }
-      best.open = !best.open;
-      return () => { best.open = !best.open; };
-    }
-    const t = this.timeAt(y), f = freqAt(this.view, x / this.W);
-    if (t > this.take.end || t < this.take.begins) return null;
-    const m = { probe: true, open: true, held: false, n: 1, t: t, f: f, db: this.levelAt(t, f) };
-    this.probes.push(m);
-    if (this.probes.length > 8) this.probes.shift();
-    return () => { this.probes = this.probes.filter((p) => p !== m); };
+  // Moves both ends of the level axis along with the pointer.
+  shiftLevels(start, dy) {
+    const d = dy / Math.max(1, this.graphH) * (start.top - start.floor), move = Math.min(12 - start.top, Math.max(-128 - start.floor, d));
+    change({ top: Math.round(start.top + move), floor: Math.round(start.floor + move) });
+  }
+  // Moves one end; the other stays where it is.
+  stretchLevels(start, dy, upper) {
+    const d = dy / Math.max(1, this.graphH) * (start.top - start.floor);
+    if (upper) change({ top: Math.round(Math.min(12, Math.max(start.floor + 20, start.top + d))) });
+    else change({ floor: Math.round(Math.max(-128, Math.min(start.top - 20, start.floor + d))) });
   }
 
   hold() {
@@ -585,8 +681,6 @@ export class Stage {
     this.hooks.onSeek(this.t);
   }
 }
-
-const rank = (m) => (m.open ? 200 : 0) + (m.held ? (m.n > 1 ? 0 : 100) : 50);
 
 // Overall level of a spectrum in dB, for comparing sections at equal loudness.
 export function loudness(a) {

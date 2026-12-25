@@ -49,11 +49,34 @@ function columns(layout, view, width) {
 
 // Paints any run of pixel rows of a take. One instance keeps its own scratch space.
 export class Painter {
-  constructor() { this.line = new Float32Array(0); }
+  constructor(sharp) { this.line = new Float32Array(0); this.sharp = sharp || 0; this.crisp = new Float32Array(0); }
+
+  /*
+   * A pure tone fills several bins, which looks like a glow around the line. This
+   * darkens the flanks of every ridge in proportion to how far they are below it.
+   * The ridge itself keeps its level.
+   */
+  sharpen(a, o, bins) {
+    if (this.crisp.length !== bins) this.crisp = new Float32Array(bins);
+    const out = this.crisp, k = this.sharp;
+    for (let b = 0; b < bins; b++) {
+      const v = a[o + b];
+      let m = v;
+      if (b > 0 && a[o + b - 1] > m) m = a[o + b - 1];
+      if (b > 1 && a[o + b - 2] > m) m = a[o + b - 2];
+      if (b < bins - 1 && a[o + b + 1] > m) m = a[o + b + 1];
+      if (b < bins - 2 && a[o + b + 2] > m) m = a[o + b + 2];
+      const x = v - k * (m - v);
+      out[b] = x > 0 ? x : 0;
+    }
+    return out;
+  }
 
   // One analysed row as levels per pixel, keeping the loudest of what is there.
   addRow(s, i, c, line) {
-    const r = Take.row(s, i), a = r[0], o = r[1], lo = c.lo, hi = c.hi, mix = c.mix;
+    const r = Take.row(s, i), lo = c.lo, hi = c.hi, mix = c.mix;
+    let a = r[0], o = r[1];
+    if (this.sharp) { a = this.sharpen(a, o, s.layout.bins); o = 0; }
     for (let x = 0; x < line.length; x++) {
       const l = lo[x];
       if (l < 0) continue;
@@ -66,7 +89,7 @@ export class Painter {
 
   // Paints time t (seconds, lasting px seconds) into out[at...]. False: no sound there.
   paint(take, view, width, t, px, lut, out, at) {
-    if (this.line.length !== width) { this.line = new Float32Array(width); this.a = new Float32Array(width); this.b = new Float32Array(width); this.have = [null, -1, -1]; }
+    if (this.line.length !== width) { this.line = new Float32Array(width); this.have = ''; }
     const line = this.line, s = take.segAt(t + px / 2);
     if (!s || s.count <= s.first || t + px < s.t0 + s.first * s.dt || t > s.t0 + (s.count + 1) * s.dt) {
       out.fill(lut[0], at, at + width);
@@ -74,20 +97,14 @@ export class Painter {
     }
     const c = columns(s.layout, view, width);
     const from = (t - s.t0) / s.dt - 1, to = from + px / s.dt;
-    const first = Math.max(s.first, Math.ceil(from)), last = Math.min(s.count - 1, Math.ceil(to) - 1);
-    if (last - first >= 1 || px >= s.dt) {
+    let first = Math.max(s.first, Math.ceil(from)), last = Math.min(s.count - 1, Math.ceil(to) - 1);
+    // Several pixels per row: repeat the nearest one, which keeps edges crisp.
+    if (last < first) first = last = Math.min(s.count - 1, Math.max(s.first, Math.round((from + to) / 2)));
+    const key = [take.key, take.version, s.id, c.key, this.sharp, first, last].join('/');
+    if (key !== this.have) {
+      this.have = key;
       line.fill(0);
-      for (let i = Math.min(first, s.count - 1); i <= Math.max(last, Math.min(first, s.count - 1)); i++) this.addRow(s, i, c, line);
-    } else {
-      // Several pixels per row: glide from one row to the next.
-      const m = Math.min(s.count - 1, Math.max(s.first, (from + to) / 2)), i = Math.floor(m), j = Math.min(s.count - 1, i + 1), mix = m - i;
-      const key = take.key + '/' + take.version + '/' + s.id + '/' + c.key;
-      if (this.have[0] !== key) this.have = [key, -1, -1];
-      if (this.have[1] !== i) {
-        if (this.have[2] === i) { const z = this.a; this.a = this.b; this.b = z; this.have = [key, i, -1]; } else { this.a.fill(0); this.addRow(s, i, c, this.a); this.have[1] = i; }
-      }
-      if (this.have[2] !== j) { this.b.fill(0); this.addRow(s, j, c, this.b); this.have[2] = j; }
-      for (let x = 0; x < width; x++) line[x] = this.a[x] + (this.b[x] - this.a[x]) * mix;
+      for (let i = first; i <= last; i++) this.addRow(s, i, c, line);
     }
     const scale = (LUT_SIZE - 1) / 255;
     for (let x = 0; x < width; x++) out[at + x] = lut[(line[x] * scale) | 0];
@@ -108,14 +125,15 @@ export class Waterfall {
   }
 
   // Shows the rows up to number `top`, each lasting px seconds, newest at the top.
-  draw(target, take, view, top, px, lut, lutKey, x, y, w, h) {
+  draw(target, take, view, top, px, lut, lutKey, x, y, w, h, sharp) {
+    this.painter.sharp = sharp || 0;
     if (w < 1 || h < 1) return;
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w; this.canvas.height = h;
       this.ids = new Float64Array(h);
       this.key = '';
     }
-    const key = [take.key, take.version, view.f0, view.f1, view.linear, px, lutKey].join('|');
+    const key = [take.key, take.version, view.f0, view.f1, view.linear, px, lutKey, sharp].join('|');
     if (key !== this.key) { this.ids.fill(NaN); this.key = key; }
     const slot = (k) => h - 1 - (((k % h) + h) % h);
     let run = [];
@@ -142,9 +160,9 @@ export class Waterfall {
 }
 
 // Paints a whole stretch of time into a new or given canvas, newest at the top.
-export function paintBlock(canvas, take, view, t0, t1, lut) {
+export function paintBlock(canvas, take, view, t0, t1, lut, sharp) {
   const w = canvas.width, h = canvas.height, ctx = canvas.getContext('2d');
-  const image = ctx.createImageData(w, h), out = new Uint32Array(image.data.buffer), px = (t1 - t0) / h, painter = new Painter();
+  const image = ctx.createImageData(w, h), out = new Uint32Array(image.data.buffer), px = (t1 - t0) / h, painter = new Painter(sharp);
   for (let y = h - 1; y >= 0; y--) painter.paint(take, view, w, t0 + (h - 1 - y) * px, px, lut, out, y * w);
   ctx.putImageData(image, 0, 0);
 }

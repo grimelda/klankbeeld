@@ -397,7 +397,7 @@
    * pitch has been steady for holdMs; then it is held and can be named as a note.
    *
    * peaks: Float32Array of [id, f, db, held, rootId, harmonic] per tone, now
-   * marks: the same with [stamp, time] added, for what stays on the waterfall
+   * marks: the same with [stamp, time] added: one for each new note, for the waterfall
    */
   KB.PEAK_FIELDS = 6;
 
@@ -407,7 +407,7 @@
       this.dt = dt;
       this.tracks = [];
       this.nextId = 1;
-      this.confirm = Math.max(0.08, 2 * dt);
+      this.named = [];
       this.gap = Math.max(0.07, 1.5 * dt);
     }
 
@@ -416,12 +416,15 @@
       const used = new Set();
       for (let i = 0; i < found.length; i++) {
         const p = found[i];
-        let best = null, dist = Infinity;
+        // The nearest tone of about the same loudness, so that a faint blip beside
+        // a wavering whistle does not run off with its name.
+        const reach = Math.max(1.2 * p.df, p.f * 0.025);
+        let best = null, score = Infinity;
         for (let j = 0; j < tracks.length; j++) {
-          const d = Math.abs(tracks[j].raw - p.f);
-          if (d < dist && !used.has(tracks[j])) { dist = d; best = tracks[j]; }
+          const k = tracks[j], d = Math.abs(k.raw - p.f), c = d / reach + Math.abs(k.db - p.db) / 20;
+          if (d < reach && c < score && !used.has(k)) { score = c; best = k; }
         }
-        if (best && dist < Math.max(1.2 * p.df, p.f * 0.025)) {
+        if (best) {
           const k = best;
           used.add(k);
           k.count++;
@@ -433,41 +436,45 @@
           k.last = t;
           const wobble = Math.max(k.held ? 60 : 35, 700 * p.df / p.f);
           if (Math.abs(cents(p.f, k.anchor)) > wobble) {
-            k.anchor = p.f; k.steady = t; k.held = false; k.f = p.f; k.count = 1;
+            k.anchor = p.f; k.steady = t; k.held = false; k.f = p.f; k.count = 1; k.stamp = -1; k.sent = '';
+            k.id = this.nextId++;
           } else if (k.held) {
             k.anchor += (p.f - k.anchor) * Math.min(1, dt / 0.5);
           }
           // Low notes come from a longer slice of sound, so give them longer to settle.
-          const hold = Math.max(cfg.holdMs / 1000, 0.6 / p.df);
+          const hold = Math.max(cfg.holdMs / 1000, 1 / p.df);
           if (!k.held && t - k.steady >= hold - 1e-6) k.held = true;
         } else {
-          const k = { id: this.nextId++, f: p.f, raw: p.f, db: p.db, df: p.df, birth: t, last: t, anchor: p.f, steady: t,
+          const k = { id: this.nextId++, f: p.f, raw: p.f, db: p.db, birth: t, last: t, firstT: 0, anchor: p.f, steady: t,
             held: false, count: 1, root: 0, n: 1, stamp: -1, stampT: 0, sent: '', sentT: 0 };
           used.add(k);
           tracks.push(k);
         }
       }
-      for (let i = tracks.length - 1; i >= 0; i--) if (t - tracks[i].last > this.gap) tracks.splice(i, 1);
+      // A knock can hide a held tone for a moment; it is still the same tone after.
+      const gap = this.gap;
+      for (let i = tracks.length - 1; i >= 0; i--) if (t - tracks[i].last > (tracks[i].held ? Math.max(0.3, gap) : gap)) tracks.splice(i, 1);
 
       this.group();
 
-      const shown = tracks.filter((k) => {
-        // Noise in the bass also lingers, because its window is long. Wait it out.
-        return t - k.birth >= Math.max(this.confirm, 0.5 / k.df) - 1e-6;
-      }).sort(function (a, b) { return b.db - a.db; });
+      // Only held tones are reported: a passing blip is for the eye, not for a label.
+      const shown = tracks.filter(function (k) { return k.held && t - k.last <= gap; }).sort(function (a, b) { return b.db - a.db; });
       const peaks = [], marks = [];
       let budget = cfg.max;
+      this.named = this.named.filter(function (n) { return t - n.t < 2.5; });
       for (let i = 0; i < shown.length; i++) {
-        const k = shown[i], harmonic = k.held && k.n > 1;
-        if (!harmonic && budget-- <= 0) { if (k.stamp < 0) continue; }
-        peaks.push(k.id, k.f, k.db, k.held ? 1 : 0, k.root, k.n);
-        const age = t - k.stampT;
-        if (k.stamp < 0 || age > (k.held ? 4 : 1)) { k.stamp++; k.stampT = t; k.sent = ''; }
+        const k = shown[i];
+        if (k.n === 1 && budget-- <= 0) continue;
+        peaks.push(k.id, k.f, k.db, 1, k.root, k.n);
+        // A wavering voice or whistle keeps its first label until the note changes.
+        const same = this.named.find(function (n) { return Math.abs(cents(k.f, n.f)) < 70; });
+        if (same) same.t = t; else this.named.push({ f: k.f, t: t });
+        if (k.stamp < 0 && same) continue;
+        if (k.stamp < 0) { k.stamp = 0; k.stampT = k.steady; k.firstT = t; }
         // A mark keeps improving for a moment after it was placed, then it is final.
-        const state = k.held + '/' + k.root + '/' + k.n;
-        const fresh = t - k.stampT < 1.5;
-        if (state !== k.sent && (fresh || !k.sent) || (fresh && t - k.sentT > 0.2)) {
-          marks.push(k.id, k.f, k.db, k.held ? 1 : 0, k.root, k.n, k.stamp, k.stampT);
+        const state = k.root + '/' + k.n, fresh = t - k.firstT < 1.2;
+        if (fresh && (state !== k.sent || t - k.sentT > 0.2)) {
+          marks.push(k.id, k.f, k.db, 1, k.root, k.n, k.stamp, k.stampT);
           k.sent = state; k.sentT = t;
         }
       }

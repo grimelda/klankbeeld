@@ -5,17 +5,17 @@
  */
 
 export const PALETTES = [
-  { id: 'deep-water', name: 'Deep water', stops: ['#04070e', '#0a1c36', '#0d4562', '#1b8488', '#7acbab', '#f4f7dc'] },
-  { id: 'ember', name: 'Ember', stops: ['#090506', '#320c1c', '#80182c', '#d04e2b', '#f4a347', '#fff2d2'] },
-  { id: 'aurora', name: 'Aurora', stops: ['#05060f', '#1d1b48', '#23587a', '#2f9f80', '#a4da7c', '#fbfbda'] },
-  { id: 'dusk', name: 'Dusk', stops: ['#07060f', '#221843', '#66296b', '#bc496b', '#ef9071', '#fdeac8'] },
-  { id: 'delft', name: 'Delft', stops: ['#040812', '#0e2256', '#224da3', '#6a91d4', '#c0d4ee', '#fcfbf6'] },
-  { id: 'orchid', name: 'Orchid', stops: ['#08060d', '#2a113d', '#66297d', '#b159a8', '#e9a4be', '#fff1ed'] },
-  { id: 'moss', name: 'Moss', stops: ['#060807', '#152719', '#365439', '#7c9a50', '#d2c67f', '#faf6e3'] },
-  { id: 'copper', name: 'Copper and patina', stops: ['#06090a', '#122d33', '#2c6866', '#889578', '#dba06f', '#fce8d2'] },
-  { id: 'moonlight', name: 'Moonlight', stops: ['#060709', '#22262e', '#535a6a', '#939bab', '#f8f9fb'] },
-  { id: 'ink', name: 'Ink on paper', light: true, stops: ['#f7f1e5', '#dccdb6', '#ab918a', '#5d587b', '#242a52', '#0a0c1e'] },
-  { id: 'cyanotype', name: 'Cyanotype', light: true, stops: ['#f2f6f5', '#b7d2dc', '#679dbc', '#285d92', '#0d2852'] }
+  { id: 'deep-water', name: 'Deep water', note: '#ffb870', stops: ['#04070e', '#0a1c36', '#0d4562', '#1b8488', '#7acbab', '#f4f7dc'] },
+  { id: 'ember', name: 'Ember', note: '#86dcea', stops: ['#090506', '#320c1c', '#80182c', '#d04e2b', '#f4a347', '#fff2d2'] },
+  { id: 'aurora', name: 'Aurora', note: '#ffa3b1', stops: ['#05060f', '#1d1b48', '#23587a', '#2f9f80', '#a4da7c', '#fbfbda'] },
+  { id: 'dusk', name: 'Dusk', note: '#8fdaea', stops: ['#07060f', '#221843', '#66296b', '#bc496b', '#ef9071', '#fdeac8'] },
+  { id: 'delft', name: 'Delft', note: '#ffc670', stops: ['#040812', '#0e2256', '#224da3', '#6a91d4', '#c0d4ee', '#fcfbf6'] },
+  { id: 'orchid', name: 'Orchid', note: '#a9e6b4', stops: ['#08060d', '#2a113d', '#66297d', '#b159a8', '#e9a4be', '#fff1ed'] },
+  { id: 'moss', name: 'Moss', note: '#ffa585', stops: ['#060807', '#152719', '#365439', '#7c9a50', '#d2c67f', '#faf6e3'] },
+  { id: 'copper', name: 'Copper and patina', note: '#8fdcff', stops: ['#06090a', '#122d33', '#2c6866', '#889578', '#dba06f', '#fce8d2'] },
+  { id: 'moonlight', name: 'Moonlight', note: '#ffc670', stops: ['#060709', '#22262e', '#535a6a', '#939bab', '#f8f9fb'] },
+  { id: 'ink', name: 'Ink on paper', note: '#b8380c', light: true, stops: ['#f7f1e5', '#dccdb6', '#ab918a', '#5d587b', '#242a52', '#0a0c1e'] },
+  { id: 'cyanotype', name: 'Cyanotype', note: '#b03a0a', light: true, stops: ['#f2f6f5', '#b7d2dc', '#679dbc', '#285d92', '#0d2852'] }
 ];
 
 export function getPalette(id) {
@@ -62,17 +62,24 @@ export function colourAt(palette, x) {
 export const css = (rgb, alpha) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha === undefined ? 1 : alpha})`;
 
 export const LUT_SIZE = 1024;
+const MIN = -127.5;
 
 /*
- * Turns stored levels (0 to 255) into pixels. `floor` and `top` are in dB;
- * contrast above 1 keeps the quiet parts darker.
+ * From level to brightness, like the log curve of a film camera: steepest around
+ * `mid`, with a long toe and shoulder. It keeps rising from silence to full scale,
+ * so quiet detail never drops out and loud sound never burns out.
  */
-export function makeLut(palette, floor, top, contrast) {
+export function tone(db, look) {
+  const s = (d) => 1 / (1 + Math.exp(-(d - look.mid) / look.width));
+  const a = s(MIN), b = s(0);
+  return Math.pow(Math.max(0, (s(db) - a) / (b - a)), 1.3);
+}
+
+// Turns stored levels (0 to 255) into pixels. look: { mid, width } in dB.
+export function makeLut(palette, look) {
   const lut = new Uint32Array(LUT_SIZE);
-  const f = (floor + 127.5) * 2, t = (top + 127.5) * 2;
   for (let i = 0; i < LUT_SIZE; i++) {
-    const x = Math.min(1, Math.max(0, (i * 255 / (LUT_SIZE - 1) - f) / (t - f)));
-    const c = colourAt(palette, Math.pow(x, contrast));
+    const c = colourAt(palette, tone(MIN - MIN * i / (LUT_SIZE - 1), look));
     lut[i] = (255 << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0;
   }
   return lut;

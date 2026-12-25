@@ -136,21 +136,24 @@ export function readNotes(buffer) {
 
 const jpegOrPng = (canvas, type) => new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The picture could not be made'))), type, 0.92));
 
-// Fixed colour limits for a finished take: dark background, bright loudest sound.
-export function fitLevels(take) {
+/*
+ * The colour curve that suits a finished take: its quiet parts dark but visible,
+ * its loudest sound bright. One curve for the whole take, so nothing jumps.
+ */
+export function fitLook(take) {
   const all = [];
   let loud = 0;
   take.segs.forEach((s) => {
     const step = Math.max(1, Math.floor((s.count - s.first) / 120)), F = s.layout.freqs;
     for (let i = s.first; i < s.count; i += step) {
       const r = Take.row(s, i);
-      for (let b = 0; b < F.length; b += 3) { const v = r[0][r[1] + b]; if (F[b] < 30) continue; all.push(v); if (v > loud) loud = v; }
+      for (let b = 0; b < F.length; b += 3) { const v = r[0][r[1] + b]; if (F[b] < 30 || v < 10) continue; all.push(v); if (v > loud) loud = v; }
     }
   });
-  if (!all.length) return { floor: -100, top: -40 };
+  if (!all.length) return { mid: -80, width: 16 };
   all.sort((a, b) => a - b);
-  const floor = Math.max(-120, KB.toDb(all[Math.floor(all.length * 0.4)]) + 2);
-  return { floor: floor, top: Math.max(floor + 45, KB.toDb(loud) + 3) };
+  const quiet = KB.toDb(all[Math.floor(all.length * 0.4)]), width = Math.min(18, Math.max(9, (KB.toDb(loud) - quiet) / 4.2));
+  return { mid: quiet + 1.5 * width, width: width };
 }
 
 /*
@@ -168,9 +171,9 @@ export async function drawPicture(source, o, progress) {
   c.maxBlocks = 16;
   const take = new Take(source.rate);
   await analyse(source, take, c, progress).done;
-  const palette = getPalette(settings.palette), l = fitLevels(take);
+  const palette = getPalette(settings.palette), l = fitLook(take);
   const linear = settings.scale === 'linear', view = { f0: linear ? 0 : 20, f1: Math.min(20000, source.rate / 2), linear: linear };
-  paintBlock(plot, take, view, 0, Math.max(0.01, take.end), makeLut(palette, l.floor, l.top, settings.contrast));
+  paintBlock(plot, take, view, 0, Math.max(0.01, take.end), makeLut(palette, { mid: l.mid - settings.brightness, width: l.width / settings.contrast }), settings.sharpness);
 
   const ctx = canvas.getContext('2d'), ink = css(colourAt(palette, 1)), dim = css(colourAt(palette, 1), 0.6);
   ctx.fillStyle = css(colourAt(palette, 0));
@@ -223,7 +226,7 @@ export async function save(what, format, progress) {
 
   if (format === 'mp3') {
     const art = new Uint8Array(await new Response(await jpegOrPng(await picture(1200, 1200), 'image/jpeg')).arrayBuffer());
-    const sound = await encodeMp3(src, settings.bitrate, (p) => progress('Making the MP3', p));
+    const sound = await encodeMp3(src, 192, (p) => progress('Making the MP3', p));
     return [{ name: name + '.mp3', blob: new Blob(makeTag(title, d, art, notes).concat(sound), { type: 'audio/mpeg' }) }];
   }
   const canvas = await picture(1920, Math.round(Math.min(4000, Math.max(1200, seconds * 40))));

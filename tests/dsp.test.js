@@ -7,7 +7,7 @@ const RATE = 48000;
 
 function config(extra) {
   return Object.assign({ rate: RATE, fftSize: 2048, decimations: 4, window: 'blackman-harris', hop: 960, smoothMs: 0,
-    peaks: { minDb: -90, clarity: 14, max: 8, holdMs: 400 } }, extra);
+    peaks: { minDb: -90, clarity: 16, max: 8, holdMs: 400 } }, extra);
 }
 
 function run(seconds, wave, extra) {
@@ -25,6 +25,12 @@ function run(seconds, wave, extra) {
   return out;
 }
 const tones = (list) => (t) => list.reduce((s, [f, a]) => s + a * Math.sin(2 * Math.PI * f * t + f), 0);
+// Peaks as found in one row, before any of them counts as held.
+const rowPeaks = (seconds, wave, extra) => {
+  const a = new KB.Analyzer(config(extra)), x = Float32Array.from({ length: Math.round(seconds * RATE) }, (_, i) => wave(i / RATE, i));
+  a.process(x, () => {});
+  return a.findPeaks();
+};
 const last = (r) => {
   const p = r.peaks[r.peaks.length - 1], out = [];
   for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) out.push({ id: p[i], f: p[i + 1], db: p[i + 2], held: p[i + 3], root: p[i + 4], n: p[i + 5] });
@@ -63,7 +69,7 @@ test('pitch is within half a cent from low A to the treble', () => {
 
 test('level is right with every window', () => {
   for (const w of Object.keys(KB.WINDOWS)) for (const f of [1000, 1007.3, 440.7]) {
-    const p = last(run(1.5, tones([[f, 0.1]]), { window: w }));
+    const p = rowPeaks(1.5, tones([[f, 0.1]]), { window: w });
     assert.ok(p.length >= 1, w);
     assert.ok(Math.abs(p[0].db + 20) < 0.3, `${w} at ${f}: ${p[0].db}`);
     assert.ok(Math.abs(KB.cents(p[0].f, f)) < 4, `${w} at ${f}: ${p[0].f}`);
@@ -93,7 +99,7 @@ test('two notes a sixth apart stay two notes', () => {
   assert.deepEqual(r.filter((p) => p.n === 1).map((p) => KB.note(p.f).name).sort(), ['A3', 'F♯4']);
 });
 
-test('a short tone stays a frequency, a wide vibrato is not a held note', () => {
+test('a short tone or a wide vibrato is not a held note', () => {
   assert.ok(last(run(0.3, tones([[880, 0.1]]))).every((p) => !p.held));
   let phase = 0;
   const wide = run(3, (t) => { phase += 2 * Math.PI * 1500 * Math.pow(2, Math.sin(2 * Math.PI * 1.5 * t) / 12) / RATE; return 0.1 * Math.sin(phase); });
@@ -104,7 +110,7 @@ test('a short tone stays a frequency, a wide vibrato is not a held note', () => 
 test('silence and plain noise are not covered in marks', () => {
   assert.equal(run(2, () => 0).marks.length, 0);
   const n = run(10, () => 0.05 * noise());
-  assert.ok(new Set(n.marks.map((m) => m[0])).size <= 6, 'marks in 10 s of noise: ' + new Set(n.marks.map((m) => m[0])).size);
+  assert.ok(new Set(n.marks.map((m) => m[0])).size <= 1, 'marks in 10 s of noise: ' + new Set(n.marks.map((m) => m[0])).size);
 });
 
 test('no click falls between two rows, even with a small FFT', () => {
@@ -114,6 +120,13 @@ test('no click falls between two rows, even with a small FFT', () => {
     const best = Math.max(...r.rows.map((row) => row[80]));
     assert.ok(KB.toDb(best) > -50, 'click at ' + at + ' read ' + KB.toDb(best));
   }
+});
+
+test('a wavering whistle is named once', () => {
+  let phase = 0;
+  const r = run(6, (t) => { phase += 2 * Math.PI * 1832 * Math.pow(2, (0.35 * Math.sin(2 * Math.PI * 0.7 * t) + 0.1 * Math.sin(2 * Math.PI * 5 * t)) / 12) / RATE; return 0.05 * Math.sin(phase) + 0.0005 * noise(); });
+  const marks = new Set(r.marks.map((m) => m[0]));
+  assert.ok(marks.size >= 1 && marks.size <= 2, 'named ' + marks.size + ' times');
 });
 
 test('notes and cents', () => {
