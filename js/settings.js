@@ -1,6 +1,8 @@
 /* Every setting, its explanation, and where it is kept between visits. */
 import { t } from './i18n.js';
 
+export const VERSION = '1.6'; // the same as in package.json and sw.js; a test checks it
+
 const hz = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' Hz';
 const ms = (v) => (v >= 1000 ? (v / 1000).toFixed(1) + ' s' : Math.round(v) + ' ms');
 
@@ -25,14 +27,14 @@ export const DEFS = [
     more: 'Every tone spreads over a few neighbouring frequencies. This darkens that spread, never below the sound around it, and leaves the tone itself as it is. 0 shows the bare analysis.' },
   { id: 'scale', label: 'Frequency axis', def: 'log', options: SCALES, note: 'Drag the axis to zoom' },
 
-  { id: 'low', label: 'Lowest', def: 20, options: [1, 2, 5, 10, 20, 50, 100].map((f) => [f, f + ' Hz']), note: 'Or drag the low end of the axis',
+  { id: 'low', label: 'Lowest', def: 20, notches: true, options: [1, 2, 5, 10, 20, 50, 100].map((f) => [f, f + ' Hz']), note: 'Or drag the low end of the axis',
     more: 'Where the axis starts. Very low sound needs more decimations to show detail, and many microphones hear little below 20 Hz.' },
-  { id: 'high', label: 'Highest', def: 20000, options: [5000, 10000, 16000, 20000, 24000, 30000, 48000].map((f) => [f, f / 1000 + ' kHz']),
+  { id: 'high', label: 'Highest', def: 20000, notches: true, options: [5000, 10000, 16000, 20000, 24000, 30000, 48000].map((f) => [f, f / 1000 + ' kHz']),
     note: (s, r) => t('This sound reaches {0} kHz', +(r / 2000).toFixed(1)),
     more: 'Where the axis ends. The sound itself stops at half the sampling rate: 24 kHz for the usual 48 kHz. To see more, choose 96 kHz under Sound in and out, with a microphone that can do it.' },
 
   { group: 'Graph' },
-  { id: 'graphMs', label: 'Averaging', def: 0, options: AVERAGING, note: 'Or tap the chip on the graph',
+  { id: 'graphMs', label: 'Averaging', def: 0, notches: true, options: AVERAGING, note: 'Or tap the chip on the graph',
     more: 'Lays a calm line over the graph: the average of the last moments. The raw sound stays visible underneath.' },
   { id: 'holds', label: 'Held levels', def: '3,30,180', many: HOLDS, note: 'Longer is fainter',
     more: 'Lines at the loudest level of the last seconds or minutes, from the raw sound. Switch on as many as you like. Ever keeps the highest until you reset it. Looking back is limited by Look back, below.' },
@@ -40,31 +42,31 @@ export const DEFS = [
     more: 'Off, a held level shows every short peak. On, the sound is averaged before its loudest is kept: 0.1 s for the line of 3 seconds, up to 10 s for the line of 10 minutes.' },
 
   { group: 'Labels' },
-  { id: 'hums', label: 'Steady tones', def: true, toggle: true, note: 'Under the waterfall',
-    more: 'Finds thin lines that stay at one pitch, such as mains hum, fans and transformers, also when they are faint. It listens for them in the quiet moments of the sound on screen, at least the last 20 seconds. Hold the button in the corner for a list.' },
-  { id: 'steady', label: 'Peaks and dips', def: true, toggle: true, note: 'The broad shape, on the graph',
-    more: 'Finds the broad shape in the average of the last 20 seconds. Point at one for its gain and Q.' },
+  { id: 'hums', label: 'Steady tones', def: true, toggle: true, note: 'With peaks and troughs, at the end of the waterfall',
+    more: 'A line marks a tone that never stops, such as mains hum, a fan or a transformer. A triangle up marks a broad peak, a triangle down a trough. Tones are looked for in the quiet moments of the sound on screen, at least the last 20 seconds. Hold the button in the corner for a list with the Q and gain of each.' },
+  { id: 'steady', label: 'Peaks and troughs', def: true, toggle: true, note: 'The broad shape, on the graph',
+    more: 'Finds the broad shape in the average of the last 20 seconds. The small number is its Q: higher is narrower. Point at one for its gain.' },
   { id: 'notes', label: 'Notes on the waterfall', def: true, toggle: true, note: 'Named for the pitch it settles on' },
   { id: 'graphNotes', label: 'Notes on the graph', def: false, toggle: true, note: 'Beside the frequency' },
-  { id: 'tuner', label: 'Tuner', def: true, toggle: true, note: 'Strongest held note, with cents' },
+  { id: 'tuner', label: 'Tuner', def: true, toggle: true, note: 'Comes up for one clear, held note' },
   { id: 'strength', label: 'Label strength', def: 0.5, range: [0.2, 1, 0.05], show: (v) => Math.round(v * 100) + '%', note: 'How visible they are' },
   { id: 'a4', label: 'A4', def: 440, range: [415, 466, 0.5], show: (v) => v + ' Hz', note: 'Reference pitch' },
 
   { group: 'Analysis' },
-  { id: 'fftSize', label: 'FFT size', def: 2048, options: [[256, '256'], [512, '512'], [1024, '1024'], [2048, '2048'], [4096, '4096'], [8192, '8192']], analysis: true,
+  { id: 'fftSize', label: 'FFT size', def: 2048, notches: true, options: [[256, '256'], [512, '512'], [1024, '1024'], [2048, '2048'], [4096, '4096'], [8192, '8192']], analysis: true,
     note: (s, r) => t('Treble: {0} steps, {1}', hz(r / s.fftSize), ms(s.fftSize / r * 1000)),
     more: 'Samples in each look at the sound. Larger gives finer frequency detail and blurrier timing. Each step slightly more than doubles the work.' },
-  { id: 'decimations', label: 'Decimations', def: 4, options: [[0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], analysis: true,
+  { id: 'decimations', label: 'Decimations', def: 4, notches: true, options: [[0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], analysis: true,
     note: (s, r) => { const b = r / Math.pow(2, s.decimations) / s.fftSize; return t('Bass: {0} steps, {1}', hz(b), ms(1000 / b)); },
     more: 'Extra looks at half the sampling rate, a quarter, and so on. More gives finer bass that reacts more slowly. Each adds one FFT per update.' },
   { id: 'window', label: 'Window', def: 'blackman-harris', options: [['blackman-harris', 'Blackman-Harris'], ['hann', 'Hann'], ['hamming', 'Hamming'], ['blackman', 'Blackman'], ['flat-top', 'Flat top'], ['rectangular', 'Rectangular']], analysis: true,
     note: 'How a slice fades', more: 'Blackman-Harris separates loud from quiet, Hann draws thinner lines, flat top reads levels most steadily. All cost the same.' },
-  { id: 'interval', label: 'Interval', def: 20, options: [[10, '10 ms'], [15, '15 ms'], [20, '20 ms'], [30, '30 ms'], [50, '50 ms'], [100, '100 ms']], analysis: true,
+  { id: 'interval', label: 'Interval', def: 20, notches: true, options: [[10, '10 ms'], [15, '15 ms'], [20, '20 ms'], [30, '30 ms'], [50, '50 ms'], [100, '100 ms']], analysis: true,
     note: (s) => t('{0} looks per second', Math.round(1000 / s.interval)), more: 'Time between two looks. Longer is coarser and saves battery. No sound is skipped, whatever you choose.' },
 
   { group: 'Recording' },
-  { id: 'format', label: 'Save as', def: 'mp3', options: [['mp3', 'MP3 with album art'], ['wav-png', 'WAV and PNG'], ['wav-jpg', 'WAV and JPG']], note: 'MP3 is small' },
-  { id: 'history', label: 'Look back', def: 10, options: [[2, '2 min'], [5, '5 min'], [10, '10 min'], [20, '20 min']],
+  { id: 'format', label: 'Save as', def: 'mp3', options: [['mp3', 'MP3'], ['wav-png', 'WAV + PNG'], ['wav-jpg', 'WAV + JPG']], note: 'MP3 is small, with the picture as album art' },
+  { id: 'history', label: 'Look back', def: 10, notches: true, options: [[2, '2 min'], [5, '5 min'], [10, '10 min'], [20, '20 min']],
     note: (s, r, bins) => t('Up to about {0} MB of memory', Math.round(s.history * 60 * (2 * r + bins * 1000 / s.interval) / 1e6)) },
   { group: 'Language' },
   { id: 'language', label: 'Language', def: 'auto', own: true, options: [['auto', 'Automatic'], ['en', 'English'], ['nl', 'Nederlands']], note: 'As your browser, or your own choice' },

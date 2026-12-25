@@ -21,7 +21,7 @@ DEFS.forEach((d) => {
 PRESETS.concat(PALETTES).forEach((p) => used.add(p.name));
 
 // Numbers with units and proper names are the same in both languages.
-const same = /^(A4|Viridis|Plasma|Delft|Raw|Blackman(-Harris)?|Hann|Hamming|[\d.]+( ?(k?Hz|k|ms|s|m|min))?)$/;
+const same = /^(A4|Viridis|Plasma|Delft|Raw|Blackman(-Harris)?|Hann|Hamming|MP3|WAV \+ (PNG|JPG)|[\d.]+( ?(k?Hz|k|ms|s|m|min))?)$/;
 
 test('everything the interface says exists in Dutch', () => {
   assert.ok(used.size > 200, 'only found ' + used.size);
@@ -39,4 +39,11 @@ test('the language can be switched, and follows the browser on its own', () => {
   assert.equal(t('Opened {0}', 'a$&b'), 'a$&b geopend');
   assert.equal(setLanguage('en'), 'en');
   assert.equal(t('Opened {0}', 'x'), 'Opened x');
+});
+
+test('the version is the same everywhere, so that an update is loaded as a whole', async () => {
+  const { VERSION } = await import('../js/settings.js');
+  assert.equal(JSON.parse(read('package.json')).version, VERSION + '.0');
+  assert.ok(read('sw.js').includes("'klankbeeld-" + VERSION + "'"));
+  for (const f of readdirSync(new URL('../js/', import.meta.url))) assert.ok(read('sw.js').includes("'js/" + f + "'"), f + ' is not kept for offline use');
 });

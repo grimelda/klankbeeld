@@ -94,15 +94,15 @@ export class LineFinder {
     return list.length * LOOK < 8 ? [] : LineFinder.judge(s.layout, list);
   }
 
-  // The mean level in dB of each bin in one second, and of its surroundings.
+  // The mean level in dB of each bin in one second, how much it flickers, and the level around it.
   static look(s, row, size) {
-    const bins = s.layout.bins, mean = new Float32Array(bins), step = Math.max(1, Math.round(EVERY / s.dt));
+    const bins = s.layout.bins, mean = new Float32Array(bins), flicker = new Float32Array(bins), step = Math.max(1, Math.round(EVERY / s.dt));
     let n = 0;
     for (let i = row; i < row + size; i += step, n++) {
       const r = Take.row(s, i), a = r[0], o = r[1];
-      for (let b = 0; b < bins; b++) mean[b] += a[o + b];
+      for (let b = 0; b < bins; b++) { const v = a[o + b]; mean[b] += v; flicker[b] += v * v; }
     }
-    for (let b = 0; b < bins; b++) mean[b] = KB.toDb(mean[b] / n);
+    for (let b = 0; b < bins; b++) { flicker[b] = Math.sqrt(Math.max(0, flicker[b] / n - Math.pow(mean[b] / n, 2))) / 2; mean[b] = KB.toDb(mean[b] / n); }
     const around = new Float32Array(Math.ceil(bins / BAND));
     for (let g = 0; g < around.length; g++) {
       const lo = Math.max(0, g * BAND - REACH), hi = Math.min(bins, (g + 1) * BAND + REACH);
@@ -110,28 +110,32 @@ export class LineFinder {
       for (let b = lo; b < hi; b++) sum += mean[b];
       around[g] = sum / (hi - lo);
     }
-    return { mean: mean, around: around };
+    return { mean: mean, flicker: flicker, around: around };
   }
 
   static judge(layout, looks) {
     const F = layout.freqs, bins = layout.bins, n = looks.length, last = bins - 1, found = [];
-    const PIECES = Math.min(6, Math.floor(n / 2)), A = new Float32Array(bins), weight = new Float32Array(n), level = new Float32Array(n);
+    const PIECES = Math.min(6, Math.floor(n / 2)), A = new Float32Array(bins), Q = new Float32Array(bins), weight = new Float32Array(n), level = new Float32Array(n);
     const pieces = Array.from({ length: PIECES }, () => new Float32Array(bins)), heard = pieces.map(() => new Float32Array(Math.ceil(bins / BAND))), total = new Float32Array(Math.ceil(bins / BAND));
     for (let g = 0; g < total.length; g++) {
       for (let i = 0; i < n; i++) level[i] = looks[i].around[g];
       const calm = level.slice().sort()[Math.floor(n * 0.3)];
       for (let i = 0; i < n; i++) { weight[i] = 1 / (1 + Math.pow(10, (looks[i].around[g] - calm - 3) / 5)); }
       for (let i = 0; i < n; i++) {
-        const p = Math.floor(i * PIECES / n), w = weight[i], m = looks[i].mean, P = pieces[p];
+        const p = Math.floor(i * PIECES / n), w = weight[i], m = looks[i].mean, q = looks[i].flicker, P = pieces[p];
         heard[p][g] += w; total[g] += w;
-        for (let b = g * BAND, end = Math.min(bins, b + BAND); b < end; b++) { A[b] += w * m[b]; P[b] += w * m[b]; }
+        for (let b = g * BAND, end = Math.min(bins, b + BAND); b < end; b++) { A[b] += w * m[b]; Q[b] += w * q[b]; P[b] += w * m[b]; }
       }
-      for (let b = g * BAND, end = Math.min(bins, b + BAND); b < end; b++) { A[b] /= total[g]; pieces.forEach((P, p) => { P[b] /= heard[p][g] || 1; }); }
+      for (let b = g * BAND, end = Math.min(bins, b + BAND); b < end; b++) { A[b] /= total[g]; Q[b] /= total[g]; pieces.forEach((P, p) => { P[b] /= heard[p][g] || 1; }); }
     }
     for (let k = GAP + 6; k < last - GAP - 6; k++) {
       if (F[k] < 25 || F[k] > 16000 || A[k] < A[k - 1] || A[k] <= A[k + 1] || A[k] < -124) continue;
       if (A[k] < A[k - 3] + 1 || A[k] < A[k + 3] + 1) continue;
       const lo = Math.max(0, k - REACH), hi = Math.min(last, k + REACH), l = side(A, lo, k - GAP), r = side(A, k + GAP, hi), gain = A[k] - Math.max(l.m, r.m);
+      const tone = Q[k] / Math.max(1, (side(Q, lo, k - GAP).m + side(Q, k + GAP, hi).m) / 2);
+      // A tone keeps its level from moment to moment; a hump in noise or in music
+      // flickers as much as what is beside it.
+      if (tone > 0.8) continue;
       // Noise wanders less the longer it is averaged; one look of a bin lasts 1 / (its width).
       const g = Math.floor(k / BAND), wide = Math.min(F[k + 1] - F[k], F[k] - F[k - 1]), wander = 5.6 / Math.sqrt(Math.max(1, total[g] * LOOK * Math.min(1 / EVERY, 2 * wide)));
       if (gain < Math.max(1.6, 3 * Math.min(l.spread, r.spread), 3.1 * wander)) continue;
@@ -147,7 +151,7 @@ export class LineFinder {
       });
       if (judged < 3 || missed > (judged > 4 ? 1 : 0) || max - min > 12) continue;
       const bend = A[k - 1] - 2 * A[k] + A[k + 1], off = bend < 0 ? 0.5 * (A[k - 1] - A[k + 1]) / bend : 0;
-      found.push({ kind: 'hum', f: F[k] + off * (F[k + 1] - F[k]), db: A[k], gain: gain, b0: k - GAP + 1, b1: k + GAP - 1 });
+      found.push({ kind: 'hum', f: F[k] + off * (F[k + 1] - F[k]), db: A[k], gain: gain, tone: tone, b0: k - GAP + 1, b1: k + GAP - 1 });
     }
     return found.sort((a, b) => b.gain - a.gain).filter((h, i, all) => !all.slice(0, i).some((x) => Math.abs(x.f / h.f - 1) < 0.012)).slice(0, 24);
   }
@@ -182,7 +186,8 @@ export function findShape(average, hums) {
   };
   scan(c, 'peak');
   scan(c.map((x) => -x), 'dip');
-  const strongest = (kind) => out.filter((x) => x.kind === kind).sort((a, b) => Math.abs(b.gain) - Math.abs(a.gain)).slice(0, 6);
+  // A peak as narrow as the averaging itself is a note, not a shape.
+  const strongest = (kind) => out.filter((x) => x.kind === kind && (kind === 'dip' || x.q < 10)).sort((a, b) => Math.abs(b.gain) - Math.abs(a.gain)).slice(0, 6);
   return strongest('peak').concat(strongest('dip'));
 }
 
