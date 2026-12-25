@@ -6,26 +6,36 @@ Everything stays on your device.
 
 ## What it does
 
-- **Waterfall** with eleven colour palettes, and a response graph you can fold away.
-- **Notes**: peaks are circled and flow along; held tones become notes with cents and
-  harmonics, and a tuner shows the strongest one.
+- **Waterfall** in twelve colour palettes, first of all one where the colour follows the pitch, drawn sharp, on a log-like colour curve that
+  clips nothing and never jumps.
+- **On a wide screen** new sound comes in at the left and rolls away to the right, with the
+  high notes on top. Held upright, it falls down. Saved pictures read left to right.
+- **Response graph** that shows the bare, instant sound, where a note is a needle. Fainter
+  lines hold the loudest level of the last 1, 5 and 20 seconds.
+- **Exact frequency** with note, cents and level wherever you point.
+- **What stays**: steady hums, broad peaks and dips are found over 20 seconds and marked
+  on the graph. Point at one to read its gain and Q.
+- **Notes**: a held tone gets one small name where it begins, with cents as a raised flat
+  or sharp. The further out of tune, the fainter. A tuner shows the strongest one.
 - **Look back** through the last 10 minutes, select a stretch, bookmark it, or pin it as
   a strip to compare its tone with other sounds.
-- **Record** to MP3 with the waterfall as album art, or to WAV with a PNG or JPG. Open
+- **Record**, hear it back with a cursor over its picture, and save it to MP3 with the waterfall as album art, or to WAV with a PNG or JPG. Open
   such a file in Klankbeeld and it is a living waterfall again, bookmarks included.
+- **Settings** of one line each, which you can copy or save as a file, and load again.
 - **Sound route**: which microphone, at what rate, and whether something filters it.
 
 ## Touch and keys
 
 | Do this | To |
 | --- | --- |
-| Tap an axis or the legend | Step through its options |
-| Hold an axis or the legend | Read what the setting means |
-| Pinch, or drag sideways | Zoom and move along frequency (double-tap resets) |
+| Point, or touch with one finger | Read the exact frequency, note and level |
+| Drag the picture (mouse) or use two fingers | Move and zoom (double-tap resets) |
+| Drag the frequency axis | Sideways to move, up or down to zoom; tap for another scale |
+| Drag the level axis | Middle to move, ends to stretch (double-tap resets) |
+| Drag the time axis | Stretch time |
 | Drag the waterfall up or down | Move through time |
 | Hold, then drag on the waterfall | Select a section |
-| Tap a peak or an empty spot | Read its note, cents, frequency and level |
-| Drag the graph up or down | Shift the level range |
+| Tap the name of a setting | Read more about it |
 | Space, R, G, H, C, L, M | Freeze, record, graph, only the waterfall, colours, library, settings |
 
 ## Run it
@@ -51,6 +61,7 @@ Meant for current Chrome, Edge, Firefox and Safari, and for Safari from iOS 13.
 | `js/audio.js` | Microphone, playback, filter check. The part a phone app replaces |
 | `js/take.js` | A stretch of sound with its analysed rows and marks |
 | `js/render.js`, `js/palettes.js` | Rows to pixels and curves; colours |
+| `js/features.js` | Finds steady hums, broad peaks and dips |
 | `js/stage.js` | The main picture and its gestures |
 | `js/files.js`, `js/encode-worker.js` | WAV, MP3, album art and file names |
 | `js/settings.js` | Every setting with its explanation |
