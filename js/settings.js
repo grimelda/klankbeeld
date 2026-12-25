@@ -41,7 +41,7 @@ export const DEFS = [
     more: 'Splits the average of the last 20 seconds into the bands of a parametric equalizer. The small number is the Q to dial in: higher is narrower. Three to eight are shown, the clearest first; a fainter label is less certain. Point at one for its gain.' },
   { id: 'notes', label: 'Notes on the waterfall', def: true, toggle: true, note: 'Named for the pitch it settles on' },
   { id: 'graphNotes', label: 'Notes on the graph', def: true, toggle: true, note: 'Beside the frequency' },
-  { id: 'tuner', label: 'Tuner', def: true, toggle: true, note: 'Comes up for one clear, held note' },
+  { id: 'tuner', label: 'Offer the tuner', def: true, toggle: true, note: 'A small button when you hold one clear note' },
   { id: 'strength', label: 'Label strength', def: 0.5, range: [0.2, 1, 0.05], show: (v) => Math.round(v * 100) + '%', note: 'How visible they are' },
   { id: 'a4', label: 'A4', def: 440, range: [415, 466, 0.5], show: (v) => v + ' Hz', note: 'Reference pitch' },
 

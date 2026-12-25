@@ -736,15 +736,17 @@ export class Stage {
       // While a note sounds its mark moves along; glide with it.
       m.at = m.at === undefined || Math.abs(m.t - m.at) > 1 ? m.t : m.at + (m.t - m.at) * Math.min(1, this.dt * 8);
       const p = this.spot(u, this.yOf(m.at)), n = KB.note(m.f, S.a4), w = this.noteText(ctx, n, 0, 0, 0, 13);
-      // Beside the note on one side, or on the other where that is taken.
+      // Beside the note on one side, or on the other where that is taken. Quick notes leave
+      // no room there, so then above or below it.
       const right = p.x + 8, before = p.x - 8 - w, end = this.side ? this.H : this.W;
-      const free = (this.side && !NEWEST_LEFT ? [before, right] : [right, before]).map((x) => [x - 3, p.y - 9, x + w + 3, p.y + 9])
+      const free = (this.side && !NEWEST_LEFT ? [before, right] : [right, before]).map((x) => [x, p.y]).concat([[p.x - w / 2, p.y - 17], [p.x - w / 2, p.y + 17]])
+        .map((q) => [q[0] - 3, q[1] - 9, q[0] + w + 3, q[1] + 9])
         .filter((box) => box[0] >= 0 && box[2] <= end + 3 && !boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]));
       if (!free.length) return;
       const box = free[0], left = box[0] + 3;
       boxes.push(box);
       this.flat(ctx);
-      this.noteText(ctx, n, left, p.y, Math.min(1, S.strength * 1.4), 13, true);
+      this.noteText(ctx, n, left, box[1] + 9, Math.min(1, S.strength * 1.4), 13, true);
       this.turned(ctx);
     });
   }
@@ -883,15 +885,15 @@ export class Stage {
     return KB.toDb(Math.max(r[0][r[1] + lo], r[0][r[1] + hi]));
   }
 
-  // The strongest held note, for the tuner.
-  tunerNote() {
+  // The strongest held note, for the tuner. clear: only one that has lasted and stands
+  // out from everything else.
+  tunerNote(clear) {
     const p = this.take && this.take.peaksAt(this.t);
     if (!p) return null;
     const power = {}, roots = {};
     for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) {
       power[p[i + 4]] = (power[p[i + 4]] || 0) + Math.pow(10, p[i + 2] / 10);
-      // Only what has lasted, and stands out from everything else.
-      if (p[i + 5] === 1 && p[i + 3] === 2 && !this.isHum(p[i + 1], p[i + 2])) roots[p[i]] = p[i + 1];
+      if (p[i + 5] === 1 && p[i + 3] >= (clear ? 2 : 1) && !this.isHum(p[i + 1], p[i + 2])) roots[p[i]] = p[i + 1];
     }
     let best = null;
     Object.keys(roots).forEach((id) => { if (best === null || power[id] > power[best]) best = id; });

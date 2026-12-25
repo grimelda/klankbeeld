@@ -24,8 +24,8 @@ Everything stays on your device.
   they are the bands of a parametric equalizer, so you can dial them in.
 - **Notes** are named for the pitch they settle on, beside the later part of the note, so a
   bend into a note counts as the note it became. The letter is an outline that fills with
-  colour as you get in tune, with the cents raised beside it. A tuner comes up
-  for one clear, held note.
+  colour as you get in tune, with the cents raised beside it. Hold one clear note
+  and a small button offers the tuner.
 - **English and Dutch**, under Settings.
 - **Look back** through the last 10 minutes while it keeps rolling; only Freeze stops it, and a
   button brings you back to live. Bookmark a stretch by clicking where it starts and

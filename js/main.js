@@ -19,6 +19,7 @@ let recording = null;
 let verdict = null;       // outcome of the filter check: { result, text }
 let cutoff = false;       // the treble looks cut off
 let starting = false;
+let tunerOpen = false;
 const library = [];       // { kind: 'recording' | 'section', name, saved, ... }
 
 const player = new Player(() => {
@@ -862,8 +863,8 @@ function updateLabels() {
   $('piece').classList.toggle('on', !!stage.openRange);
   $('notes').classList.toggle('on', S.notes);
   $('notes').setAttribute('aria-pressed', String(S.notes));
-  $('tune').classList.toggle('on', S.tuner);
-  $('tune').setAttribute('aria-pressed', String(S.tuner));
+  $('tune').classList.toggle('on', tunerOpen);
+  $('tune').setAttribute('aria-pressed', String(tunerOpen));
   $('hums').classList.toggle('on', S.hums);
   $('hums').setAttribute('aria-pressed', String(S.hums));
   $('record').classList.toggle('on', !!recording);
@@ -913,11 +914,56 @@ function applyPalette() {
 }
 
 let tunerTime = 0, tunerSeen = 0;
+
+function openTuner(open) {
+  tunerOpen = open;
+  offer.end = 0;
+  offer.next = performance.now() + 120000; // it was just used, so it need not be offered
+  offer.ignored = 0;
+  $('offer').hidden = true;
+  $('tuner').hidden = true; // until there is a note
+  tunerSeen = 0;
+  if (open) toast(t('Tuner on. Play or sing a note.'), 1500);
+  updateLabels();
+}
+
+/*
+ * One clear note that is held for a while brings up a small button that offers the tuner.
+ * It goes away by itself. Who leaves it alone sees it again after five minutes at the
+ * earliest, and after the second time not any more.
+ */
+const offer = { since: 0, seen: 0, name: '', end: 0, next: 0, ignored: 0 };
+function offerTuner(now) {
+  const box = $('offer');
+  if (offer.end) {
+    if (now < offer.end && S.tuner && !S.clean) return;
+    offer.end = 0;
+    offer.next = now + 300000;
+    offer.ignored++;
+    box.hidden = true;
+  }
+  const n = S.tuner && !S.clean && !popup && !sheetOpen() && offer.ignored < 2 && now > offer.next ? stage.tunerNote(true) : null;
+  if (!n) { if (now - offer.seen > 250) offer.since = 0; return; }
+  offer.seen = now;
+  if (!offer.since || n.name !== offer.name) { offer.since = now; offer.name = n.name; }
+  if (now - offer.since < 600) return;
+  offer.since = 0;
+  offer.end = now + 7000;
+  box.textContent = '';
+  box.appendChild(document.createTextNode(t('Open the tuner?')));
+  box.appendChild(el('b', {}, [n.name]));
+  box.hidden = false;
+}
+
 function updateTuner(now) {
   if (now - tunerTime < 80) return;
   tunerTime = now;
-  const n = S.tuner && !S.clean ? stage.tunerNote() : null, box = $('tuner');
-  if (!n) { if (now - tunerSeen > 700 || !S.tuner) box.hidden = true; return; }
+  const box = $('tuner');
+  if (!tunerOpen) { offerTuner(now); return; }
+  const n = S.clean ? null : stage.tunerNote(false);
+  // Between two notes the last one stays, dimmed.
+  box.classList.toggle('quiet', !n && now - tunerSeen > 300);
+  if (!n) return;
   tunerSeen = now;
   box.hidden = false;
   box.classList.toggle('in-tune', Math.abs(n.cents) < 3);
@@ -1058,7 +1104,9 @@ function toggleClean() {
 $('names').addEventListener('click', () => { change({ graphNotes: !S.graphNotes }); toast(S.graphNotes ? t('Hertz and note names on the graph') : t('Only hertz on the graph'), 1200); });
 tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Shown: what stays') : t('Hidden: what stays'), 1200); }, humSheet);
 $('notes').addEventListener('click', () => { change({ notes: !S.notes }); toast(S.notes ? t('Note names on the waterfall') : t('No note names on the waterfall'), 1200); });
-$('tune').addEventListener('click', () => { change({ tuner: !S.tuner }); toast(S.tuner ? t('Tuner on') : t('Tuner off'), 1200); });
+$('tune').addEventListener('click', () => openTuner(!tunerOpen));
+$('tuner').addEventListener('click', () => openTuner(false));
+$('offer').addEventListener('click', () => openTuner(true));
 $('piece').addEventListener('click', () => {
   // Starts a bookmark at this moment; the next tap ends it.
   if (stage.openRange) stage.endRange();
