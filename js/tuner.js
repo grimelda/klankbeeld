@@ -174,23 +174,24 @@ export class Tuner {
     if (this.tint !== S.palette) { this.tint = S.palette; this.shades = new Map(); }
     // Each note in its own hue, as on the waterfall.
     const shadesOf = (midi) => {
-      if (!this.shades.has(midi)) this.shades.set(midi, Array.from({ length: 64 }, (_, i) => { const p = this.stage.palette, x = i / 63 * (midi === null ? 0.42 : 0.84); return p.byPitch ? pitchColour(p, midi === null ? 220 : S.a4 * Math.pow(2, (midi - 69) / 12), x) : colourAt(p, x); }));
+      if (!this.shades.has(midi)) this.shades.set(midi, Array.from({ length: 64 }, (_, i) => { const p = this.stage.palette, x = i / 63 * 0.84; return p.byPitch ? pitchColour(p, midi === null ? 220 : S.a4 * Math.pow(2, (midi - 69) / 12), x) : colourAt(p, x); }));
       return this.shades.get(midi);
     };
     const high = Math.max(1, Math.round(h / 1.5)), strip = this.strip || (this.strip = document.createElement('canvas')), g = strip.getContext('2d');
     const iw = lying ? high : N, ih = lying ? N : high;
     if (strip.width !== iw || strip.height !== ih) { strip.width = iw; strip.height = ih; }
     const image = g.createImageData(iw, ih), px = image.data, rows = scope.rows;
+    // The mist is thickest in the middle.
+    const soft = Float32Array.from({ length: N }, (_, x) => Math.pow(Math.sin(Math.PI * (x + 0.5) / N), 2));
     for (let j = 0, i = rows.length - 1; j < high && i >= 0; j++) {
       const time = scope.time - j / high * h / FLOW;
       while (i >= 0 && rows[i].time > time) i--;
       const row = rows[Math.max(0, i)], next = rows[Math.min(rows.length - 1, i + 1)];
       if (i < 0) break;
-      const u = next === row ? 0 : (time - row.time) / (next.time - row.time), off = this.aside(row.cents + (Math.abs(next.cents - row.cents) < 12 ? next.cents - row.cents : 0) * u, r) / w * N, old = 1 - 0.65 * j / high, shades = shadesOf(row.midi);
+      const u = next === row ? 0 : (time - row.time) / (next.time - row.time), mist = 0.2 * (row.mist + (next.mist - row.mist) * u), off = this.aside(row.cents + (Math.abs(next.cents - row.cents) < 12 ? next.cents - row.cents : 0) * u, r) / w * N, old = 1 - 0.65 * j / high, shades = shadesOf(row.midi);
       for (let x = 0; x < N; x++) {
         const at = x - off, k = Math.floor(at);
-        if (k < 0 || k >= N - 1) continue;
-        const v = row.y[k] + (row.y[k + 1] - row.y[k]) * (at - k), c = shades[Math.round(63 * Math.max(0, v))], o = 4 * (lying ? (N - 1 - x) * high + j : j * N + x);
+        const v = Math.max(0, k < 0 || k >= N - 1 ? 0 : row.y[k] + (row.y[k + 1] - row.y[k]) * (at - k)) + mist * soft[x], c = shades[Math.min(63, Math.round(63 * v))], o = 4 * (lying ? (N - 1 - x) * high + j : j * N + x);
         px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = v > 0 ? 255 * old * Math.min(1, v * 6) : 0;
       }
     }

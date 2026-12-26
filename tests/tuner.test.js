@@ -109,12 +109,14 @@ test('the scope holds on to one wave, and each row keeps how far the note was of
   }
 });
 
-test('without a note the scope shows the sound itself, and silence stays flat', () => {
-  const s = new Scope(300);
-  let y;
-  for (let k = 0; k < 60; k++) y = s.update(1 / 60, { rate: RATE, read: (a, n) => Float32Array.from({ length: n }, () => 0.01 * noise()) }, RATE + k * 800, null);
-  assert.equal(s.zoom, 0);
-  assert.ok(Math.max(...y) > 0.2 && Math.max(...y) <= 1);
-  const flat = new Scope(300).update(1 / 60, { rate: RATE, read: (a, n) => new Float32Array(n) }, RATE, null);
-  assert.ok(flat.every((v) => v === 0));
+test('without a note the scope shows a mist as strong as the sound, and silence stays empty', () => {
+  const run = (read, note) => { const s = new Scope(300); for (let k = 0; k < 60; k++) s.update(1 / 60, { rate: RATE, read: read }, RATE + k * 800, note || null); return s; };
+  const hiss = (loud) => (a, n) => Float32Array.from({ length: n }, () => loud * noise());
+  const soft = run(hiss(0.01)), hard = run(hiss(0.2)), none = run((a, n) => new Float32Array(n));
+  for (const s of [soft, hard, none]) assert.ok(s.rows.every((r) => r.y.every((v) => v === 0)));
+  assert.ok(none.mist === 0 && soft.mist > 0.05 && hard.mist > soft.mist + 0.2, soft.mist + ' ' + hard.mist);
+  // From one row to the next it hardly changes.
+  hard.rows.slice(1).forEach((r, i) => assert.ok(Math.abs(r.mist - hard.rows[i].mist) < 0.25));
+  // Noise that is taken for a note does not repeat, so it gets no wave.
+  assert.ok(run(hiss(0.2), { f: 220, cents: 0, midi: 57 }).show < 0.2);
 });
