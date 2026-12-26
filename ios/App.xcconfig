@@ -1,0 +1,17 @@
+// Everything that describes the app. The version itself comes from package.json, see copy-web.sh.
+// The app id can never change once people have the app.
+PRODUCT_BUNDLE_IDENTIFIER = io.github.grimelda.klankbeeld
+PRODUCT_NAME = Klankbeeld
+CURRENT_PROJECT_VERSION = 1
+MARKETING_VERSION = 1.0
+
+SDKROOT = iphoneos
+IPHONEOS_DEPLOYMENT_TARGET = 15.0
+TARGETED_DEVICE_FAMILY = 1,2
+SWIFT_VERSION = 5.0
+
+INFOPLIST_FILE = Klankbeeld/Info.plist
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+CODE_SIGN_STYLE = Automatic
+// copy-web.sh reads the web page in the folder above.
+ENABLE_USER_SCRIPT_SANDBOXING = NO
