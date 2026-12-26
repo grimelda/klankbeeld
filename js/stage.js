@@ -24,6 +24,8 @@ const CLEAR = 13;                // pixels between the graph and a label above i
 const CHIP = { w: 130, h: 30 }; // the button at the top of an upright graph, when it is there
 const LEAD = 24;                  // length of the line from a mark to its number
 const LASTS = 3;                  // seconds after which a note is a drone
+const ROOM = 6, WIDE = 26;        // pixels that a note name keeps free around it, and that of an overtone
+const AGAIN = 130;                // pixels before the same name comes back
 const CORNER = { w: 288, h: 52 }; // the buttons at the bottom right of a wide screen
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
 
@@ -779,6 +781,7 @@ export class Stage {
   // The chords stand along the time axis, each where it begins, and the tempo at the front.
   drawSong(ctx) {
     const song = this.take.song, side = this.side, a = Math.min(1, S.strength * 1.6), from = this.timeAt(this.H), known = this.take.end - 1.2;
+    this.names = []; // where the notes keep away from
     ctx.textBaseline = 'middle';
     if (S.chords) {
       // Shorter than half a second is not meant; around that the same chord goes on.
@@ -797,11 +800,13 @@ export class Stage {
         const at = Math.max(next + long + 5, Math.min(v - 4, this.H - 6 - (side ? 0 : this.covered)));
         if (at > v + 3 && i + 1 < list.length) return;
         ctx.fillStyle = `rgba(${this.ink},${a * 0.6})`;
-        ctx.fillRect(side ? 24 : 34, Math.round(v), 14, 1);
-        const p = this.spot(side ? 31 : 40, side ? at : at - 7);
+        // On a wide screen just above the buttons, so none is hidden behind them.
+        ctx.fillRect(side ? CORNER.h + 5 : 34, Math.round(v), 14, 1);
+        const p = this.spot(side ? CORNER.h + 12 : 40, side ? at : at - 7);
         this.flat(ctx);
         ctx.textAlign = side ? 'right' : 'left';
         this.text(ctx, x.value, p.x, p.y, a, 600, 13);
+        this.names.push(side ? [p.x - w, p.y - 9, p.x, p.y + 9] : [p.x, p.y - 9, p.x + w, p.y + 9]);
         this.turned(ctx);
       });
     }
@@ -815,19 +820,26 @@ export class Stage {
     }
   }
 
-  // Beside the later part of each note, where it has settled. Overtones stay unlabelled.
-  // The name of a drone stays at the front for as long as it sounds.
+  /*
+   * Beside the later part of each note, where it has settled. A label keeps room around it
+   * and is not repeated soon, so the names spread over the picture and zooming in shows
+   * more of them. Overtones out of a mix come last, and fainter. The name of a drone stays
+   * at the front for as long as it sounds.
+   */
   drawNotes(ctx) {
-    const from = this.timeAt(this.H), marks = this.take.marks, boxes = [], list = [], drones = [];
+    const from = this.timeAt(this.H), marks = this.take.marks, boxes = this.names.slice(), list = [], drones = [];
     for (let i = marks.length - 1; i >= 0; i--) {
       const m = marks[i];
-      if (m.t < from || m.n !== 1 || m.f > 8500) continue;
+      if (m.t < from || m.n !== 1 && !m.mix || m.f > 8500) continue;
       // Mains hum lies between two notes; for that the frequency says enough.
       if (m.long) { if (this.t - m.from >= LASTS && Math.abs(KB.note(m.f, S.a4).cents) <= 30) drones.push(m); } else if (m.t <= this.t) list.push(m);
     }
-    const near = (m, o) => Math.abs(Math.log2(m.f / o.f)) < 0.06;
+    const near = (m, o) => Math.abs(Math.log2(m.f / o.f)) < 0.06, hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    // What stands there already stays: a label never makes way for a later one.
+    const rank = (m) => (m.shown ? 0 : m.mix ? m.n : 0.5);
+    list.sort((a, b) => rank(a) - rank(b) || (a.shown || 0) - (b.shown || 0) || a.t - b.t);
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-    drones.sort((a, b) => a.f - b.f).concat(list.sort((a, b) => !!a.mix - !!b.mix || a.t - b.t)).forEach((m) => {
+    drones.sort((a, b) => a.f - b.f).concat(list).forEach((m) => {
       const u = xAt(this.view, m.f) * this.W;
       if (u < 0 || u > this.W) return;
       if (m.long && m.t > this.t - 1.2) { this.nameDrone(ctx, m, u, boxes); return; }
@@ -835,19 +847,22 @@ export class Stage {
       if (!m.long && (m.mix ? list.some((o) => !o.mix && near(m, o) && o.t > m.from - 0.3 && o.t < m.t + 1) : this.isHum(m.f, m.db)) || !m.long && drones.some((o) => near(m, o) && m.t > o.from && m.t < o.t + 1)) return;
       // While a note sounds its mark moves along; glide with it.
       m.at = m.at === undefined || Math.abs(m.t - m.at) > 1 ? m.t : m.at + (m.t - m.at) * Math.min(1, this.dt * 8);
-      const p = this.spot(u, this.yOf(m.at)), n = KB.note(m.f, S.a4), w = this.noteText(ctx, n, 0, 0, 0, 13);
+      const y = this.yOf(m.at), room = m.n === 1 ? ROOM : WIDE, again = boxes.some((b) => b.note && near(m, b.note) && Math.abs(b.y - y) < AGAIN);
+      const p = this.spot(u, y), n = KB.note(m.f, S.a4), w = this.noteText(ctx, n, 0, 0, 0, 13);
       // Beside the note, or on the other side where that is taken. Lying down a note is a
       // line from left to right, so there above or below it comes first.
       const right = p.x + 8, before = p.x - 8 - w, end = this.side ? this.H : this.W;
       const beside = [right, before].map((x) => [x, p.y]), over = [[p.x - w / 2, p.y - 17], [p.x - w / 2, p.y + 17]];
-      const free = (this.side ? over.concat(beside) : beside.concat(over))
-        .map((q) => [q[0] - 3, q[1] - 9, q[0] + w + 3, q[1] + 9])
-        .filter((box) => box[0] >= 0 && box[2] <= end + 3 && !boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]));
-      if (!free.length) return;
-      const box = free[0], left = box[0] + 3;
+      const free = again ? [] : (this.side ? over.concat(beside) : beside.concat(over))
+        .map((q) => [q[0] - room, q[1] - 9 - room, q[0] + w + room, q[1] + 9 + room])
+        .filter((box) => box[0] >= -room && box[2] <= end + room && !boxes.some((b) => hit(box, b)));
+      if (!free.length) { m.shown = 0; return; }
+      const box = free[0];
+      box.note = m; box.y = y;
       boxes.push(box);
+      if (!m.shown) m.shown = this.shown = (this.shown || 0) + 1;
       this.flat(ctx);
-      this.noteText(ctx, n, left, box[1] + 9, Math.min(1, S.strength * 1.4), 13, true);
+      this.noteText(ctx, n, box[0] + room, box[1] + 9 + room, Math.min(1, S.strength * (m.n === 1 ? 1.4 : 0.9)), 13, true);
       this.turned(ctx);
     });
   }
