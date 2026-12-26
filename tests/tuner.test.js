@@ -68,6 +68,18 @@ test('a note that stops stays readable for a while, then goes', () => {
   assert.equal(k.lanes(4.5)[9], null);
 });
 
+test('the line follows one voice, also when it slides, and leaves chords and noise alone', () => {
+  const read = (x) => (from, n) => { const out = new Float32Array(n); for (let i = 0; i < n; i++) out[i] = x[from + i] || 0; return out; };
+  let phase = 0;
+  const sung = Float32Array.from({ length: RATE }, (_, i) => { phase += 2 * Math.PI * pitch(57 + 3 * i / RATE) / RATE; let v = 0; for (let n = 1; n < 9; n++) v += 0.05 / n * Math.sin(n * phase); return v; });
+  const c = new Chroma(RATE);
+  c.hear(read(sung), 0.8 * RATE);
+  // It reads a little before the end, in the middle of a short look of the picture.
+  const m = 69 + 12 * Math.log2(c.voice(0) / 440), due = 57 + 3 * (0.8 - 1024 / c.low);
+  assert.ok(Math.abs(m - due) < 0.06, m.toFixed(2) + ' for ' + due.toFixed(2));
+  for (const x of [strings([[48, 0], [52, 14], [55, -9]]), Float32Array.from({ length: RATE }, () => 0.05 * noise()), new Float32Array(RATE)]) { const d = new Chroma(RATE); d.hear(read(x), 0.8 * RATE); assert.equal(d.voice(0), 0); }
+});
+
 test('the picture of all sound puts a tone where it is, as a thin line, and leaves the noise in', () => {
   for (const [midi, cents] of [[45, 0], [57, 23], [69, -31], [88, 8]]) {
     const f = pitch(midi, cents), c = new Chroma(RATE);

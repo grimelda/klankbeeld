@@ -41,6 +41,7 @@ export class Chroma {
     });
     this.x = new Float32Array(LONG);
     this.done = -1;               // the newest reduced sample that is in x
+    this.one = new KB.Voice({ rate: this.low, decimations: 0 }, [{ buf: this.x, len: LONG }]);
     this.looks = [[LONG, LOWEST, BORDER], [SHORT, BORDER, HIGHEST]].map((l) => {
       const n = l[0], w = KB.makeWindow('blackman', n), padded = new Float64Array(2 * n);
       let total = 0;
@@ -63,6 +64,14 @@ export class Chroma {
       x[LONG - fresh + i] = v;
     }
     this.done = last;
+  }
+
+  // The pitch when one voice or string sounds alone, or 0. ago: seconds before the end of a
+  // short look of fold(), so that it lies on top of that picture.
+  voice(ago) {
+    this.one.back = Math.round(FOLD[2][0] / 2 + ago * this.low - this.one.size / 2);
+    const v = this.one.read();
+    return v && v.fit > 0.86 && v.db > -80 ? v.f : 0;
   }
 
   /*

@@ -492,6 +492,8 @@
     }
   }
 
+  KB.Voice = Voice;
+
   /* ---------- Following peaks through time ---------- */
 
   const cents = KB.cents = function (a, b) { return 1200 * Math.log2(a / b); };

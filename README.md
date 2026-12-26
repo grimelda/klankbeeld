@@ -32,7 +32,7 @@ Everything stays on your device.
   and draws it where the needle points: in the middle when it is in tune. It runs the way the
   waterfall does, and so the dial lies on its side on a wide screen. *Twelve notes* is a
   waterfall of all sound with the octaves on top of each other, on a strip for each note, drawn
-  as it was measured. Each note gets its cents, so several strings can be tuned at once. Point
+  as it was measured, with a fine line along the pitch of a single voice. Each note gets its cents, so several strings can be tuned at once. Point
   at a strip, or tap it, for more contrast. The tuner button goes from the dial to the twelve
   notes to off; A4 is set at the bottom left. It opens again the way you left it.
 - **Only the waterfall**: the eye hides the rest. A tuner that is on stays, and a few

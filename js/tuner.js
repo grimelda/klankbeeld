@@ -220,7 +220,11 @@ export class Tuner {
     const list = this.chroma.partials(), lead = this.stage.tunerNote(false, true), hum = (f, db) => this.stage.isHum(f, db) && db < -60;
     this.keeper.update(now, withVoice(findNotes(list), list, lead && lead.f), S.a4, hum);
     const all = this.chroma.fold(S.a4);
+    // Two readings of the pitch in each look, in semitones, for the line.
+    if (this.looks.length === 0) this.line = [];
+    [LOOK / 2, 0].forEach((ago) => { const f = this.chroma.voice(ago); this.line.push({ t: now - ago, m: f && !hum(f, -61) ? 69 + 12 * Math.log2(f / S.a4) : null }); });
     this.looks.push({ t: now, sound: all, clear: this.contrast(all) });
+    while (this.line[0].t < now - KEEP) this.line.shift();
     while (this.looks[0].t < now - KEEP) { this.looks.shift(); this.painted--; }
   }
 
@@ -234,6 +238,35 @@ export class Tuner {
       for (let i = k * step; i < (k + 1) * step; i++) { const v = Math.max(-127, all[i]), off = v - calm[k]; out[i] = v + Math.min(14, (off > 0 ? -v : v + 127) / 2) * Math.tanh(off / 8); }
     }
     return out;
+  }
+
+  // A fine line along the pitch of a voice. The picture under it stays as it was measured.
+  drawVoice(ctx, head, long, lane, lying) {
+    const now = this.stage.t, till = now - (long - head) / SPEED - 0.1, runs = [];
+    let run = null;
+    // Pieces without a leap; what is shorter than a tenth of a second is no note.
+    (this.line || []).forEach((p) => {
+      if (p.t < till) return;
+      if (p.m === null || run && Math.abs(p.m - run[run.length - 1].m) > 1) run = null;
+      if (p.m === null) return;
+      if (!run) runs.push(run = []);
+      run.push(p);
+    });
+    ctx.save();
+    ctx.beginPath(); if (lying) ctx.rect(head, 0, long - head, this.h); else ctx.rect(0, head, this.w, long - head); ctx.clip();
+    ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = 1.25; ctx.strokeStyle = this.ink(0.85);
+    ctx.beginPath();
+    runs.filter((r) => r.length > 5).forEach((r) => {
+      const at = (i) => r[Math.max(0, Math.min(r.length - 1, i))].m, soft = r.map((p, i) => (at(i - 1) + 2 * at(i) + at(i + 1)) / 4);
+      // Past B it goes on at C, so a piece may show in more than one octave.
+      const low = Math.floor((Math.min(...soft) + 0.5) / 12), high = Math.floor((Math.max(...soft) + 0.5) / 12);
+      for (let o = low; o <= high; o++) r.forEach((p, i) => {
+        const a = head + (now - p.t) * SPEED, c = (soft[i] - 12 * o + 0.5) * lane;
+        ctx[i ? 'lineTo' : 'moveTo'](lying ? a : c, lying ? this.h - c : a);
+      });
+    });
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Which note is pointed at, or −1. x and y in the picture.
@@ -327,6 +360,7 @@ export class Tuner {
       const o = lanes[k], tuned = o && o.now && Math.abs(o.cents) < TUNED, mid = across(k, 0);
       this.band(ctx, head, long, mid - strip, mid + strip, tuned ? this.green : this.stage.ink, k === this.pick ? 3 : tuned ? 2.4 : o && o.now ? 1.6 : 0.8, lying, k === this.pick);
     }
+    this.drawVoice(ctx, head, long, lane, lying);
     for (let k = 0; k < 12; k++) {
       const o = lanes[k], c = across(k, 0), fade = !o ? 0 : o.now ? 1 : Math.max(0, 0.6 * (1 - o.age / 3)), on = o && o.now;
       const letter = KB.note(S.a4 * Math.pow(2, (k - 9) / 12), S.a4).letter, weight = on ? 700 : 500;
