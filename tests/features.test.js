@@ -139,7 +139,7 @@ test('smoothing never reaches the raw line or the highest level', async () => {
     const take = { key: 'a', version: 1, segAt: () => seg }, r = new Response();
     let now;
     for (let i = 0; i < 4; i++) now = r.at(take, i * 0.02, 1000);
-    assert.ok(now.max[0] > 1000 * now.bare[0] && now.power[0] > now.bare[0] && now.power[0] < now.max[0] / 5);
+    assert.ok(now.max.power[0] > 1000 * now.bare[0] && now.power[0] > now.bare[0] && now.power[0] < now.max.power[0] / 5);
   } finally { Take.row = row; Take.rowIndex = index; }
 });
 

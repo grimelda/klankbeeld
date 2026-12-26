@@ -61,6 +61,7 @@ export class Stage {
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.hooks = hooks;          // { onLayout, onHold, onSeek, onRange, onTap, onGraphHold }
     this.waterfall = new Waterfall();
+    this.heldPicture = document.createElement('canvas'); // the held levels, which seldom change
     this.take = null;
     this.live = false;           // is this take still growing?
     this.covered = 0;            // how much of the far end lies under the tuner
@@ -452,8 +453,10 @@ export class Stage {
     const calm = main && S.graphMs ? curve(now, view, n, 0) : null;
     const spans = S.holds.split(',').filter(Boolean), timed = spans.filter((x) => x !== 'ever').map(Number);
     const held = main && timed.length ? this.held.at(this.take, this.t, timed, dt, S.holdCalm) : [];
-    if (main && spans.length > timed.length && now.max) held.push({ layout: now.layout, noise: now.noise, power: now.max });
-    const lines = held.map((h) => curve(h, view, n, 0));
+    if (main && spans.length > timed.length) held.push(now.max);
+    const key = [this.take.key, now && now.layout.key, view.f0, view.f1, view.linear, n, S.holds].concat(held.map((h) => h.turn)).join('/');
+    if (key !== this.heldKey) { this.heldKey = key; this.heldLines = held.map((h) => curve(h, view, n, 0)); this.heldDrawn = ''; }
+    const lines = this.heldLines;
     // The highest line of all: labels stand above it.
     const over = main && Float32Array.from(main);
     lines.forEach((c) => { for (let x = 0; x < n; x++) if (c[x] > over[x]) over[x] = c[x]; });
@@ -492,11 +495,12 @@ export class Stage {
       this.turned(ctx);
     }
 
-    const path = (c, to) => {
-      ctx.beginPath();
-      for (let x = 0; x < n; x++) { const y = Math.min(H + 4, Math.max(-4, this.gy(c[x] + (to || 0), scale))); if (x) ctx.lineTo((x + 0.5) / n * W, y); else ctx.moveTo(0, y); }
+    const path = (c, to, on) => {
+      const g = on || ctx;
+      g.beginPath();
+      for (let x = 0; x < n; x++) { const y = Math.min(H + 4, Math.max(-4, this.gy(c[x] + (to || 0), scale))); if (x) g.lineTo((x + 0.5) / n * W, y); else g.moveTo(0, y); }
     };
-    const stroke = (colour, width) => { ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.lineJoin = 'round'; ctx.stroke(); };
+    const stroke = (colour, width, on) => { const g = on || ctx; g.strokeStyle = colour; g.lineWidth = width; g.lineJoin = 'round'; g.stroke(); };
     const curves = this.pins.map((p) => ({ colour: p.colour, label: '#' + p.item.n, c: curve(p.average, view, n, diff ? 12 : 0, true), shift: this.pins[0].loudness - p.loudness }));
 
     if (diff) {
@@ -514,9 +518,8 @@ export class Stage {
       ctx.lineTo(W, H + 4); ctx.lineTo(0, H + 4); ctx.closePath();
       ctx.fillStyle = `rgba(${this.ink},0.045)`;
       ctx.fill();
-      const soft = this.lineStyle(ctx, this.palette.byPitch ? 0.6 : 0.78), bright = this.lineStyle(ctx, this.palette.byPitch ? 0.82 : 0.92);
-      for (let i = lines.length - 1; i >= 0; i--) { path(lines[i]); ctx.globalAlpha = Math.max(0.17, 0.6 * Math.pow(0.6, i)); stroke(soft, 1); }
-      ctx.globalAlpha = 1;
+      const bright = this.lineStyle(ctx, this.palette.byPitch ? 0.82 : 0.92);
+      this.drawHeld(ctx, lines, scale, path, stroke);
       curves.forEach((p, i) => {
         path(p.c, p.shift); stroke(p.colour, 1.25);
         // Which pin this is, on its line.
@@ -549,6 +552,21 @@ export class Stage {
       ctx.fillRect(0, y, 3, 1);
     }
     ctx.restore();
+  }
+
+  // The held levels, from a picture that is only made again when they have changed.
+  drawHeld(ctx, lines, scale, path, stroke) {
+    const c = this.heldPicture, d = this.dpr, w = Math.round(this.W * d), h = Math.round(this.graphH * d), key = [w, h, scale.top, scale.floor, S.palette].join('/');
+    if (key !== this.heldDrawn) {
+      this.heldDrawn = key;
+      c.width = w; c.height = h;
+      const g = c.getContext('2d'), soft = this.lineStyle(g, this.palette.byPitch ? 0.6 : 0.78);
+      g.setTransform(d, 0, 0, d, 0, 0);
+      for (let i = lines.length - 1; i >= 0; i--) { path(lines[i], 0, g); g.globalAlpha = Math.max(0.17, 0.6 * Math.pow(0.6, i)); stroke(soft, 1, g); }
+    }
+    this.turned(ctx, 1);
+    ctx.drawImage(c, 0, 0);
+    this.turned(ctx);
   }
 
   // Where a label above the graph rests: it gives way at once and comes back slowly,
