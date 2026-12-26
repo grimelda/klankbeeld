@@ -15,7 +15,7 @@ for (const m of read('index.html').matchAll(/(?:aria-label|title)="([^"]+)"/g)) 
 for (const m of read('index.html').split('<body>')[1].split('<noscript>')[0].matchAll(/>([^<>\n]*[A-Za-z]{2}[^<>\n]*)</g)) if (m[1] !== 'Klankbeeld') used.add(m[1]);
 for (const m of read('js/files.js').match(/LABELS = \[(.*)\]/)[1].matchAll(/'([^']+)'/g)) used.add(m[1]);
 DEFS.forEach((d) => {
-  [d.group, d.label, d.more, typeof d.note === 'string' ? d.note : ''].forEach((s) => { if (s) used.add(s); });
+  [d.group, d.label, d.help].forEach((s) => { if (s) used.add(s); });
   (d.options || d.many || []).forEach((o) => { if (d.id !== 'language' || o[0] === 'auto') used.add(o[1]); });
 });
 PALETTES.forEach((p) => used.add(p.name));

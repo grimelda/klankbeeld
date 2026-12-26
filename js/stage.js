@@ -21,7 +21,7 @@ const SHAPE_SECONDS = 20;        // how far back broad peaks and dips are looked
 const BAND = 13;                  // width of the highlighter under the cursor
 const HUM_SECONDS = [20, 120];   // steady tones: the time on screen, within these limits
 const CLEAR = 13;                // pixels between the graph and a label above it
-const CHIP = { left: 56, w: 130, h: 30 }; // the buttons at the top of an upright graph, when they are there
+const CHIP = { w: 130, h: 30 }; // the button at the top of an upright graph, when it is there
 const LEAD = 24;                  // length of the line from a mark to its number
 const CORNER = { w: 288, h: 52 }; // the buttons at the bottom right of a wide screen
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
@@ -71,7 +71,7 @@ export class Stage {
     this.drag = null;            // what the pointer does to a range, repeated while the picture rolls
     this.playing = null;         // function giving the playhead of a file, or null
     this.pins = [];
-    this.difference = false;
+    this.zero = null;            // the pin that the graph measures from
     this.selection = null;       // the range in use, one of take.ranges: { t0, t1, open }
     this.cursor = null;          // { x, y, touch }
     this.base = null;            // the look of a file; null means the live one
@@ -441,11 +441,11 @@ export class Stage {
   /* ----- the graph ----- */
 
   // The levels at the bottom and top edge. The top gives way to loud sound.
-  scale() { return this.difference && this.pins.length ? { top: 24, floor: -24 } : { top: S.top + this.lift, floor: S.floor }; }
+  scale() { return this.zero ? { top: 24, floor: -24 } : { top: S.top + this.lift, floor: S.floor }; }
   gy(db, l) { return (l.top - db) / (l.top - l.floor) * this.graphH; }
 
   drawGraph(ctx, dt) {
-    const H = this.graphH, W = this.W, view = this.view, diff = this.difference && this.pins.length > 0;
+    const H = this.graphH, W = this.W, view = this.view, diff = !!this.zero;
     // As fine as the screen can show: a note is a needle, not a hill.
     const now = this.response.at(this.take, this.t, S.graphMs), n = Math.max(2, Math.floor(W * this.dpr));
     // The raw sound of this moment is always there; smoothing only adds a line on top.
@@ -495,20 +495,32 @@ export class Stage {
       this.turned(ctx);
     }
 
-    const path = (c, to, on) => {
+    const path = (c, on) => {
       const g = on || ctx;
       g.beginPath();
-      for (let x = 0; x < n; x++) { const y = Math.min(H + 4, Math.max(-4, this.gy(c[x] + (to || 0), scale))); if (x) g.lineTo((x + 0.5) / n * W, y); else g.moveTo(0, y); }
+      for (let x = 0; x < n; x++) { const y = Math.min(H + 4, Math.max(-4, this.gy(c[x], scale))); if (x) g.lineTo((x + 0.5) / n * W, y); else g.moveTo(0, y); }
     };
     const stroke = (colour, width, on) => { const g = on || ctx; g.strokeStyle = colour; g.lineWidth = width; g.lineJoin = 'round'; g.stroke(); };
-    const curves = this.pins.map((p) => ({ colour: p.colour, label: '#' + p.item.n, c: curve(p.average, view, n, diff ? 12 : 0, true), shift: this.pins[0].loudness - p.loudness }));
+    // The pins, brought to one loudness so that their shapes can be compared.
+    const shown = this.pins.filter((p) => p.line && p !== this.zero), base = this.zero || shown[0], pinned = (p) => curve(p.average, view, n, diff ? 12 : 0, true);
+    const curves = shown.map((p) => { const c = pinned(p), by = base.loudness - p.loudness; return { colour: p.colour, label: '#' + p.item.n, c: c.map((v) => v + by) }; });
+    const drawPin = (p, i) => {
+      path(p.c); stroke(p.colour, 1.25);
+      // Which pin this is, on its line.
+      const u = W * (0.3 + 0.12 * i), q = this.spot(u, Math.max(10, this.gy(p.c[Math.floor(u / W * n)], scale) - 9));
+      this.flat(ctx);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '700 11px ' + FONT; ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = this.halo; ctx.strokeText(p.label, q.x, q.y);
+      ctx.fillStyle = p.colour; ctx.fillText(p.label, q.x, q.y);
+      this.turned(ctx);
+    };
 
     if (diff) {
-      // Two pinned sections: the second minus the first. One: the live sound minus it.
-      const a = curves[0];
-      let b = curves[1];
-      if (!b && now) b = { colour: this.line, c: curve(now, view, n, 12, true), shift: this.pins[0].loudness - loudness(now) };
-      if (b) { path(b.c.map((v, i) => v + b.shift - a.c[i])); stroke(b.colour, 1.5); }
+      // One pin is the level line, and the rest is what lies above or below it.
+      const level = pinned(base);
+      if (!curves.length && now) { const c = curve(now, view, n, 12, true), by = base.loudness - loudness(now); curves.push({ colour: this.line, c: c.map((v) => v + by), label: '' }); }
+      curves.forEach((p, i) => { p.c = p.c.map((v, x) => v - level[x]); drawPin(p, i + 1); });
+      drawPin({ colour: base.colour, label: '#' + base.item.n, c: new Float32Array(n) }, 0);
       ctx.restore();
       return;
     }
@@ -520,16 +532,7 @@ export class Stage {
       ctx.fill();
       const bright = this.lineStyle(ctx, this.palette.byPitch ? 0.82 : 0.92);
       this.drawHeld(ctx, lines, scale, path, stroke);
-      curves.forEach((p, i) => {
-        path(p.c, p.shift); stroke(p.colour, 1.25);
-        // Which pin this is, on its line.
-        const u = W * (0.3 + 0.12 * i), q = this.spot(u, Math.max(10, this.gy(p.c[Math.floor(u / W * n)] + p.shift, scale) - 9));
-        this.flat(ctx);
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.font = '700 11px ' + FONT; ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = this.halo; ctx.strokeText(p.label, q.x, q.y);
-        ctx.fillStyle = p.colour; ctx.fillText(p.label, q.x, q.y);
-        this.turned(ctx);
-      });
+      curves.forEach(drawPin);
       path(main); ctx.globalAlpha = calm ? 0.45 : 1; stroke(bright, 1); ctx.globalAlpha = 1;
       if (calm) { path(calm); stroke(this.lineStyle(ctx, 0.95), 1.75); }
       this.drawTones(ctx, over, scale);
@@ -562,7 +565,7 @@ export class Stage {
       c.width = w; c.height = h;
       const g = c.getContext('2d'), soft = this.lineStyle(g, this.palette.byPitch ? 0.6 : 0.78);
       g.setTransform(d, 0, 0, d, 0, 0);
-      for (let i = lines.length - 1; i >= 0; i--) { path(lines[i], 0, g); g.globalAlpha = Math.max(0.17, 0.6 * Math.pow(0.6, i)); stroke(soft, 1, g); }
+      for (let i = lines.length - 1; i >= 0; i--) { path(lines[i], g); g.globalAlpha = Math.max(0.17, 0.6 * Math.pow(0.6, i)); stroke(soft, 1, g); }
     }
     this.turned(ctx, 1);
     ctx.drawImage(c, 0, 0);
@@ -645,7 +648,7 @@ export class Stage {
       const bare = this[key] = this[key] ? need > -50 : need > 0;
       items.forEach((i) => { i.wide = bare ? i.first : i.all; i.half = side ? 7 : i.wide / 2 + 5; });
       this.spread(items, side ? 4 : down ? 4 : 44, this.W - 4).forEach((i) => {
-        const long = side ? i.wide : 12, x = i.x, y0 = yAt(i.at, x), far = long + LEAD + 5, chip = !side && (this.chip && i.mid + i.half > this.W - CHIP.w || this.pins.length && i.mid - i.half < CHIP.left + CHIP.w && i.mid + i.half > CHIP.left) ? CHIP.h : 0;
+        const long = side ? i.wide : 12, x = i.x, y0 = yAt(i.at, x), far = long + LEAD + 5, chip = !side && this.chip && i.mid + i.half > this.W - CHIP.w ? CHIP.h : 0;
         const within = (v) => (down ? Math.min(end - far - 1, v) : Math.max(far + 1 + chip, v)), goal = within(down ? y0 + 6 : y0 - CLEAR + 3), g = this.glide(kind + x.kind + x.id, { v: goal, aside: i.mid - i.at, hide: i.hide ? 1 : 0 });
         const v = within(g.v), y = v + (down ? 1 : -1) * (long / 2 + LEAD), alpha = g.show * x.alpha * a * (x.kind === 'hum' ? 0.9 : 0.45 + 0.55 * x.sure), mid = i.at + g.aside, p = this.spot(mid, y), left = p.x - i.wide / 2;
         if (alpha < 0.02) return;
@@ -816,8 +819,8 @@ export class Stage {
       ctx.fillRect(0, b, this.W, 1);
       ctx.fillRect(0, top, on ? 3 : 2, low - top);
       ctx.fillRect(this.W - (on ? 3 : 2), top, on ? 3 : 2, low - top);
-      // Its bar with the name and the buttons: at the left, or on a wide screen near the top.
-      const p = this.side ? this.spot(this.W - 8, (top + low) / 2) : this.spot(34, Math.max(this.wfTop + 18, Math.min(this.H - 58, (top + low) / 2)));
+      // Its label: at the left, or on a wide screen at the top, from its edge.
+      const p = this.side ? this.spot(this.W - 8, top) : this.spot(34, Math.max(this.wfTop + 18, Math.min(this.H - 58, (top + low) / 2)));
       this.bars.push({ r: r, x: p.x, y: p.y, on: on, size: low - top });
       if (!on) return;
       // A grip on each edge, to drag it.

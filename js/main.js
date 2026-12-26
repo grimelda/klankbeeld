@@ -10,7 +10,7 @@ import { SOUNDS } from './sounds.js';
 import { Microphone, Player, TestSound, inputGain, setInputGain, audioContext, currentContext, bufferFrom, cleanName, kindOf, decode, devices, canChooseOutput, setOutput, playCheckTone, judgeCheck, CHECK, tip } from './audio.js';
 import { save, download, readNotes, fitLook, fileName, clean, LABELS } from './files.js';
 import { Tuner } from './tuner.js';
-import { $, el, icon, setIcon, toast, tapAndHold, openSheet, closeSheet, sheetOpen, settingsSheet, paletteSheet } from './ui.js';
+import { $, el, icon, setIcon, toast, tapAndHold, openSheet, closeSheet, openOver, closeOver, sheetOpen, settingRow, moreOptions, settingsSheet, paletteSheet } from './ui.js';
 
 const KB = self.KB;
 
@@ -474,7 +474,7 @@ function savePopup(item) {
     if (item.live) { toggleRecording(); return; }
     busy = go.disabled = true;
     try {
-      const files = await save({ source: itemSource(item), started: item.started, title: full(), section: item.section, bookmarks: bookmarksOf(item) }, S.format,
+      const files = await save({ source: itemSource(item), started: item.started, title: (item.n ? '#' + item.n + ' ' : '') + full(), section: item.section, bookmarks: bookmarksOf(item) }, S.format,
         (part, p) => { go.textContent = Math.round(p * 100) + '%'; });
       for (let i = 0; i < files.length; i++) {
         if (i) await new Promise((r) => setTimeout(r, 600)); // browsers drop downloads that come together
@@ -625,7 +625,7 @@ window.addEventListener('beforeunload', (e) => {
  * that rolls along with it.
  */
 const nextNumber = () => 1 + Math.max.apply(null, [0].concat(library.map((x) => x.n || 0), stage.take.ranges.map((r) => r.n || 0)));
-const nameOf = (item) => item.title || item.name || t('Recording {0}', item.started.toTimeString().slice(0, 5));
+const nameOf = (item) => (item.n ? '#' + item.n + ' ' : '') + (item.title || item.name || t('Recording {0}', item.started.toTimeString().slice(0, 5)));
 
 let tapHint = 0;
 function tapped() {
@@ -640,10 +640,10 @@ function rangeChanged(r, gone) {
   if (r.open) {
     tapHint = 1e12; // they know how
     r.n = nextNumber();
-    toast(t('Bookmark #{0} is running. Press and hold again to end it.', r.n), 4000);
+    toast(t('{0} is running. Press and hold again to end it.', '#' + r.n + ' ' + t('Bookmark')), 4000);
     return;
   }
-  const old = r.item, used = old && (old.saved || stage.pins.some((p) => p.item === old) || player.what === old);
+  const old = r.item, used = old && (old.saved || pinOf(old) || player.what === old);
   if (old && !used && library.indexOf(old) >= 0) library.splice(library.indexOf(old), 1);
   r.item = null;
   if (!gone) {
@@ -653,21 +653,49 @@ function rangeChanged(r, gone) {
     if (r.item) {
       if (old && !used) { r.item.title = old.title; r.item.tags = old.tags; }
       keep(r.item);
-      if (!old) toast(t('Bookmark #{0} is in the Library', r.n), 2500);
+      if (!old) toast(t('{0} is in the Library', nameOf(r.item)), 2500);
     }
   }
   updateCount();
 }
 
-const bars = new Map(); // the bar of each range
+const iconButton = (name, label, f) => { const b = el('button', { type: 'button', 'aria-label': label, title: label, onclick: f }); setIcon(b, name); return b; };
+const light = (b, on) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); };
+
+/*
+ * The label of a bookmark, the same on the waterfall and on its pin: its sign, its name,
+ * which can be typed over, its buttons, and a cross at the far side. get() gives the
+ * bookmark; ready() says whether a tap on the name may change it.
+ */
+function makeLabel(get, buttons, cross, ready) {
+  const name = el('b'), long = el('small');
+  const field = el('button', { type: 'button', class: 'name', title: t('Rename'), onclick: () => {
+    const item = (!ready || ready()) && get();
+    if (!item) return;
+    const input = el('input', { type: 'text', value: item.title || item.name, maxLength: 60, 'aria-label': t('Name'), autocomplete: 'off' });
+    let open = true;
+    const done = (save) => { if (!open) return; open = false; if (save) item.title = input.value.trim(); input.replaceWith(field); };
+    input.addEventListener('blur', () => done(true));
+    input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+    field.replaceWith(input);
+    input.focus();
+    input.select();
+  } }, [name]);
+  cross.classList.add('cross');
+  return { name: name, long: long, box: el('div', { class: 'label' }, [el('div', { class: 'top' }, [icon('mark'), field, long, cross]), el('div', { class: 'do' }, buttons)]) };
+}
+const pinOf = (item) => stage.pins.find((p) => p.item === item);
+const flipPin = (item) => { if (pinOf(item)) unpin(pinOf(item)); else pin(item); };
+
+const bars = new Map(); // the label of each range
 function makeBar(r) {
-  const item = () => r.item || (r.item = makeSection(r)), act = (name, label, f) => { const b = el('button', { type: 'button', 'aria-label': label, title: label, onclick: () => { const i = item(); if (i) f(i); } }); setIcon(b, name); return b; };
-  const bar = { name: el('b'), long: el('small'), play: act('play', t('Play'), playSection), pin: act('pin', t('Pin'), (i) => { const p = stage.pins.find((q) => q.item === i); if (p) unpin(p); else pin(i); }) };
-  const stop = el('button', { type: 'button', class: 'stop', 'aria-label': t('End this bookmark'), title: t('End this bookmark'), onclick: () => stage.endRange() }, [el('i')]);
-  const gone = el('button', { type: 'button', 'aria-label': t('Remove'), title: t('Remove'), onclick: () => stage.dropRange(r) });
-  setIcon(gone, 'close');
-  bar.box = el('div', { class: 'bar' }, [el('button', { type: 'button', class: 'title', onclick: () => { stage.selection = r; } }, [bar.name, bar.long]), stop,
-    el('span', { class: 'do' }, [bar.play, bar.pin, act('save', t('Save'), (i) => { keep(i); savePopup(i); }), gone])]);
+  const item = () => r.item || (r.item = makeSection(r)), act = (name, label, f) => iconButton(name, label, () => { const i = item(); if (i) f(i); });
+  const play = act('play', t('Play'), playSection), pinned = act('pin', t('Pin'), flipPin), stop = el('button', { type: 'button', class: 'stop', 'aria-label': t('End this bookmark'), title: t('End this bookmark'), onclick: () => stage.endRange() }, [el('i')]);
+  // Shown by its number only, a tap picks it first.
+  const bar = makeLabel(item, [play, pinned, act('save', t('Save'), (i) => { keep(i); savePopup(i); })], iconButton('close', t('Remove'), () => stage.dropRange(r)),
+    () => { stage.selection = r; return !r.open && !bar.box.classList.contains('short'); });
+  bar.play = play; bar.pin = pinned;
+  bar.box.firstChild.appendChild(stop);
   $('bars').appendChild(bar.box);
   return bar;
 }
@@ -679,14 +707,16 @@ function placeBars() {
   list.forEach((b) => {
     const r = b.r;
     if (!bars.has(r)) bars.set(r, makeBar(r));
-    const bar = bars.get(r), name = r.item ? nameOf(r.item) : t('Bookmark #{0}', r.n), short = !b.on && b.size < (stage.side ? 116 : 36);
-    const text = short ? '#' + r.n : name, long = short ? '' : (r.t1 - r.t0).toFixed(1) + ' s', type = 'bar' + (r.open ? ' open' : '') + (short ? ' short' : '') + (b.on ? ' on' : '');
+    const bar = bars.get(r), name = r.item ? nameOf(r.item) : '#' + r.n + ' ' + t('Bookmark'), short = !b.on && b.size < (stage.side ? 130 : 36), pinned = r.item && pinOf(r.item);
+    const text = short ? '#' + r.n : name, long = short ? '' : (r.t1 - r.t0).toFixed(1) + ' s', type = 'label bar' + (r.open ? ' open' : '') + (short ? ' short' : '') + (b.on ? ' on' : '');
     if (bar.name.textContent !== text) bar.name.textContent = text;
     if (bar.long.textContent !== long) bar.long.textContent = long;
     if (bar.box.className !== type) bar.box.className = type;
     setIcon(bar.play, r.item && player.what === r.item ? 'pause' : 'play');
-    bar.pin.classList.toggle('on', !!r.item && stage.pins.some((p) => p.item === r.item));
-    bar.box.style.transform = 'translate(' + Math.round(b.x) + 'px,' + Math.round(b.y) + 'px) translate(' + (stage.side ? '-50%,0)' : '0,-50%)');
+    light(bar.pin, !!pinned);
+    bar.box.style.setProperty('--pin', pinned ? pinned.colour : 'transparent');
+    // Never past the end of the picture, so the cross stays in reach.
+    bar.box.style.transform = 'translate(min(' + Math.round(b.x) + 'px, ' + Math.floor(stage.side ? stage.H : stage.W) + 'px - 100%),' + Math.round(b.y) + 'px) translate(0,' + (stage.side ? 0 : '-50%') + ')';
   });
 }
 
@@ -696,7 +726,7 @@ function makeSection(s, name) {
   // During a recording, times count from its start: that is the file they end up in.
   const base = recording && from === recording.take && s.t0 >= recording.t0 ? recording.t0 : 0, start = Math.max(0, s.t0 - base), stop = s.t1 - base;
   const item = { kind: 'section', n: s.n || nextNumber(), from: from, t0: s.t0, t1: s.t1, take: take, section: [start, stop], started: base ? recording.started : from.started, saved: false };
-  item.name = name || t('Bookmark #{0}', item.n);
+  item.name = name || t('Bookmark');
   item.thumb = el('canvas', { width: 560, height: 120 });
   paintThumb(item.thumb, take, 0, take.end);
   return item;
@@ -705,16 +735,28 @@ function keep(item) { if (library.indexOf(item) < 0) library.unshift(item); }
 
 function pin(item) {
   keep(item);
-  if (stage.pins.some((p) => p.item === item)) return;
+  if (pinOf(item)) return;
   if (stage.pins.length >= 5) { toast(t('Five sections is the most that fit. Unpin one first.'), 3000); return; }
   const colour = PIN_COLOURS.find((c) => !stage.pins.some((p) => p.colour === c)), average = item.take.average();
   const canvas = el('canvas'), head = el('div', { class: 'head', hidden: true });
-  const play = el('button', { type: 'button', class: 'icon', 'aria-label': t('Play {0}', item.name), onclick: () => playSection(item) });
-  setIcon(play, 'play');
-  const p = { item: item, name: null, colour: colour, average: average, loudness: loudness(average), canvas: canvas, play: play, head: head, key: '' };
-  p.box = el('div', { class: 'strip' }, [canvas, head,
-    el('button', { type: 'button', class: 'name', title: t('The line in this colour on the graph is its average'), onclick: () => playSection(item) }, [icon('pin'), p.name = el('b', {}, [nameOf(item)]), el('i')]),
-    el('div', { class: 'side' }, [play, el('button', { type: 'button', class: 'icon', 'aria-label': t('Save {0}', item.name), onclick: () => savePopup(item) }, [icon('save')]), el('button', { type: 'button', class: 'icon', 'aria-label': t('Unpin {0}', item.name), onclick: () => unpin(p) }, [icon('close')])])]);
+  const p = { item: item, colour: colour, average: average, loudness: loudness(average), line: true, canvas: canvas, head: head, key: '' };
+  p.play = iconButton('play', t('Play'), () => playSection(item));
+  p.show = iconButton('line', t('Its line on the graph'), () => {
+    p.line = !p.line;
+    if (p.line) change({ graph: true });
+    toast(p.line ? t('{0} is on the graph', nameOf(item)) : t('{0} is off the graph', nameOf(item)));
+  });
+  // Measured from this pin: the others, or else the sound itself.
+  p.compare = iconButton('delta', t('Difference with this pin'), () => {
+    stage.zero = stage.zero === p ? null : p;
+    if (stage.zero) change({ graph: true });
+    toast(stage.zero ? t('The graph shows the difference with {0}', nameOf(item)) : t('The graph shows the sound again'));
+  });
+  const unpinning = iconButton('pin', t('Unpin'), () => unpin(p));
+  light(unpinning, true);
+  const label = makeLabel(() => item, [p.play, unpinning, iconButton('save', t('Save'), () => savePopup(item)), p.show, p.compare], iconButton('close', t('Unpin'), () => unpin(p)));
+  p.name = label.name;
+  p.box = el('div', { class: 'strip' }, [canvas, head, label.box]);
   p.box.style.setProperty('--pin', colour);
   stage.pins.push(p);
   $('strips').appendChild(p.box);
@@ -724,7 +766,7 @@ function pin(item) {
 function unpin(p) {
   if (player.what === p.item) player.stop();
   stage.pins.splice(stage.pins.indexOf(p), 1);
-  if (!stage.pins.length) stage.difference = false;
+  if (stage.zero === p) stage.zero = null;
   p.box.remove();
   updateLabels();
   stage.resize();
@@ -751,6 +793,8 @@ function drawStrips(now) {
     const on = player.what === p.item, name = nameOf(p.item);
     if (p.name.textContent !== name) p.name.textContent = name;
     p.head.hidden = !on;
+    light(p.show, p.line);
+    light(p.compare, stage.zero === p);
     if (!on) return;
     const part = player.position() / player.length;
     p.head.style.top = stage.side ? 0 : (1 - part) * 100 + '%';
@@ -784,7 +828,7 @@ function librarySheet() {
       body.appendChild(el('h3', {}, [t('Bookmarks in this file')]));
       marks.forEach((m) => body.appendChild(el('div', { class: 'item' }, [
         el('button', { type: 'button', class: 'what', onclick: () => { closeSheet(); stage.lookBack(m.t1); } }, [el('b', {}, [m.name]), el('small', {}, [t('{0} to {1}', formatTime(m.t0), formatTime(m.t1))])]),
-        el('button', { type: 'button', class: 'act', onclick: () => { const i = makeSection(m, m.name); if (i) { pin(i); closeSheet(); } } }, [t('Pin')])])));
+        el('button', { type: 'button', class: 'act', onclick: () => { const i = makeSection(m, m.name.replace(/^#\d+ /, '')); if (i) { pin(i); closeSheet(); } } }, [t('Pin')])])));
     }
     // Each sound with its picture and outline: play it, or tap the picture to hear it from there.
     const card = (x) => {
@@ -793,11 +837,11 @@ function librarySheet() {
       if (!x.wave) { x.wave = el('canvas', { width: 560, height: 36 }); paintWave(x.wave, x).catch(() => { /* only decoration */ }); }
       const view = el('div', { class: 'view', onclick: (e) => { const r = view.getBoundingClientRect(); playItem(x, Math.max(0, Math.min(0.99, (e.clientX - r.left) / r.width)) * itemSeconds(x)); } }, [x.thumb, x.wave, head]);
       shelf.push({ item: x, play: play, head: head });
-      const pinned = stage.pins.find((q) => q.item === x), state = x.saved ? t(', saved') : x.kind === 'recording' ? t(', not saved yet') : '';
+      const pinned = pinOf(x), state = x.saved ? t(', saved') : x.kind === 'recording' ? t(', not saved yet') : '';
       return el('div', { class: 'sound' }, [
         el('div', { class: 'item' }, [
           el('button', { type: 'button', class: 'what', 'aria-label': t('Open {0}', nameOf(x)), onclick: () => { closeSheet(); savePopup(x); } }, [el('b', {}, [nameOf(x)]), el('small', {}, [formatTime(itemSeconds(x)) + state])]),
-          x.kind === 'section' ? el('button', { type: 'button', class: 'act', onclick: () => { if (pinned) unpin(pinned); else pin(x); list(); } }, [pinned ? t('Unpin') : t('Pin')]) : null,
+          x.kind === 'section' ? el('button', { type: 'button', class: 'act', onclick: () => { flipPin(x); list(); } }, [pinned ? t('Unpin') : t('Pin')]) : null,
           el('button', { type: 'button', class: 'act', onclick: () => { closeSheet(); savePopup(x); } }, [t('Save')]),
           el('button', { type: 'button', class: 'icon', 'aria-label': t('Remove'), onclick: () => remove(x) }, [icon('close')])]),
         el('div', { class: 'listen' }, [play, view])]);
@@ -816,7 +860,7 @@ function librarySheet() {
   const remove = (x) => {
     if (x.kind === 'recording' && !x.saved && !x.sure) { x.sure = true; toast(t('Not saved yet. Tap again to remove it for good.'), 3500); setTimeout(() => { x.sure = false; }, 3500); return; }
     if (player.what === x) player.stop();
-    const p = stage.pins.find((q) => q.item === x), r = x.from && x.from.ranges.find((q) => q.item === x);
+    const p = pinOf(x), r = x.from && x.from.ranges.find((q) => q.item === x);
     if (p) unpin(p);
     if (library.indexOf(x) >= 0) library.splice(library.indexOf(x), 1);
     if (r) { r.item = null; x.from.ranges = x.from.ranges.filter((q) => q !== r); if (stage.selection === r) stage.selection = null; }
@@ -855,34 +899,35 @@ function updateRoute() {
 // The microphone, its gain and its rate, as rows for the settings and for the sheet below.
 function inputRows(changed) {
   const box = el('div'), rates = DEFS.find((x) => x.id === 'rate').options;
-  const row = (name, note, items) => el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [name, el('small', {}, [note])]), items])]);
   const show = async () => {
     const d = await devices().catch(() => ({ inputs: [] })), now = inputState(), kinds = { bluetooth: 'Bluetooth', 'built-in': t('Built in'), external: t('External') };
     // What the browser really does with a new rate is known a little later.
     const done = () => { if (box.isConnected) (changed || show)(); };
-    const pick = (label, on, values) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(on), onclick: () => { change(values); if (values.device !== undefined) listen(values.device).then(done); else setTimeout(done, 700); } }, [label]);
+    const pick = (what, label, on, values) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(on), onclick: () => { change(values); toast(what + ': ' + label); if (values.device !== undefined) listen(values.device).then(done); else setTimeout(done, 700); } }, [label]);
     box.textContent = '';
-    if (d.inputs.length) box.appendChild(row(t('Microphone'), recording ? t('You can change the microphone when the recording has stopped.') : t('What you heard so far stays'),
-      el('div', { class: 'tags' }, d.inputs.map((x) => { const name = cleanName(x.label), kind = kinds[kindOf(x.label)]; return pick(kind ? name + ', ' + kind : name, !!now && now.deviceId === x.deviceId, { device: x.deviceId }); }))));
+    if (d.inputs.length) box.appendChild(settingRow(t('Microphone'), () => (recording ? t('You can change the microphone when the recording has stopped.') : t('Where the sound comes from. What is already on screen stays when you switch.')),
+      el('div', { class: 'tags' }, d.inputs.map((x) => { const name = cleanName(x.label), kind = kinds[kindOf(x.label)]; return pick(t('Microphone'), kind ? name + ', ' + kind : name, !!now && now.deviceId === x.deviceId, { device: x.deviceId }); }))));
     if (now) {
       const say = () => formatDb(inputGain(now.name), true), out = el('output', {}, [say()]);
-      box.appendChild(row(t('Input gain'), t('Fixed, per microphone and browser'),
-        el('span', { class: 'set slide' }, [out, el('input', { type: 'range', min: '-12', max: '40', step: '1', value: String(inputGain(now.name)), 'aria-label': t('Input gain'), oninput: (e) => { setInputGain(now.name, +e.target.value); applyGain(); out.textContent = say(); updateRoute(); } })])));
+      box.appendChild(settingRow(t('Input gain'), () => t('Makes this microphone louder or softer in this browser. It never changes by itself.'),
+        el('span', { class: 'set slide' }, [out, el('input', { type: 'range', min: '-12', max: '40', step: '1', value: String(inputGain(now.name)), 'aria-label': t('Input gain'), oninput: (e) => { setInputGain(now.name, +e.target.value); applyGain(); out.textContent = say(); updateRoute(); toast(t('Input gain') + ': ' + say()); } })])));
     }
-    box.appendChild(row(t('Sampling rate'), t('Half of it is the highest pitch'), el('div', { class: 'tags' }, rates.map((r) => pick(t(r[1]), r[0] === S.rate, { rate: r[0] })))));
-    if (!changed) box.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: routeSheet }, [t('Sound in and out')])]));
+    box.appendChild(settingRow(t('Sampling rate'), () => t('Half of it is the highest frequency you can see: 48 kHz reaches 24 kHz.'), el('div', { class: 'tags' }, rates.map((r) => pick(t('Sampling rate'), t(r[1]), r[0] === S.rate, { rate: r[0] })))));
+    if (!changed) box.appendChild(moreOptions(() => routeSheet(true)));
   };
   show();
   return box;
 }
 
-async function routeSheet() {
+// Over the settings it leaves out the rows that are there already.
+async function routeSheet(over) {
   const body = el('div', { class: 'compact' }), i = inputState();
   const d = await devices().catch(() => ({ outputs: [] }));
+  if (over && !sheetOpen()) return;
   body.appendChild(el('h3', {}, [t('In')]));
   if (file) body.appendChild(el('p', {}, [t('Reading the file {0}. The microphone is off.', file.name)]));
   else if (!i) body.appendChild(el('p', {}, [t('The microphone is off.')]));
-  body.appendChild(inputRows(routeSheet));
+  if (!over) body.appendChild(inputRows(() => routeSheet()));
   if (!mic.stream) body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: () => { closeSheet(); listen(); } }, [t('Listen to the microphone')])]));
   if (i) {
     body.appendChild(el('p', { class: 'live' }, [+(i.rate / 1000).toFixed(1) + ' kHz, ' + t(i.state)]));
@@ -898,12 +943,12 @@ async function routeSheet() {
   body.appendChild(el('p', {}, [player.what ? t('Klankbeeld is playing sound now.') : t('Klankbeeld is silent. It only makes sound when you play something back or run the check.')]));
   if (canChooseOutput() && d.outputs.length) {
     body.appendChild(el('div', { class: 'choices' }, d.outputs.map((x) => {
-      const b = el('button', { type: 'button', onclick: () => setOutput(x.deviceId).then(() => { change({ sink: x.deviceId }); routeSheet(); }, () => toast(t('That output cannot be used'))) }, [cleanName(x.label)]);
+      const b = el('button', { type: 'button', onclick: () => setOutput(x.deviceId).then(() => { change({ sink: x.deviceId }); routeSheet(over); toast(t('Out') + ': ' + cleanName(x.label)); }, () => toast(t('That output cannot be used'))) }, [cleanName(x.label)]);
       if ((S.sink || 'default') === x.deviceId) b.className = 'on';
       return b;
     })));
   } else body.appendChild(el('p', {}, [t('This browser always uses the output chosen in your system settings.')]));
-  openSheet(t('Sound in and out'), body);
+  (over ? openOver : openSheet)(t('Sound in and out'), body);
 }
 
 async function runCheck(button, out) {
@@ -953,7 +998,6 @@ function placeControls() {
   // On a wide screen the graph is a column; its chips stay on it.
   const edge = Math.max(stage.spot(0, 0).x, stage.spot(0, g).x);
   $('reset-max').style.right = stage.side ? H - edge + 8 + 'px' : '';
-  $('compare').style.left = stage.side ? edge - g + 8 + 'px' : '';
   $('corner').style.maxHeight = stage.side ? '' : Math.max(42, stage.wfH - (S.hums ? 46 : 12)) + 'px';
   updateLabels();
 }
@@ -962,8 +1006,6 @@ function updateLabels() {
   updateCount();
   stage.chip = !!stage.graphH && S.holds.indexOf('ever') >= 0;
   $('reset-max').hidden = !stage.chip;
-  $('compare').hidden = !stage.graphH || !stage.pins.length;
-  $('compare').textContent = stage.difference ? (stage.pins.length > 1 ? t('Difference of two pins') : t('Difference with pin')) : t('Curves');
   $('axis-db').hidden = !stage.graphH;
   document.body.classList.toggle('hums', S.hums);
   $('piece').classList.toggle('on', !!stage.openRange);
@@ -1143,7 +1185,7 @@ function info() {
   return { rate: rate, bins: KB.makeLayout(rate, S.fftSize, S.decimations).bins, load: mic.stream ? load : null };
 }
 function openSettings(focus) {
-  const s = settingsSheet(info, focus, { copy: copySettings, save: saveSettings, load: () => $('settings-file').click(), fit: fitBrightness, palettes: openPalettes, input: inputRows });
+  const s = settingsSheet(info, focus, { copy: copySettings, save: saveSettings, load: () => $('settings-file').click(), fit: fitBrightness, palettes: () => openPalettes(true), input: () => inputRows() });
   openSheet(t('Settings'), s.body, { onClose: s.stop, dock: true });
   if (s.target) s.target.scrollIntoView({ block: 'center' });
 }
@@ -1192,9 +1234,9 @@ function humSheet() {
   openSheet(t('Peaks and troughs'), body, { low: true });
 }
 
-function openPalettes() {
+function openPalettes(over) {
   const take = stage.take, t1 = stage.t, t0 = Math.max(take.begins, t1 - S.span);
-  openSheet(t('Colours'), paletteSheet({ take: t1 - t0 > 0.5 ? take : null, view: stage.view, t0: t0, t1: t1, look: stage.look(), lying: stage.side }), { low: true });
+  (over ? openOver : openSheet)(t('Colours'), paletteSheet({ take: t1 - t0 > 0.5 ? take : null, view: stage.view, t0: t0, t1: t1, look: stage.look(), lying: stage.side }), { low: true });
 }
 
 $('open').addEventListener('click', () => $('file').click());
@@ -1205,8 +1247,8 @@ $('record').addEventListener('click', toggleRecording);
 new MutationObserver(() => { if (popup && sheetOpen()) popup.close(); }).observe($('sheet'), { attributes: true, attributeFilter: ['hidden'] });
 $('marks').addEventListener('click', librarySheet);
 $('menu').addEventListener('click', () => openSettings());
-$('palette').addEventListener('click', openPalettes);
-$('route').addEventListener('click', routeSheet);
+$('palette').addEventListener('click', () => openPalettes());
+$('route').addEventListener('click', () => routeSheet());
 $('sounds').addEventListener('click', toggleSounds);
 
 /* ---------- Test sounds ---------- */
@@ -1233,7 +1275,6 @@ $('graph').addEventListener('click', () => change({ graph: !S.graph }));
 $('eye').addEventListener('click', toggleClean);
 $('play').addEventListener('click', togglePlay);
 $('reset-max').addEventListener('click', () => stage.response.resetMax());
-$('compare').addEventListener('click', () => { stage.difference = !stage.difference; updateLabels(); });
 $('seek').addEventListener('input', (e) => {
   if (!file) return;
   if (player.what === file) player.stop();
@@ -1410,11 +1451,11 @@ handle($('axis-time'), {
 })();
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (popup) popup.close(); else if (sheetOpen()) closeSheet(); else if (!$('noise').hidden) toggleSounds(); else if (S.clean) toggleClean(); else if (stage.openRange) stage.dropRange(stage.openRange); else stage.selection = null; return; }
+  if (e.key === 'Escape') { if (popup) popup.close(); else if (closeOver()) return; else if (sheetOpen()) closeSheet(); else if (!$('noise').hidden) toggleSounds(); else if (S.clean) toggleClean(); else if (stage.openRange) stage.dropRange(stage.openRange); else stage.selection = null; return; }
   if (sheetOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
   if (document.activeElement && document.activeElement.type === 'text') return;
   const onButton = /^(BUTTON|INPUT)$/.test(document.activeElement && document.activeElement.tagName);
-  const keys = { r: toggleRecording, g: () => change({ graph: !S.graph }), h: toggleClean, m: () => openSettings(), t: toggleSounds, c: openPalettes, l: librarySheet, ' ': () => (file ? togglePlay() : freeze()) };
+  const keys = { r: toggleRecording, g: () => change({ graph: !S.graph }), h: toggleClean, m: () => openSettings(), t: toggleSounds, c: () => openPalettes(), l: librarySheet, ' ': () => (file ? togglePlay() : freeze()) };
   const f = keys[e.key.toLowerCase()];
   if (!f || e.key === ' ' && onButton) return;
   e.preventDefault();

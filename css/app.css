@@ -25,22 +25,21 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 #field { flex: 1; min-height: 0; display: flex; flex-direction: column; } body.side #field { flex-direction: row; }
 /* Pinned pieces stack on the far side of the waterfall, along the same frequencies. */
 body.side #strips { display: flex; max-width: 45%; } body.side .strip { flex: 0 1 130px; width: 130px; min-width: 48px; height: auto; margin: 0 6px 0 0; padding: 0; }
-body.side #strips:not(:empty) { padding: 0 1px 0 7px; } body.side .strip .name { right: 0; height: 28px; background: var(--panel); } body.side .strip .side { top: 28px; left: 0; right: 0; background: var(--panel); } body.side .strip .icon { flex: 1 1 0; min-width: 0; height: 30px; }
+body.side #strips:not(:empty) { padding: 0 1px 0 7px; }
 #stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 #picture { position: absolute; top: 0; left: 0; width: 100%; height: 100%; touch-action: none; display: block; cursor: crosshair; }
 .axis { position: absolute; touch-action: none; cursor: ns-resize; }
 #axis-hz { cursor: ew-resize; }
 .axis:hover { background: rgba(var(--ink), .05); }
 .chip { position: absolute; top: 6px; right: calc(8px + var(--right)); height: 28px; padding: 0 11px; border-radius: 14px; font-size: 12px; font-weight: 500; background: var(--panel); color: rgba(var(--ink), .85); box-shadow: inset 0 0 0 1px rgba(var(--ink), .14); }
-#compare { right: auto; left: 56px; }
 #divider { position: absolute; cursor: row-resize; touch-action: none; }
 #divider::after { content: ""; position: absolute; left: 26px; top: 5px; width: 36px; height: 4px; border-radius: 2px; background: rgba(var(--ink), .38); }
 
 /* A wide screen: time runs sideways, so the handles turn with the picture. */
 body.side #axis-db, body.side #axis-time, body.side #divider { cursor: ew-resize; } body.side #axis-hz { cursor: ns-resize; }
-body:not(.side) #offer { bottom: 60px; } body:not(.side) #live { bottom: 106px; }
+#offer.pill { bottom: 60px; } #live.pill { bottom: 106px; }
 body.side #divider::after { left: 5px; top: 26px; width: 4px; height: 36px; }
-body.side .strip .head { right: auto; top: 58px !important; bottom: 0; width: 2px; height: auto; }
+body.side .strip .head { right: auto; top: 28px !important; bottom: 0; width: 2px; height: auto; }
 
 #offer { background: var(--panel); color: rgb(var(--ink)); box-shadow: inset 0 0 0 1px rgba(var(--ink), .3); font-weight: 500; animation: come .3s; } #offer b { color: var(--accent); margin-left: 5px; } @keyframes come { 0% { opacity: 0; } }
 /* The tuner is a popup over the end of the waterfall, that can be dragged and resized. */
@@ -75,21 +74,34 @@ body:not(.side) #corner { flex-flow: column-reverse wrap-reverse; } body.hums:no
 
 /* A pin is a card of its own, apart from the waterfall. */
 #strips:not(:empty) { flex: none; padding: 7px 0 1px; background: rgba(var(--ink), .1); }
-.strip { position: relative; flex: none; height: 74px; margin-bottom: 6px; padding-top: 22px; overflow: hidden; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px rgba(var(--ink), .28); }
+.strip { position: relative; flex: none; height: 76px; margin-bottom: 6px; padding-top: 24px; overflow: hidden; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px rgba(var(--ink), .28); }
 .strip canvas { display: block; width: 100%; height: 100%; }
-.strip .name { position: absolute; left: 0; top: 0; right: 118px; height: 22px; display: flex; align-items: center; padding: 0 8px; font-size: 11.5px; overflow: hidden; }
-.strip .name svg { flex: none; width: 14px; height: 14px; margin-right: 4px; } .strip .name b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.strip .name i { flex: none; width: 16px; height: 2px; margin-left: 7px; border-radius: 1px; background: var(--pin); }
-.strip .side { position: absolute; right: 2px; top: 0; display: flex; } .strip .icon { min-width: 38px; height: 22px; border-radius: 0; } .strip .icon svg { width: 17px; height: 17px; }
 .strip .head { position: absolute; left: 0; right: 0; height: 2px; background: rgb(var(--ink)); pointer-events: none; }
 
-/* The bar of a bookmark, which rolls along with it. */
-.bar { position: absolute; left: 0; top: 0; display: flex; align-items: center; height: 32px; padding: 0 3px 0 10px; white-space: nowrap; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px rgba(var(--ink), .22); opacity: .92; }
-.bar.on { box-shadow: 0 0 0 1px rgba(var(--ink), .6); } .bar .title { height: 32px; padding-right: 6px; } .bar b { font-size: 12px; font-weight: 600; } .bar small { margin-left: 6px; font-size: 11px; font-variant-numeric: tabular-nums; color: rgba(var(--ink), .65); }
-.bar .do { display: flex; } .bar .do button, .bar .stop { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; color: rgba(var(--ink), .85); } .bar svg { width: 18px; height: 18px; } .bar .do .on { color: var(--accent); }
-.bar .stop, .bar.open .do, .bar.short .do { display: none; } .bar.open .stop { display: flex; } .bar .stop i { width: 12px; height: 12px; border-radius: 3px; background: #ee4b45; }
-.bar.short { height: 22px; padding: 0 2px 0 7px; } .bar.short .title { height: 22px; padding-right: 5px; } .bar.short b { font-size: 11px; }
-body.side .bar { flex-direction: column; height: auto; padding: 0 4px; } body.side .bar .title { height: 26px; padding: 0 5px; } body.side .bar .do button { width: 27px; height: 28px; }
+/*
+ * The label of a bookmark: its sign and name, its buttons, and the cross at the far side.
+ * Upright it is one row; on a wide screen the buttons stand below each other.
+ */
+.label { display: flex; align-items: center; white-space: nowrap; font-size: 12px; }
+.label .top { display: contents; } .label .do { display: flex; order: 1; } .label .cross, .label .stop { order: 2; }
+.label .top > svg { flex: none; width: 15px; height: 15px; margin: 0 5px 0 8px; fill: var(--pin); } .label svg { width: 17px; height: 17px; }
+.label .name { min-width: 0; height: 100%; min-height: 24px; overflow: hidden; text-overflow: ellipsis; } .label b { font-weight: 600; } .label .name:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.label small { margin-left: 6px; font-size: 11px; font-variant-numeric: tabular-nums; color: rgba(var(--ink), .65); }
+.label input[type=text] { width: 116px; min-width: 40px; height: 22px; padding: 0 5px; border: 0; border-radius: 5px; font: inherit; font-weight: 600; color: inherit; background: rgba(var(--ink), .14); -webkit-user-select: text; user-select: text; }
+.label .do button, .label .cross, .label .stop { flex: none; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: rgba(var(--ink), .8); }
+.label .do button:hover, .label .cross:hover { color: rgb(var(--ink)); } .label .do button.on { color: var(--accent); } .label .cross { color: rgba(var(--ink), .6); } .label .cross svg { width: 14px; height: 14px; }
+/* On the waterfall it rolls along; too short a bookmark shows its number only. */
+.bar { position: absolute; left: 0; top: 0; border-radius: 10px; opacity: .94; background: var(--panel); box-shadow: 0 0 0 1px rgba(var(--ink), .22); }
+.bar.on { z-index: 1; box-shadow: 0 0 0 1px rgba(var(--ink), .6); } .bar .do { margin-left: 4px; }
+.bar .stop, .bar.open .do, .bar.open .cross, .bar.short .do, .bar.short .cross { display: none; } .bar.open .stop { display: flex; } .bar .stop i { width: 12px; height: 12px; border-radius: 3px; background: #ee4b45; }
+.bar.short { font-size: 11px; padding-right: 7px; } .bar.short .top > svg { margin-left: 6px; width: 12px; height: 12px; }
+/* On a pin it lies along the top. */
+.strip .label { position: absolute; z-index: 1; left: 0; right: 0; top: 0; height: 24px; background: var(--panel); } .strip .label .do button, .strip .cross { height: 24px; } .strip .label .do button { width: 32px; } .strip .cross { margin-left: auto; width: 26px; } .strip b { font-size: 11.5px; } .strip .label .do { margin-left: 4px; }
+body.side .label { display: block; } body.side .label .top { display: flex; align-items: center; height: 28px; } body.side .label .cross { height: 28px; margin-left: auto; } body.side .label small { display: none; }
+body.side .label .do { flex-direction: column; width: 30px; margin: 0; background: var(--panel); border-radius: 0 0 10px 10px; } body.side .label .do button { width: 30px; height: 28px; }
+/* Only as large as it is: beside the buttons the sound stays in sight. */
+body.side .bar { background: none; box-shadow: none; } body.side .bar .top { border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px rgba(var(--ink), .22); } body.side .bar.on .top { box-shadow: 0 0 0 1px rgba(var(--ink), .6); } body.side .bar:not(.open):not(.short) .top { border-radius: 10px 10px 10px 0; } body.side .bar.short .top { height: 22px; padding-right: 7px; }
+body.side .bar.short { padding: 0; } body.side .strip .label { height: 28px; } body.side .strip .label .do { border-radius: 0 0 10px 0; }
 
 #transport { flex: none; display: flex; align-items: center; padding: 0 14px 0 6px; height: 46px; }
 #seek { flex: 1; min-width: 0; accent-color: var(--accent); }
@@ -190,7 +202,15 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
 .compact .row.focus { margin: 0 -8px; padding: 6px 8px; border-radius: 8px; }
 .compact .line { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
 .compact .name { flex: 1; min-width: 0; text-align: left; line-height: 1.25; padding-right: 10px; }
-.compact .name small, .row label small { display: block; font-size: 11px; font-weight: 400; color: rgba(var(--ink), .58); margin-top: 1px; }
+.compact .name span { border-bottom: 1px dotted rgba(var(--ink), .38); } .compact .name:hover span { border-bottom-color: rgb(var(--ink)); }
+.compact .more { display: block; margin: 0 0 2px auto; padding: 5px 0; font-size: 12px; color: var(--accent); }
+/* What a setting does, beside its name for as long as it is wanted. */
+#tip { position: fixed; z-index: 5; width: max-content; max-width: min(268px, 100vw - 16px); padding: 8px 11px; border-radius: 10px; font-size: 12.5px; line-height: 1.4; white-space: pre-line; pointer-events: none; color: var(--paper); background: rgb(var(--ink)); box-shadow: 0 4px 18px rgba(0,0,0,.4); animation: come .15s; }
+/* A sheet on top of the settings, which stay in sight around it. */
+.over { position: absolute; z-index: 1; left: 0; right: 0; top: 0; bottom: 0; padding: 44px 8px calc(8px + var(--bottom)); background: rgba(0,0,0,.45); border-radius: inherit; }
+.over section { display: flex; flex-direction: column; max-height: 100%; border-radius: 14px; background: var(--panel); box-shadow: 0 0 0 1px rgba(var(--ink), .24), 0 10px 36px rgba(0,0,0,.5); }
+.over-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 4px 14px 4px 6px; } .over-body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 14px 12px; }
+.over .back { display: flex; align-items: center; height: 36px; padding-right: 8px; font-size: 13px; font-weight: 500; color: var(--accent); } .over .back svg { width: 18px; height: 18px; }
 .compact .set { flex: none; display: flex; align-items: center; justify-content: flex-end; } .compact .set.slide { width: 52%; } .compact .set.slide output { flex: 1; text-align: right; white-space: nowrap; }
 /* Choices stand at the right: beside the name when they fit, or else below it. */
 .compact .line { flex-wrap: wrap; } .compact .set.slide, .compact .set { max-width: 60%; } .compact .line > .tags { flex: 0 1 auto; justify-content: flex-end; margin: 2px -2px 2px auto; } .compact .line > .name { flex: 1 1 0; min-width: 34%; }
@@ -214,7 +234,7 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
 .library .view { position: relative; flex: 1; min-width: 0; margin-right: 6px; cursor: pointer; } .library .view canvas { display: block; width: 100%; height: 44px; border-radius: 6px; } .library .view canvas + canvas { height: 18px; margin-top: 2px; border-radius: 0; opacity: .8; }
 .library .view i { position: absolute; top: 0; bottom: 0; width: 1.5px; background: rgb(var(--ink)); pointer-events: none; }
 
-@media (pointer: coarse) { .compact .line { min-height: 38px; } .choices button { min-height: 34px; } .tags button { height: 30px; padding: 0 10px; font-size: 12.5px; } #popup .tags button { padding: 0 8px; font-size: 12px; } #popup input { font-size: 16px; height: 32px; } #popup .save, #popup .mini { height: 34px; } #popup .save { border-radius: 17px; } }
+@media (pointer: coarse) { .label input[type=text] { font-size: 16px; width: 132px; } .compact .line { min-height: 38px; } .choices button { min-height: 34px; } .tags button { height: 30px; padding: 0 10px; font-size: 12.5px; } #popup .tags button { padding: 0 8px; font-size: 12px; } #popup input { font-size: 16px; height: 32px; } #popup .save, #popup .mini { height: 34px; } #popup .save { border-radius: 17px; } }
 @media (min-width: 760px) {
   #sheet.dock { left: auto; top: 0; right: 0; bottom: 0; width: 320px; max-height: none; border-radius: 0; box-shadow: inset 1px 0 0 rgba(var(--ink), .1); }
   body.docked #app { right: 320px; }
@@ -225,8 +245,9 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
 @media (max-height: 460px) {
   #bar { height: calc(38px + var(--top)); } #dock { padding-top: 0; padding-bottom: var(--bottom); }
   .icon.label { height: 44px; } .icon.label span { display: none; } #record { width: 44px; height: 44px; } #record i { width: 30px; height: 30px; }
-  .strip { height: 58px; } body.side .strip { height: auto; }
+  .strip { height: 60px; } body.side .strip { height: auto; }
 }
+@media (max-width: 759px) { body.docked.docked #toast { position: fixed; bottom: calc(52% + 10px); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* The offer in the app from Google Play. */

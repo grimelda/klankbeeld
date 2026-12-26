@@ -1,7 +1,7 @@
 /* Small building blocks for sheets, buttons and messages. */
 import { t, PLAY, appName } from './i18n.js';
 import { isPro, price, upgrade } from './edition.js';
-import { VERSION, DEFS, settings, change, resetAll } from './settings.js';
+import { VERSION, DEFS, settings, change, resetAll, valueOf } from './settings.js';
 import { PALETTES, getPalette, makeLut, colourAt, pitchColour, css, wheelOf } from './palettes.js';
 import { paintBlock } from './render.js';
 
@@ -20,6 +20,8 @@ export function el(tag, props, children) {
 }
 
 const ICONS = {
+  mark: '<path d="M7 4h10v16l-5-4-5 4z"/>', back: '<path d="M14.5 6L8.5 12l6 6"/>',
+  line: '<path d="M3 18c3 0 3-10 6-10s3 6 5.5 6S18 5 21 5"/>', delta: '<path d="M12 5.5l7.5 13h-15z"/>',
   pin: '<path d="M9 4h6l-1 6 3 3.5H7L10 10zM12 13.5V20"/>',
   save: '<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14"/>',
   play: '<path d="M8 5.5v13l11-6.5z"/>', pause: '<path d="M9 6v12M15 6v12"/>', close: '<path d="M7 7l10 10M17 7L7 17"/>',
@@ -51,6 +53,31 @@ export function toast(text, ms) {
   toastTimer = setTimeout(() => box.classList.remove('on'), ms || 2200);
 }
 
+/* ---------- Explanations: point at a name, or tap it ---------- */
+
+let tipTimer = 0, tipOf = null;
+const tip = document.body.appendChild(el('div', { id: 'tip', role: 'status', hidden: true }));
+function hideTip() { clearTimeout(tipTimer); tip.hidden = true; tipOf = null; }
+function showTip(name, help) {
+  clearTimeout(tipTimer);
+  tipOf = name;
+  tip.textContent = help();
+  tip.hidden = false;
+  const r = name.getBoundingClientRect(), above = r.top - tip.offsetHeight - 5;
+  tip.style.left = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, r.left - 10)) + 'px';
+  tip.style.top = (above > 8 ? above : r.bottom + 5) + 'px';
+}
+$('sheet-body').addEventListener('scroll', hideTip, { passive: true });
+
+// One line of the settings. help() gives the explanation; below is what stands under the line.
+export function settingRow(label, help, control, below) {
+  const name = el('button', { type: 'button', class: 'name', onclick: () => { if (tipOf === name && !name.matches(':hover')) { hideTip(); return; } showTip(name, help); tipTimer = setTimeout(hideTip, 7000); }, onblur: hideTip }, [el('span', {}, [label])]);
+  name.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { clearTimeout(tipTimer); tipTimer = setTimeout(() => showTip(name, help), 200); } });
+  name.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hideTip(); });
+  return el('div', { class: 'row' }, [el('div', { class: 'line' }, [name, control]), below]);
+}
+export const moreOptions = (open) => el('button', { type: 'button', class: 'more', onclick: open }, ['… ' + t('More options')]);
+
 /* ---------- A tap does one thing, holding shows the explanation ---------- */
 
 export function tapAndHold(button, tap, hold) {
@@ -66,6 +93,8 @@ export function tapAndHold(button, tap, hold) {
 let onClose = null, opener = null;
 export function openSheet(title, body, options) {
   const o = options || {};
+  hideTip();
+  closeOver();
   if (onClose) { const f = onClose; onClose = null; f(); }
   if ($('sheet').hidden) opener = document.activeElement;
   $('sheet-title').textContent = title;
@@ -83,6 +112,8 @@ export function openSheet(title, body, options) {
 }
 export function closeSheet() {
   if ($('sheet').hidden) return;
+  hideTip();
+  closeOver();
   $('sheet').hidden = $('shade').hidden = true;
   document.body.classList.remove('docked');
   $('sheet-body').textContent = '';
@@ -91,6 +122,20 @@ export function closeSheet() {
   if (f) f();
   if (opener && opener.focus) opener.focus({ preventScroll: true });
 }
+// A second sheet on top of the open one, which stays as it is underneath.
+export function openOver(title, body) {
+  closeOver();
+  hideTip();
+  const back = el('button', { type: 'button', class: 'back', onclick: closeOver }, [icon('back'), $('sheet-title').textContent]);
+  $('sheet').appendChild(el('div', { class: 'over', onclick: (e) => { if (e.target === e.currentTarget) closeOver(); } }, [
+    el('section', { role: 'dialog', 'aria-label': title }, [el('div', { class: 'over-head' }, [back, el('h2', {}, [title])]), el('div', { class: 'over-body' }, [body])])]));
+  back.focus({ preventScroll: true });
+}
+export function closeOver() {
+  const o = $('sheet').querySelector('.over');
+  if (o) o.remove();
+  return !!o;
+}
 export const sheetOpen = () => !$('sheet').hidden;
 $('sheet-close').addEventListener('click', closeSheet);
 $('shade').addEventListener('click', closeSheet);
@@ -98,7 +143,7 @@ $('shade').addEventListener('click', closeSheet);
 /* ---------- Settings ---------- */
 
 function control(d, refresh) {
-  const v = settings[d.id], set = (x) => { change({ [d.id]: x }); refresh(); };
+  const v = settings[d.id], set = (x) => { change({ [d.id]: x }); refresh(); toast(t(d.label) + ': ' + valueOf(d)); };
   if (d.toggle) return el('input', { type: 'checkbox', checked: v, onchange: (e) => set(e.target.checked) });
   // Steps along a scale: a slider with a notch for each. What takes work waits until it is let go.
   if (d.notches) {
@@ -121,7 +166,7 @@ function control(d, refresh) {
 }
 
 /*
- * One line per setting; tapping its name shows more. info() gives { rate, bins,
+ * One line per setting, that explains itself when you point at its name. info() gives { rate, bins,
  * load }, focusId opens one setting, actions are { copy, save, load, fit }.
  */
 export function settingsSheet(info, focusId, actions) {
@@ -161,27 +206,25 @@ export function settingsSheet(info, focusId, actions) {
       group(head);
       if (d.group === 'Input') card.appendChild(actions.input());
       if (d.group === 'Picture') {
-        const name = el('small'), pots = el('div', { class: 'pots' }, PALETTES.map((p) => { const pot = el('i'); pot.style.background = wheelOf(p); return el('button', { type: 'button', 'aria-label': t(p.name), title: t(p.name), onclick: () => { change({ palette: p.id }); refresh(); } }, [pot]); }));
+        const name = el('output'), pots = el('div', { class: 'pots' }, PALETTES.map((p) => { const pot = el('i'); pot.style.background = wheelOf(p); return el('button', { type: 'button', 'aria-label': t(p.name), title: t(p.name), onclick: () => { change({ palette: p.id }); refresh(); toast(t('Colours') + ': ' + t(p.name)); } }, [pot]); }));
         updates.push(() => { name.textContent = t(getPalette(settings.palette).name); Array.from(pots.children).forEach((b, k) => b.setAttribute('aria-pressed', String(PALETTES[k].id === settings.palette))); });
-        card.appendChild(el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('button', { type: 'button', class: 'name', onclick: actions.palettes }, [t('Colours'), name])]), pots]));
+        card.appendChild(settingRow(t('Colours'), () => t('In most palettes the colour follows the pitch, and louder is lighter.'), name, el('div', {}, [pots, moreOptions(actions.palettes)])));
       }
       return;
     }
     if (d.hidden) return;
-    const c = control(d, refresh), value = d.range || d.notches ? el('output') : null, chips = d.many || d.options && !d.notches, note = el('small');
-    const more = d.more ? el('p', { hidden: true }, [t(d.more)]) : null;
+    const c = control(d, refresh), value = d.range || d.notches ? el('output') : null, chips = d.many || d.options && !d.notches;
+    const help = () => { const i = info(); return [t(d.help), d.now ? d.now(settings, i.rate, i.bins) : ''].filter(Boolean).join('\n'); };
     c.setAttribute('aria-label', t(d.label));
-    const name = el(more ? 'button' : 'span', more ? { type: 'button', class: 'name', 'aria-expanded': 'false', onclick: () => { more.hidden = !more.hidden; name.setAttribute('aria-expanded', String(!more.hidden)); } } : { class: 'name' }, [t(d.label), note]);
-    const row = el('div', { class: 'row' }, [el('div', { class: 'line' }, [name, chips ? c : el('span', { class: 'set' + (d.toggle ? '' : ' slide') }, [value, c])]), more]);
-    updates.push((i) => {
+    const row = settingRow(t(d.label), help, chips ? c : el('span', { class: 'set' + (d.toggle ? '' : ' slide') }, [value, c]));
+    updates.push(() => {
       const v = settings[d.id];
-      note.textContent = typeof d.note === 'function' ? d.note(settings, i.rate, i.bins) : t(d.note);
       if (d.many) Array.from(c.children).forEach((b, k) => b.setAttribute('aria-pressed', String(v.split(',').indexOf(d.many[k][0]) >= 0)));
       else if (chips) Array.from(c.children).forEach((b, k) => b.setAttribute('aria-pressed', String(d.options[k][0] === v)));
       else if (d.notches) { if (c.dataset.busy) return; const at = d.options.findIndex((o) => o[0] === v); c.value = at; value.textContent = t(d.options[at][1]); }
       else if (value) { if (c.dataset.busy) return; value.textContent = d.show(v); c.value = v; } else c.checked = v;
     });
-    if (d.id === focusId) { target = row; row.className += ' focus'; if (more) more.hidden = false; }
+    if (d.id === focusId) { target = row; row.className += ' focus'; }
     card.appendChild(row);
   });
   group(el('h3', {}, [t('Share and reset')]));

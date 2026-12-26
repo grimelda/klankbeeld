@@ -43,9 +43,10 @@ Everything stays on your device.
 - **English and Dutch**, under Settings.
 - **Look back** through the last 10 minutes while it keeps rolling; only Freeze stops it, and a
   button brings you back to live. Press and hold the waterfall to start a
-  bookmark, and again to end it. It gets a number and rolls along with the picture, with
-  buttons to play, pin, save or remove it. All of them are in the library, with their
-  picture. Pinned pieces stack on the far side, up to five, to compare.
+  bookmark, and again to end it. It gets a number and a name, which you can type over, and
+  rolls along with the picture, with buttons to play, pin, save or remove it. All of them are
+  in the library, with their picture. Pinned pieces stack on the far side, up to five. Each
+  can show its line on the graph, or make the graph show the difference with it.
 - **Test sounds**: pink, brown and white noise and rain, behind the speaker button.
 - **Record** and watch it fill in, name it meanwhile, hear it back with a cursor over its picture, and save it to MP3 with the waterfall as album art, or to WAV with a PNG or JPG. Open
   such a file in Klankbeeld and it is a living waterfall again, bookmarks included.
@@ -78,7 +79,8 @@ Open the page in Safari, then Share, Add to Home Screen. An app is being prepare
 | Press and hold the waterfall | Start a bookmark, or end the one that runs |
 | Press and hold, then drag along time | Bookmark that stretch; drag its edges to change it |
 | Press and hold the graph | Set the averaging |
-| Tap the name of a setting | Read more about it |
+| Point at the name of a setting, or tap it | Read what it does |
+| Tap the name of a bookmark | Rename it |
 | Space, R, G, H, C, L, M, T | Freeze, record, graph, only the waterfall, colours, library, settings, test sounds |
 
 ## Run it

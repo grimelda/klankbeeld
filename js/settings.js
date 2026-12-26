@@ -10,73 +10,61 @@ export const AVERAGING = [[0, 'Raw'], [100, '0.1 s'], [300, '0.3 s'], [1000, '1 
 export const SCALES = [['log', 'Logarithmic'], ['linear', 'Linear'], ['notes', 'Note names']];
 
 /*
- * note: the one line that is always visible; a function gets the settings and the
- * real sampling rate. more: shown when you tap the name. analysis: the sound that
- * is still in view is analysed again after a change.
+ * help: what it does, shown when you point at the name or tap it. now: what the choice
+ * comes down to, from the settings, the real sampling rate and the bins of a row.
+ * analysis: the sound that is still in view is analysed again after a change.
  */
 // Seconds of each held level that can be switched on.
 export const HOLDS = [['1', '1 s'], ['3', '3 s'], ['10', '10 s'], ['30', '30 s'], ['60', '1 m'], ['180', '3 m'], ['600', '10 m'], ['ever', 'Ever']];
 
 export const DEFS = [
-  { group: 'Screen' },
-  { id: 'awake', label: 'Keep the screen on', def: true, toggle: true, own: true,
-    note: () => (navigator.wakeLock ? t('While it listens or plays') : t('This browser cannot do that')) },
+  { group: 'General' },
+  { id: 'awake', label: 'Keep the screen on', def: true, toggle: true, own: true, help: 'The screen stays on while Klankbeeld listens or plays.',
+    now: () => (navigator.wakeLock ? '' : t('This browser cannot do that.')) },
+  { id: 'language', label: 'Language', def: 'auto', own: true, options: [['auto', 'Automatic'], ['en', 'English'], ['nl', 'Nederlands']], help: 'Automatic follows your browser.' },
+  { id: 'pro', label: 'Pro look', def: false, toggle: true, own: true, hidden: PLAY, help: 'A finer finish for the menus.' },
 
   { group: 'Input' },
-  { group: 'Picture' },
-  { id: 'brightness', label: 'Brightness', def: 21, range: [-40, 40, 1], show: (v) => (v > 0 ? '+' : '') + v + ' dB', note: 'Lifts quiet sound',
-    more: 'Moves the middle of the colour curve. The curve works like a compressor: nothing is cut off at either end.' },
-  { id: 'contrast', label: 'Contrast', def: 0.65, range: [0.5, 2, 0.05], show: (v) => v.toFixed(2), note: 'Of the colour curve',
-    more: 'Lower evens out loud and quiet, higher separates levels that are close together. Quiet sound keeps its colour at any contrast.' },
-  { id: 'sharpness', label: 'Sharpness', def: 0, range: [0, 3, 0.1], show: (v) => v.toFixed(1), release: true, note: 'Thins the lines',
-    more: 'Every tone spreads over a few neighbouring frequencies. This darkens that spread, never below the sound around it, and leaves the tone itself as it is. 0 shows the bare analysis.' },
-  { id: 'scale', label: 'Frequency axis', def: 'log', options: SCALES, note: 'Drag the axis to zoom' },
 
-  { id: 'low', label: 'Lowest', def: 10, notches: true, options: [1, 2, 5, 10, 20, 50, 100].map((f) => [f, f + ' Hz']), note: 'Or drag the low end of the axis',
-    more: 'Where the axis starts. Very low sound needs more decimations to show detail, and many microphones hear little below 20 Hz.' },
-  { id: 'high', label: 'Highest', def: 24000, notches: true, options: [5000, 10000, 16000, 20000, 24000, 30000, 48000].map((f) => [f, f / 1000 + ' kHz']),
-    note: (s, r) => t('This sound reaches {0} kHz', +(r / 2000).toFixed(1)),
-    more: 'Where the axis ends. The sound itself stops at half the sampling rate: 24 kHz for the usual 48 kHz. To see more, choose 96 kHz under Sound in and out, with a microphone that can do it.' },
-  { id: 'pro', label: 'Pro look', def: false, toggle: true, own: true, hidden: PLAY, note: 'A finer finish for the menus' },
+  { group: 'Picture' },
+  { id: 'brightness', label: 'Brightness', def: 21, range: [-40, 40, 1], show: (v) => (v > 0 ? '+' : '') + v + ' dB', help: 'Higher brings out quiet sound.' },
+  { id: 'contrast', label: 'Contrast', def: 0.65, range: [0.5, 2, 0.05], show: (v) => v.toFixed(2), help: 'Higher sets loud and quiet further apart. Nothing is cut off at any contrast.' },
+  { id: 'sharpness', label: 'Sharpness', def: 0, range: [0, 3, 0.1], show: (v) => v.toFixed(1), release: true, help: 'Higher draws thinner lines. 0 shows the sound exactly as measured.' },
+  { id: 'scale', label: 'Frequency scale', def: 'log', options: SCALES, help: 'Logarithmic gives every octave the same space, linear every hertz. Note names does as logarithmic, with notes along the axis.' },
+  { id: 'low', label: 'Lowest frequency', def: 10, notches: true, options: [1, 2, 5, 10, 20, 50, 100].map((f) => [f, f + ' Hz']), help: 'Where the frequency axis starts. You can also drag that end of the axis.' },
+  { id: 'high', label: 'Highest frequency', def: 24000, notches: true, options: [5000, 10000, 16000, 20000, 24000, 30000, 48000].map((f) => [f, f / 1000 + ' kHz']), help: 'Where the frequency axis ends. A higher sampling rate reaches higher.',
+    now: (s, r) => t('This sound reaches {0} kHz.', +(r / 2000).toFixed(1)) },
 
   { group: 'Labels' },
-  { id: 'hums', label: 'Peaks and troughs on the waterfall', def: true, toggle: true, note: 'Steady tones, peaks and troughs, at its end',
-    more: 'A line marks a tone that never stops, such as mains hum, a fan or a transformer. A ∧ marks a broad peak, a ∨ a trough. Tones are looked for in the quiet moments of the sound on screen, at least the last 20 seconds. Hold the button in the corner for a list with the Q and gain of each.' },
-  { id: 'steady', label: 'Peaks and troughs on the graph', def: true, toggle: true, note: 'The same finds, at their place on the line',
-    more: 'Splits the average of the last 20 seconds into the bands of a parametric equalizer. The small number is the Q to dial in: higher is narrower. Three to eight are shown, the clearest first; a fainter label is less certain. Point at one for its gain.' },
-  { id: 'notes', label: 'Notes on the waterfall', def: true, toggle: true, note: 'Named for the pitch it settles on' },
-  { id: 'graphNotes', label: 'Notes on the graph', def: true, toggle: true, note: 'Beside the frequency' },
-  { id: 'tuner', label: 'Offer the tuner', def: true, toggle: true, note: 'A small button when you hold one clear note' },
-  { id: 'strength', label: 'Label strength', def: 0.5, range: [0.2, 1, 0.05], show: (v) => Math.round(v * 100) + '%', note: 'How visible they are' },
-  { id: 'a4', label: 'A4', def: 440, range: [415, 466, 1], show: (v) => v + ' Hz', note: 'Reference pitch' },
+  { id: 'hums', label: 'Peaks on the waterfall', def: true, toggle: true, help: 'Marks what stays, at the end of the waterfall: | a steady tone, ∧ a broad peak, ∨ a trough. Hold its button on the picture for a list with gain and Q.' },
+  { id: 'steady', label: 'Peaks on the graph', def: true, toggle: true, help: 'The same marks on the graph, with the Q to dial in on an equalizer. Fainter is less certain.' },
+  { id: 'notes', label: 'Notes on the waterfall', def: true, toggle: true, help: 'Names each note, and how far it is out of tune.' },
+  { id: 'graphNotes', label: 'Notes on the graph', def: true, toggle: true, help: 'Adds the note to the frequency.' },
+  { id: 'strength', label: 'Label brightness', def: 0.5, range: [0.2, 1, 0.05], show: (v) => Math.round(v * 100) + '%', help: 'How clearly the labels stand out from the picture.' },
+  { id: 'tuner', label: 'Suggest the tuner', def: true, toggle: true, help: 'Shows a small button when you hold one clear note.' },
+  { id: 'a4', label: 'Tuning of A4', def: 440, range: [415, 466, 1], show: (v) => v + ' Hz', help: 'The pitch that all notes are measured from. 440 Hz is the standard.' },
 
   { group: 'Graph' },
-  { id: 'graphMs', label: 'Averaging', def: 100, notches: true, options: AVERAGING, note: 'Press and hold the graph to get here',
-    more: 'Lays a calm line over the graph: the average of the last moments. The raw sound stays visible underneath.' },
-  { id: 'holds', label: 'Held levels', def: '10,30,180,600', many: HOLDS, note: 'Longer is fainter',
-    more: 'Lines at the loudest level of the last seconds or minutes, from the raw sound. Switch on as many as you like. Ever keeps the highest until you reset it. Looking back is limited by Look back, below.' },
-  { id: 'holdCalm', label: 'Longer is calmer', def: true, toggle: true, note: 'Averages longer held levels more',
-    more: 'Off, a held level shows every short peak. On, the sound is averaged before its loudest is kept: 0.1 s for the line of 3 seconds, up to 10 s for the line of 10 minutes.' },
+  { id: 'graphMs', label: 'Averaging', def: 100, notches: true, options: AVERAGING, help: 'Adds a calm line: the average over this time. The raw line stays visible. Hold the graph to get here.' },
+  { id: 'holds', label: 'Peak hold', def: '10,30,180,600', many: HOLDS, help: 'Lines at the loudest level of the last seconds or minutes. Longer is fainter. Ever holds until you reset it.' },
+  { id: 'holdCalm', label: 'Calmer long holds', def: true, toggle: true, help: 'Long peak hold lines follow the average, so one short click does not move them.' },
 
   { group: 'Recording' },
-  { id: 'format', label: 'Save as', def: 'mp3', options: [['mp3', 'MP3'], ['wav-png', 'WAV + PNG'], ['wav-jpg', 'WAV + JPG']], note: 'MP3 is small, with the picture as album art' },
-  { id: 'history', label: 'Look back', def: 10, notches: true, options: [[2, '2 min'], [5, '5 min'], [10, '10 min'], [20, '20 min']],
-    note: (s, r, bins) => t('Up to about {0} MB of memory', Math.round(s.history * 60 * (2 * r + bins * 1000 / s.interval) / 1e6)) },
-
-  { group: 'Language' },
-  { id: 'language', label: 'Language', def: 'auto', own: true, options: [['auto', 'Automatic'], ['en', 'English'], ['nl', 'Nederlands']], note: 'As your browser, or your own choice' },
+  { id: 'format', label: 'File type', def: 'mp3', options: [['mp3', 'MP3'], ['wav-png', 'WAV + PNG'], ['wav-jpg', 'WAV + JPG']], help: 'MP3 is small, with the waterfall as its cover. WAV keeps all quality, with the picture beside it.' },
+  { id: 'history', label: 'Look back', def: 10, notches: true, options: [[2, '2 min'], [5, '5 min'], [10, '10 min'], [20, '20 min']], help: 'How far back you can scroll.',
+    now: (s, r, bins) => t('Uses up to about {0} MB of memory.', Math.round(s.history * 60 * (2 * r + bins * 1000 / s.interval) / 1e6)) },
 
   { group: 'Analysis' },
   { id: 'fftSize', label: 'FFT size', def: 2048, notches: true, options: [[256, '256'], [512, '512'], [1024, '1024'], [2048, '2048'], [4096, '4096'], [8192, '8192']], analysis: true,
-    note: (s, r) => t('Treble: {0} steps, {1}', hz(r / s.fftSize), ms(s.fftSize / r * 1000)),
-    more: 'Samples in each look at the sound. Larger gives finer frequency detail and blurrier timing. Each step slightly more than doubles the work.' },
+    help: 'How much sound is measured at a time. Larger tells pitches apart better, smaller reacts faster. Each step doubles the work.',
+    now: (s, r) => t('Treble: steps of {0}, in {1}.', hz(r / s.fftSize), ms(s.fftSize / r * 1000)) },
   { id: 'decimations', label: 'Decimations', def: 4, notches: true, options: [[0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], analysis: true,
-    note: (s, r) => { const b = r / Math.pow(2, s.decimations) / s.fftSize; return t('Bass: {0} steps, {1}', hz(b), ms(1000 / b)); },
-    more: 'Extra looks at half the sampling rate, a quarter, and so on. More gives finer bass that reacts more slowly. Each adds one FFT per update.' },
+    help: 'Extra measurements for the bass. More shows finer bass that reacts more slowly. Each adds a little work.',
+    now: (s, r) => { const b = r / Math.pow(2, s.decimations) / s.fftSize; return t('Bass: steps of {0}, in {1}.', hz(b), ms(1000 / b)); } },
   { id: 'window', label: 'Window', def: 'flat-top', options: [['blackman-harris', 'Blackman-Harris'], ['hann', 'Hann'], ['hamming', 'Hamming'], ['blackman', 'Blackman'], ['flat-top', 'Flat top'], ['rectangular', 'Rectangular']], analysis: true,
-    note: 'How a slice fades', more: 'Blackman-Harris separates loud from quiet, Hann draws thinner lines, flat top reads levels most steadily. All cost the same.' },
+    help: 'Flat top reads levels best, Blackman-Harris separates loud from quiet, Hann draws thinner lines. All take the same work.' },
   { id: 'interval', label: 'Interval', def: 20, notches: true, options: [[10, '10 ms'], [15, '15 ms'], [20, '20 ms'], [30, '30 ms'], [50, '50 ms'], [100, '100 ms']], analysis: true,
-    note: (s) => t('{0} looks per second', Math.round(1000 / s.interval)), more: 'Time between two looks. Longer is coarser and saves battery. No sound is skipped, whatever you choose.' },
+    help: 'Time between two measurements. Longer is coarser and saves battery.', now: (s) => t('{0} times per second.', Math.round(1000 / s.interval)) },
 
   // Set by touching the picture, or elsewhere.
   { id: 'span', def: 20.2, hidden: true, limits: [3, 120] },
@@ -131,6 +119,14 @@ export function change(values) {
   changed.forEach((k) => { settings[k] = values[k]; });
   try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch (e) { /* not kept, still applied */ }
   listeners.forEach((f) => f(changed));
+}
+
+// The value of a setting in words.
+export function valueOf(d) {
+  const v = settings[d.id], all = d.options || d.many;
+  if (d.toggle) return v ? t('on') : t('off');
+  if (all) return all.filter((o) => (d.many ? v.split(',').indexOf(o[0]) >= 0 : o[0] === v)).map((o) => t(o[1])).join(', ') || t('off');
+  return d.show(v);
 }
 
 export function onChange(f) { listeners.push(f); }
