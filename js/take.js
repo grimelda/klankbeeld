@@ -52,6 +52,7 @@ export class Take {
     this.segs = [];
     this.marks = [];
     this.markIndex = {};
+    this.song = [];        // each change of chord or tempo: { kind: 'chord' | 'tempo', t, value }
     this.bookmarks = [];
     this.ranges = [];      // marked on the waterfall: { t0, t1, open }
     this.pcm = [];         // Int16Array pieces of PCM_CHUNK samples
@@ -117,6 +118,8 @@ export class Take {
   /* ----- rows ----- */
 
   begin(id, t0, config) {
+    // Listening starts afresh, so what went before ends here.
+    ['chord', 'tempo'].forEach((kind) => { if (this.songAt(kind, t0)) this.song.push({ kind: kind, t: t0, value: 0 }); });
     this.segs.push({
       id: id, window: config.window, t0: t0, dt: config.hop / config.rate, layout: KB.makeLayout(config.rate, config.fftSize, config.decimations),
       noise: KB.noiseBandwidth(config.window), chunks: [], peaks: [], first: 0, count: 0, markShift: 0
@@ -137,6 +140,7 @@ export class Take {
     }
     for (let i = 0; i < m.peaks.length; i++) s.peaks.push(m.peaks[i]);
     for (let i = 0; i < m.marks.length; i += 8) this.mark(s, m.marks, i);
+    (m.song || []).forEach((x) => { this.song.push({ kind: x.kind, t: Math.max(s.t0, x.t + s.markShift), value: x.value }); });
     return true;
   }
 
@@ -149,7 +153,16 @@ export class Take {
       m = this.markIndex[key] = { key: key, seg: s.id, id: a[i], t: t, open: false };
       this.marks.push(m);
     }
-    m.t = t; m.f = a[i + 1]; m.db = a[i + 2]; m.held = !!a[i + 3]; m.root = a[i + 4]; m.n = a[i + 5];
+    m.t = t; m.f = a[i + 1]; m.db = a[i + 2]; m.held = !!a[i + 3]; m.n = a[i + 5];
+    // From music.js: a note out of a mix, from when it sounds, and whether it lasts.
+    m.mix = a[i + 6] === 1;
+    if (m.mix) { m.from = a[i + 4] + s.markShift; m.long = a[i + 3] === 2; } else m.root = a[i + 4];
+  }
+
+  // The chord or tempo at time t, or nothing.
+  songAt(kind, t) {
+    for (let i = this.song.length - 1; i >= 0; i--) if (this.song[i].kind === kind && this.song[i].t <= t) return this.song[i].value;
+    return 0;
   }
 
   get end() {
@@ -200,9 +213,13 @@ export class Take {
         s.first += ROW_CHUNK;
       }
     }
-    let n = 0;
-    while (n < this.marks.length && this.marks[n].t < t) delete this.markIndex[this.marks[n++].key];
-    if (n) this.marks.splice(0, n);
+    this.dropMarks((m) => m.t < t);
+    // The chord that sounded then goes on.
+    ['chord', 'tempo'].forEach((kind) => {
+      const old = this.song.filter((x) => x.kind === kind && x.t < t), last = old.pop();
+      this.song = this.song.filter((x) => old.indexOf(x) < 0);
+      if (last) last.t = t;
+    });
   }
 
   // Drop the analysis from time t on, so it can be redone with other settings.
@@ -214,19 +231,23 @@ export class Take {
       s.peaks.length = Math.min(s.peaks.length, s.count - s.first);
       if (s.count === s.first) this.segs.pop();
     }
+    this.dropMarks((m) => m.t >= t);
+    this.song = this.song.filter((x) => x.t < t);
+    this.version++;
+  }
+  dropMarks(old) {
     this.marks = this.marks.filter((m) => {
-      if (m.t < t) return true;
+      if (!old(m)) return true;
       delete this.markIndex[m.key];
       return false;
     });
-    this.version++;
   }
 
   // Puts analysis that was redone elsewhere, on the same clock, in place of the old
   // from t0 on. The rows that came in meanwhile, in the last segment, are added to it,
   // so that what is remembered over a longer time goes on without a break.
   replace(t0, redone) {
-    const now = this.segs[this.segs.length - 1], s = redone.segs[0], marks = this.marks.filter((m) => m.t >= now.t0), bins = s.layout.bins;
+    const now = this.segs[this.segs.length - 1], s = redone.segs[0], marks = this.marks.filter((m) => m.t >= now.t0), song = this.song.filter((x) => x.t >= now.t0), bins = s.layout.bins;
     for (let i = now.first; i < now.count; i++) {
       const slot = Math.floor(s.count / ROW_CHUNK), r = Take.row(now, i);
       if (!s.chunks[slot]) s.chunks[slot] = new Uint8Array(ROW_CHUNK * bins);
@@ -240,6 +261,7 @@ export class Take {
     this.segs.push(s);
     this.marks = this.marks.concat(redone.marks.filter((m) => m.t < now.t0), marks);
     this.marks.forEach((m) => { this.markIndex[m.key] = m; });
+    this.song = this.song.concat(redone.song.filter((x) => x.t < now.t0), song);
   }
 
   // A copy of a stretch of time that lives on when this take forgets it.
@@ -270,7 +292,9 @@ export class Take {
       }
       out.segs.push(n);
     });
-    out.marks = this.marks.filter((m) => m.t >= t0 && m.t <= t1).map((m) => Object.assign({}, m, { t: m.t - t0 }));
+    out.marks = this.marks.filter((m) => m.t >= t0 && (m.long ? m.from : m.t) <= t1).map((m) => Object.assign({}, m, { t: Math.min(m.t, t1) - t0 }, m.mix ? { from: m.from - t0 } : null));
+    ['chord', 'tempo'].forEach((kind) => { const v = this.songAt(kind, t0); if (v) out.song.push({ kind: kind, t: 0, value: v }); });
+    this.song.forEach((x) => { if (x.t > t0 && x.t <= t1) out.song.push(Object.assign({}, x, { t: x.t - t0 })); });
     out.duration = out.length / out.rate;
     return out;
   }

@@ -26,6 +26,11 @@ Everything stays on your device.
   bend into a note counts as the note it became. The cents are raised beside it, in amber
   with a + for sharp and in blue with a − for flat. Whistling is followed too. Hold one
   clear note and a small button offers the tuner.
+- **Drones and bass** in busy music are heard as well. A note that goes on keeps its name at the
+  front of the waterfall for as long as it sounds.
+- **Chords** are named along the time axis where they begin, and the **tempo** stands at the
+  front once there is a steady beat. When it is not sure, it shows nothing. Both are a first try:
+  dense music still goes wrong at times. Each has a switch in the settings.
 - **Tuner** in a popup over the end of the waterfall; drag it anywhere, and resize it at its
   edges. A double click on the small grip puts it back. The dial shows one
   note, with a scope of the sound itself behind it. The scope zooms in on one wave of the note
@@ -111,6 +116,7 @@ Meant for current Chrome, Edge, Firefox and Safari, and for Safari from iOS 13.
 | `js/i18n.js` | The Dutch texts |
 | `js/edition.js` | Klankbeeld or Soundfall, and the Pro look |
 | `js/stage.js` | The main picture and its gestures |
+| `js/music.js` | Lasting notes, chords and tempo in busy music. Knows nothing of the browser either |
 | `js/tuner.js`, `js/chroma.js`, `js/scope.js` | The tuner, how it hears several notes at once, and its scope |
 | `js/files.js`, `js/encode-worker.js` | WAV, MP3, album art and file names |
 | `js/settings.js` | Every setting with its explanation |

@@ -212,6 +212,8 @@
     }
   }
 
+  KB.Halver = Halver;
+
   /* ---------- Layout: which FFT bin sits where in a stored row ---------- */
 
   /*
@@ -586,6 +588,7 @@
         // The last few looks decide, because the spectrum is slower to show a new note.
         k.vouched += ((has(1) || has(2) && has(3) && has(5) && has(7) ? 1 : 0) - k.vouched) / Math.min(k.looks + 1, 6);
         k.real = k.vouched > 0.3;
+        if (k.real && k.held) this.alone = t;
       }
       return k && t - k.last <= 0.1 ? k : null;
     }

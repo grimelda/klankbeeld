@@ -1,7 +1,7 @@
 /* Every setting, its explanation, and where it is kept between visits. */
 import { t, PLAY } from './i18n.js';
 
-export const VERSION = '2.0'; // the same as in package.json and sw.js; a test checks it
+export const VERSION = '2.1'; // the same as in package.json and sw.js; a test checks it
 
 const hz = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' Hz';
 const ms = (v) => (v >= 1000 ? (v / 1000).toFixed(1) + ' s' : Math.round(v) + ' ms');
@@ -22,7 +22,7 @@ export const DEFS = [
   { id: 'awake', label: 'Keep the screen on', def: true, toggle: true, own: true, help: 'The screen stays on while Klankbeeld listens or plays.',
     now: () => (navigator.wakeLock ? '' : t('This browser cannot do that.')) },
   { id: 'language', label: 'Language', def: 'auto', own: true, options: [['auto', 'Automatic'], ['en', 'English'], ['nl', 'Nederlands']], help: 'Automatic follows your browser.' },
-  { id: 'pro', label: 'Pro look', def: false, toggle: true, own: true, hidden: PLAY, help: 'A finer finish for the menus.' },
+  { id: 'pro', label: 'Pro look', def: false, toggle: true, own: true, hidden: PLAY, help: 'A finer finish for the menus. Financial support encourages active development. Feature ideas and feedback are welcome on GitHub!' },
 
   { group: 'Input' },
 
@@ -38,7 +38,9 @@ export const DEFS = [
   { group: 'Labels' },
   { id: 'hums', label: 'Peaks on the waterfall', def: true, toggle: true, help: 'Marks what stays, at the end of the waterfall: | a steady tone, ∧ a broad peak, ∨ a trough. Hold its button on the picture for a list with gain and Q.' },
   { id: 'steady', label: 'Peaks on the graph', def: true, toggle: true, help: 'The same marks on the graph, with the Q to dial in on an equalizer. Fainter is less certain.' },
-  { id: 'notes', label: 'Notes on the waterfall', def: true, toggle: true, help: 'Names each note, and how far it is out of tune.' },
+  { id: 'notes', label: 'Notes on the waterfall', def: true, toggle: true, help: 'Names each note, and how far it is out of tune. A note that goes on keeps its name at the front of the waterfall.' },
+  { id: 'chords', label: 'Chords', def: true, toggle: true, help: 'Names the chord that the notes form together, along the time axis. It takes about a second, and shows nothing when it is not sure.' },
+  { id: 'tempo', label: 'Tempo', def: true, toggle: true, help: 'Beats per minute, at the front of the waterfall. It needs about five seconds of a steady beat.' },
   { id: 'graphNotes', label: 'Notes on the graph', def: true, toggle: true, help: 'Adds the note to the frequency.' },
   { id: 'strength', label: 'Label brightness', def: 0.5, range: [0.2, 1, 0.05], show: (v) => Math.round(v * 100) + '%', help: 'How clearly the labels stand out from the picture.' },
   { id: 'tuner', label: 'Suggest the tuner', def: true, toggle: true, help: 'Shows a small button when you hold one clear note.' },

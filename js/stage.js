@@ -23,6 +23,7 @@ const HUM_SECONDS = [20, 120];   // steady tones: the time on screen, within the
 const CLEAR = 13;                // pixels between the graph and a label above it
 const CHIP = { w: 130, h: 30 }; // the button at the top of an upright graph, when it is there
 const LEAD = 24;                  // length of the line from a mark to its number
+const LASTS = 3;                  // seconds after which a note is a drone
 const CORNER = { w: 288, h: 52 }; // the buttons at the bottom right of a wide screen
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
 
@@ -300,6 +301,7 @@ export class Stage {
     ctx.beginPath(); ctx.rect(0, this.wfTop, this.W, this.wfH); ctx.clip();
     this.drawTimes(ctx);
     this.drawBreaks(ctx);
+    this.drawSong(ctx);
     if (S.notes) this.drawNotes(ctx);
     if (S.hums) this.drawHums(ctx);
     this.drawSelection(ctx);
@@ -774,17 +776,63 @@ export class Stage {
     });
   }
 
+  // The chords stand along the time axis, each where it begins, and the tempo at the front.
+  drawSong(ctx) {
+    const song = this.take.song, side = this.side, a = Math.min(1, S.strength * 1.6), from = this.timeAt(this.H), known = this.take.end - 1.2;
+    ctx.textBaseline = 'middle';
+    if (S.chords) {
+      // Shorter than half a second is not meant; around that the same chord goes on.
+      const list = [];
+      song.filter((x) => x.kind === 'chord' && x.t <= this.t).forEach((x, i, all) => {
+        const end = i + 1 < all.length ? all[i + 1].t : Math.min(this.t, known), last = list[list.length - 1];
+        if (end - x.t < 0.5) return;
+        if (last && last.value === x.value && x.t - last.end < 0.6) last.end = end; else list.push({ value: x.value, t: x.t, end: end });
+      });
+      list.forEach((x, i) => {
+        const end = x.end;
+        if (!x.value || end < from) return;
+        ctx.font = '600 13px ' + FONT;
+        const w = ctx.measureText(x.value).width, long = side ? w : 14, v = this.yOf(x.t), next = i + 1 < list.length ? this.yOf(end) : this.wfTop;
+        // It reads from where it begins, and stays in sight as long as it sounds.
+        const at = Math.max(next + long + 5, Math.min(v - 4, this.H - 6 - (side ? 0 : this.covered)));
+        if (at > v + 3 && i + 1 < list.length) return;
+        ctx.fillStyle = `rgba(${this.ink},${a * 0.6})`;
+        ctx.fillRect(side ? 24 : 34, Math.round(v), 14, 1);
+        const p = this.spot(side ? 31 : 40, side ? at : at - 7);
+        this.flat(ctx);
+        ctx.textAlign = side ? 'right' : 'left';
+        this.text(ctx, x.value, p.x, p.y, a, 600, 13);
+        this.turned(ctx);
+      });
+    }
+    const bpm = S.tempo && this.take.songAt('tempo', this.t);
+    if (bpm) {
+      const p = side ? this.spot(this.W - 14, this.wfTop + 8) : this.spot(this.W - 8, this.wfTop + 14);
+      this.flat(ctx);
+      ctx.textAlign = side ? 'left' : 'right';
+      this.text(ctx, bpm + ' BPM', p.x, p.y, a, 600, 12);
+      this.turned(ctx);
+    }
+  }
+
   // Beside the later part of each note, where it has settled. Overtones stay unlabelled.
+  // The name of a drone stays at the front for as long as it sounds.
   drawNotes(ctx) {
-    const from = this.timeAt(this.H), marks = this.take.marks, boxes = [], list = [];
+    const from = this.timeAt(this.H), marks = this.take.marks, boxes = [], list = [], drones = [];
     for (let i = marks.length - 1; i >= 0; i--) {
       const m = marks[i];
-      if (m.t <= this.t && m.t >= from && m.n === 1 && m.f < 8500) list.push(m);
+      if (m.t < from || m.n !== 1 || m.f > 8500) continue;
+      // Mains hum lies between two notes; for that the frequency says enough.
+      if (m.long) { if (this.t - m.from >= LASTS && Math.abs(KB.note(m.f, S.a4).cents) <= 30) drones.push(m); } else if (m.t <= this.t) list.push(m);
     }
+    const near = (m, o) => Math.abs(Math.log2(m.f / o.f)) < 0.06;
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-    list.sort((a, b) => a.t - b.t).forEach((m) => {
+    drones.sort((a, b) => a.f - b.f).concat(list.sort((a, b) => !!a.mix - !!b.mix || a.t - b.t)).forEach((m) => {
       const u = xAt(this.view, m.f) * this.W;
-      if (u < 0 || u > this.W || this.isHum(m.f, m.db)) return;
+      if (u < 0 || u > this.W) return;
+      if (m.long && m.t > this.t - 1.2) { this.nameDrone(ctx, m, u, boxes); return; }
+      // Named already, by the quick tracker or as a drone.
+      if (!m.long && (m.mix ? list.some((o) => !o.mix && near(m, o) && o.t > m.from - 0.3 && o.t < m.t + 1) : this.isHum(m.f, m.db)) || !m.long && drones.some((o) => near(m, o) && m.t > o.from && m.t < o.t + 1)) return;
       // While a note sounds its mark moves along; glide with it.
       m.at = m.at === undefined || Math.abs(m.t - m.at) > 1 ? m.t : m.at + (m.t - m.at) * Math.min(1, this.dt * 8);
       const p = this.spot(u, this.yOf(m.at)), n = KB.note(m.f, S.a4), w = this.noteText(ctx, n, 0, 0, 0, 13);
@@ -802,6 +850,17 @@ export class Stage {
       this.noteText(ctx, n, left, box[1] + 9, Math.min(1, S.strength * 1.4), 13, true);
       this.turned(ctx);
     });
+  }
+
+  // At the front of the waterfall, beside its line.
+  nameDrone(ctx, m, u, boxes) {
+    const n = KB.note(m.f, S.a4), w = this.noteText(ctx, n, 0, 0, 0, 14), p = this.spot(u, this.wfTop + (this.side ? 8 : 14));
+    const x = this.side ? p.x : p.x + 9 + w > this.W ? p.x - 9 - w : p.x + 9, y = this.side ? Math.max(10, p.y - 13) : p.y, box = [x - 3, y - 9, x + w + 3, y + 9];
+    if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return;
+    boxes.push(box);
+    this.flat(ctx);
+    this.noteText(ctx, n, x, y, Math.min(1, S.strength * 1.7), 14, true);
+    this.turned(ctx);
   }
 
   // Bookmarked ranges: they belong to their moment and roll along with it.
