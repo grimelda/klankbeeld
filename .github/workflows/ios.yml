@@ -16,6 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Start a simulated iPhone, meanwhile
+        run: |
+          phone=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          echo "phone=$phone" >> "$GITHUB_ENV"
+          xcrun simctl boot "$phone"
+
       - name: Build for the simulator and for a phone
         run: |
           cd ios
@@ -29,8 +35,7 @@ jobs:
       - name: Open a sound in it
         run: |
           id=io.github.grimelda.klankbeeld
-          phone=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
-          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl bootstatus "$phone" -b > /dev/null
           xcrun simctl install "$phone" "$RUNNER_TEMP/try/Build/Products/Debug-iphonesimulator/Klankbeeld.app"
           xcrun simctl privacy "$phone" grant microphone "$id"
           SIMCTL_CHILD_CHECK="$(cat ios/check.js)" xcrun simctl launch --console "$phone" "$id" > "$RUNNER_TEMP/log" 2>&1 &

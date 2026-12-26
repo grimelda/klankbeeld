@@ -32,11 +32,12 @@ Everything stays on your device.
   and draws it where the needle points: in the middle when it is in tune. It runs the way the
   waterfall does, and so the dial lies on its side on a wide screen. *Twelve notes* is a
   waterfall of all sound with the octaves on top of each other, on a strip for each note, drawn
-  as it was measured, and a single voice lights up a little at its pitch. Each note gets its cents, so several strings can be tuned at once. Point
-  at a strip, or tap it, for more contrast. The tuner button goes from the dial to the twelve
+  as it was measured but a little darker, so that every note it hears stands out, thin and in the same
+  colours. Each note gets its cents, so several strings can be tuned at once. Point at a strip, or tap it, for more contrast. The tuner button goes from the dial to the twelve
   notes to off; A4 is set at the bottom left. It opens again the way you left it.
 - **Only the waterfall**: the eye hides the rest. A tuner that is on stays, and a few
   buttons show for a moment when you move the mouse or tap.
+- **The screen stays on** while it listens or plays; a switch in the settings turns that off.
 - **Input gain**: fixed, per microphone and browser, because one browser hands over the same
   microphone much softer than another. The line at the top shows it.
 - **English and Dutch**, under Settings.
@@ -59,6 +60,10 @@ Everything stays on your device.
 - **Soundfall** is the same app for Google Play, under its international name.
 
 Both are built from this repository: see [android](android/README.md).
+
+## On iPhone and iPad
+
+Open the page in Safari, then Share, Add to Home Screen. An app is being prepared: see [ios](ios/README.md).
 
 ## Touch and keys
 

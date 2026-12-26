@@ -1161,10 +1161,11 @@ function settingsText() {
     screen: { width: innerWidth, height: innerHeight, scale: window.devicePixelRatio }, sound: { rate: info().rate }, browser: navigator.userAgent }, null, 2);
 }
 function saveSettings() { download(new Blob([settingsText()], { type: 'application/json' }), fileName(new Date(), 'settings') + '.json'); }
+function copy(text, done, failed) {
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast(done), failed); else failed();
+}
 function copySettings() {
-  const failed = () => { saveSettings(); toast(t('Copying is not allowed here, so it was saved as a file'), 3500); };
-  if (!navigator.clipboard) { failed(); return; }
-  navigator.clipboard.writeText(settingsText()).then(() => toast(t('Settings copied. Paste them anywhere.')), failed);
+  copy(settingsText(), t('Settings copied. Paste them anywhere.'), () => { saveSettings(); toast(t('Copying is not allowed here, so it was saved as a file'), 3500); });
 }
 async function loadSettings(f) {
   try {
@@ -1185,10 +1186,8 @@ function humSheet() {
   body.appendChild(el('p', {}, [list.length ? t('Tones that are always there, broad peaks and troughs, in the sound now on screen. A higher Q is narrower.') : t('None found yet. It takes about ten seconds of sound.')]));
   if (list.length) {
     body.appendChild(el('table', { class: 'tones' }, [el('tr', {}, ['', 'Hz', t('Note') + ' / Q', t('Stands out')].map((s) => el('th', {}, [s])))].concat(list.map((h) => el('tr', {}, cells(h).map((s) => el('td', {}, [s])))))));
-    body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: () => {
-      const no = () => toast(t('Copying is not allowed here'));
-      if (!navigator.clipboard) no(); else navigator.clipboard.writeText(list.map((h) => cells(h).join('\t')).join('\n')).then(() => toast(t('List copied')), no);
-    } }, [t('Copy list')])]));
+    body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button',
+      onclick: () => copy(list.map((h) => cells(h).join('\t')).join('\n'), t('List copied'), () => toast(t('Copying is not allowed here'))) }, [t('Copy list')])]));
   }
   openSheet(t('Peaks and troughs'), body, { low: true });
 }

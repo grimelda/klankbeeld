@@ -2,9 +2,13 @@
  * Run in the page by the iOS build, on a simulated phone: does the web view offer what the page
  * needs, and does a sound come out as a waterfall? Returns one line; "ok" is what the build looks for.
  */
-const wait = (ms) => new Promise((r) => setTimeout(r, ms)), app = window.klankbeeld, wrong = [];
+const wait = (ms) => new Promise((r) => setTimeout(r, ms)), wrong = [];
 window.addEventListener('error', (e) => wrong.push(e.message));
 window.addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason)));
+
+// Says why, when the page did not start.
+if (!window.klankbeeld) await import(new URL('js/main.js', location.href)).catch((e) => { throw new Error('the page did not start: ' + e + ' ' + (e.stack || '')); });
+const app = window.klankbeeld;
 
 const microphone = await Promise.race([wait(8000).then(() => 'no answer'), navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => 'yes, ' + s.getAudioTracks()[0].label, (e) => e.name)]);
 
