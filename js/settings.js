@@ -36,15 +36,15 @@ export const DEFS = [
   { id: 'pro', label: 'Pro look', def: false, toggle: true, own: true, hidden: PLAY, note: 'A finer finish for the menus' },
 
   { group: 'Labels' },
-  { id: 'hums', label: 'What stays, on the waterfall', def: true, toggle: true, note: 'Steady tones, peaks and troughs, at its end',
+  { id: 'hums', label: 'Peaks and troughs on the waterfall', def: true, toggle: true, note: 'Steady tones, peaks and troughs, at its end',
     more: 'A line marks a tone that never stops, such as mains hum, a fan or a transformer. A ∧ marks a broad peak, a ∨ a trough. Tones are looked for in the quiet moments of the sound on screen, at least the last 20 seconds. Hold the button in the corner for a list with the Q and gain of each.' },
-  { id: 'steady', label: 'What stays, on the graph', def: true, toggle: true, note: 'The same finds, at their place on the line',
+  { id: 'steady', label: 'Peaks and troughs on the graph', def: true, toggle: true, note: 'The same finds, at their place on the line',
     more: 'Splits the average of the last 20 seconds into the bands of a parametric equalizer. The small number is the Q to dial in: higher is narrower. Three to eight are shown, the clearest first; a fainter label is less certain. Point at one for its gain.' },
   { id: 'notes', label: 'Notes on the waterfall', def: true, toggle: true, note: 'Named for the pitch it settles on' },
   { id: 'graphNotes', label: 'Notes on the graph', def: true, toggle: true, note: 'Beside the frequency' },
   { id: 'tuner', label: 'Offer the tuner', def: true, toggle: true, note: 'A small button when you hold one clear note' },
   { id: 'strength', label: 'Label strength', def: 0.5, range: [0.2, 1, 0.05], show: (v) => Math.round(v * 100) + '%', note: 'How visible they are' },
-  { id: 'a4', label: 'A4', def: 440, range: [415, 466, 0.5], show: (v) => v + ' Hz', note: 'Reference pitch' },
+  { id: 'a4', label: 'A4', def: 440, range: [415, 466, 1], show: (v) => v + ' Hz', note: 'Reference pitch' },
 
   { group: 'Graph' },
   { id: 'graphMs', label: 'Averaging', def: 100, notches: true, options: AVERAGING, note: 'Press and hold the graph to get here',
@@ -130,6 +130,7 @@ try {
   if (kept && kept.held === 'off' && kept.holds === undefined) kept.holds = '';
   // From version 1.0 only take over what still means the same.
   Object.assign(settings, kept ? accept(kept) : accept({ palette: old.palette === 'deep-water' ? undefined : old.palette, device: old.device, sink: old.sink, format: old.format, a4: old.a4, graphSize: old.graphSize }));
+  settings.a4 = Math.round(settings.a4); // it had halves before 2.0
 } catch (e) { /* private browsing: start with the defaults */ }
 
 export function change(values) {

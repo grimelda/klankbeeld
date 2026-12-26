@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 globalThis.self = globalThis;
-const { Chroma, findNotes, stress, NoteKeeper } = await import('../js/chroma.js');
+const { Chroma, findNotes, NoteKeeper } = await import('../js/chroma.js');
 
 const RATE = 48000;
 const pitch = (midi, cents) => 440 * Math.pow(2, (midi - 69 + (cents || 0) / 100) / 12);
@@ -105,17 +105,4 @@ test('without a note the scope shows the sound itself, and silence stays flat', 
   assert.ok(Math.max(...y) > 0.2 && Math.max(...y) <= 1);
   const flat = new Scope(300).update(1 / 60, { rate: RATE, read: (a, n) => new Float32Array(n) }, RATE, null);
   assert.ok(flat.every((v) => v === 0));
-});
-
-test('a found note gets brighter where it sounds, and silence stays dark', () => {
-  const f = pitch(57, 0), c = new Chroma(RATE);
-  c.hear((from, n) => Float32Array.from({ length: n }, (_, i) => 0.05 * Math.sin(2 * Math.PI * f * (from + i) / RATE) + 0.0005 * noise()), RATE * 2);
-  const all = c.fold(440), list = c.partials();
-  findNotes(list);
-  const s = stress(all, list, 0, 0, 440, null), at = Math.round(9.5 * 50);
-  assert.ok(Math.abs(s.db.indexOf(Math.max(...s.db)) - at) <= 3, 'at the same place');
-  assert.ok(s.db[at] > all[at] + 8);
-  const rest = (v) => v.slice(at + 80, at + 120).reduce((sum, x) => sum + x, 0) / 40;
-  assert.ok(s.db[at] - rest(s.db) > all[at] - rest(all), 'the rest stays behind');
-  assert.ok(stress(new Float32Array(600).fill(-150), [], 0, 0, 440, null).db.every((v) => v < -140));
 });

@@ -26,14 +26,14 @@ Everything stays on your device.
   bend into a note counts as the note it became. The cents are raised beside it, in amber
   with a + for sharp and in blue with a − for flat. Whistling is followed too. Hold one
   clear note and a small button offers the tuner.
-- **Tuner** in a popup over the far end of the waterfall; drag its edge to make it larger. The
-  dial shows one note, with a scope of the sound behind it. The scope zooms in on one wave of
-  the note and draws it where the needle points: in the middle when it is in tune. It runs
-  the way the waterfall does, and so the dial lies on its side on a wide screen.
-  *Twelve notes* is a waterfall of all sound with the octaves on top of each other, on a strip
-  for each note. Found notes are made a little brighter in it, and a voice that slides is
-  gathered into a line. Each note gets its cents, so several strings can be tuned at once.
-  One button goes from the dial to the twelve notes to off. The slider sets A4. It opens again the way you left it.
+- **Tuner** in a popup over the waterfall; drag its edge to make it larger. The dial shows one
+  note, with a scope of the sound itself behind it. The scope zooms in on one wave of the note
+  and draws it where the needle points: in the middle when it is in tune. It runs the way the
+  waterfall does, and so the dial lies on its side on a wide screen. *Twelve notes* is a
+  waterfall of all sound with the octaves on top of each other, on a strip for each note, drawn
+  as it was measured. Each note gets its cents, so several strings can be tuned at once. Point
+  at a strip, or tap it, for more contrast. The tuner button goes from the dial to the twelve
+  notes to off; A4 is set at the bottom left. It opens again the way you left it.
 - **Only the waterfall**: the eye hides the rest. A tuner that is on stays, and a few
   buttons show for a moment when you move the mouse or tap.
 - **Input gain**: fixed, per microphone and browser, because one browser hands over the same

@@ -17,8 +17,8 @@ export const NL = {
   'Drag to stretch time. Double-click to reset': 'Sleep om de tijd te rekken. Dubbelklik om te herstellen',
   'Drag to resize the response graph': 'Sleep om de grafiek groter of kleiner te maken',
   'Live': 'Live', 'Show only the waterfall': 'Toon alleen de waterval', 'Only the waterfall (H)': 'Alleen de waterval (H)',
-  'What stays: tap to show or hide steady tones, peaks and troughs, hold for the list': 'Wat blijft: tik om vaste tonen, pieken en dalen te tonen of te verbergen, houd vast voor de lijst',
-  'Drag to resize the tuner': 'Sleep om het stemapparaat groter of kleiner te maken', 'Dial': 'Wijzer', 'Reference pitch. Double-click for 440 Hz': 'Stemtoon. Dubbelklik voor 440 Hz', 'Twelve notes': 'Twaalf noten', 'Close the tuner': 'Stemapparaat sluiten',
+  'Peaks and troughs: tap to show or hide, hold for the list': 'Pieken en dalen: tik om te tonen of te verbergen, houd vast voor de lijst',
+  'Drag to resize the tuner': 'Sleep om het stemapparaat groter of kleiner te maken', 'Dial': 'Wijzer', 'Double-click for 440 Hz': 'Dubbelklik voor 440 Hz', 'Twelve notes': 'Twaalf noten', 'Close the tuner': 'Stemapparaat sluiten',
   'Play or sing a note': 'Speel of zing een noot', 'Open the tuner?': 'Stemapparaat openen?',
   'Bookmark: tap to start, tap again to end': 'Bladwijzer: tik om te beginnen, tik nog eens om te stoppen', 'Back to live': 'Terug naar live',
   'Note names on the waterfall': 'Nootnamen op de waterval', 'No note names on the waterfall': 'Geen nootnamen op de waterval',
@@ -79,7 +79,7 @@ export const NL = {
   'There is no treble at all in this sound, which points to a call-quality connection.': 'Dit geluid heeft helemaal geen hoge tonen. Dat wijst op een verbinding met telefoonkwaliteit.',
   'Test sounds': 'Testgeluiden', 'Test sounds (T)': 'Testgeluiden (T)', 'Volume': 'Volume', 'Pink': 'Roze', 'Brown': 'Bruin', 'White': 'Wit', 'Rain': 'Regen',
   'Input gain': 'Ingangsversterking', 'Fixed, per microphone and browser': 'Vast, per microfoon en browser', 'Too loud for this input gain. Lower it in the settings.': 'Te hard voor deze ingangsversterking. Zet hem lager bij de instellingen.',
-  'What stays, on the waterfall': 'Wat blijft, op de waterval', 'Steady tones, peaks and troughs, at its end': 'Vaste tonen, pieken en dalen, aan het einde', 'What stays, on the graph': 'Wat blijft, op de grafiek', 'The same finds, at their place on the line': 'Dezelfde vondsten, op hun plek op de lijn',
+  'Peaks and troughs on the waterfall': 'Pieken en dalen op de waterval', 'Steady tones, peaks and troughs, at its end': 'Vaste tonen, pieken en dalen, aan het einde', 'Peaks and troughs on the graph': 'Pieken en dalen op de grafiek', 'The same finds, at their place on the line': 'Dezelfde vondsten, op hun plek op de lijn',
   'playing': 'speelt', 'silent': 'stil', 'filtered': 'gefilterd', 'unfiltered': 'ongefilterd', 'unknown': 'onbekend',
   'Not listening': 'Luistert niet', 'In: {0}': 'In: {0}', 'Out: {0}. {1}': 'Uit: {0}. {1}', '{0}. Out: {1}': '{0}. Uit: {1}', 'In': 'In', 'Out': 'Uit',
   'Reading the file {0}. The microphone is off.': 'Leest het bestand {0}. De microfoon staat uit.', 'The microphone is off.': 'De microfoon staat uit.',
@@ -104,7 +104,7 @@ export const NL = {
   'Note': 'Noot', 'Stands out': 'Steekt uit', 'Copy list': 'Kopieer lijst', 'List copied': 'Lijst gekopieerd', 'Copying is not allowed here': 'Kopiëren mag hier niet',
   'Tones that are always there, broad peaks and troughs, in the sound now on screen. A higher Q is narrower.': 'Tonen die er steeds zijn, brede pieken en dalen, in het geluid dat nu in beeld is. Een hogere Q is smaller.',
   'None found yet. It takes about ten seconds of sound.': 'Nog geen gevonden. Er is ongeveer tien seconden geluid nodig.',
-  'Tone': 'Toon', 'Peak': 'Piek', 'Trough': 'Dal', 'What stays': 'Wat blijft', 'Shown: what stays': 'Zichtbaar: wat blijft', 'Hidden: what stays': 'Verborgen: wat blijft',
+  'Tone': 'Toon', 'Peak': 'Piek', 'Trough': 'Dal', 'Peaks and troughs': 'Pieken en dalen', 'Peaks and troughs shown': 'Pieken en dalen zichtbaar', 'Peaks and troughs hidden': 'Pieken en dalen verborgen',
   'Steady tone at {0}, {1}': 'Vaste toon op {0}, {1}', 'Trough at {0}, {1}, Q {2}': 'Dal op {0}, {1}, Q {2}', 'Peak at {0}, {1}, Q {2}': 'Piek op {0}, {1}, Q {2}',
 
   // audio.js
@@ -127,7 +127,7 @@ export const NL = {
   'The MP3 encoder could not start': 'De MP3-maker kon niet starten', 'The picture could not be made': 'De afbeelding kon niet worden gemaakt',
 
   // settings.js and ui.js
-  'Tuner': 'Stemapparaat', 'Tuner: {0}': 'Stemapparaat: {0}', 'Off': 'Uit', 'Offer the tuner': 'Stemapparaat aanbieden', 'A small button when you hold one clear note': 'Een knopje als je één duidelijke noot aanhoudt', 'Input': 'Ingang', 'What you heard so far stays': 'Wat al te zien is blijft staan',
+  'Tuner': 'Stemapparaat', 'Tuner: dial': 'Stemapparaat: wijzer', 'Tuner: twelve notes': 'Stemapparaat: twaalf noten', 'Dial tuner opened': 'Wijzer geopend', 'Twelve note tuner opened': 'Twaalf noten geopend', 'Tuner hidden': 'Stemapparaat verborgen', 'Offer the tuner': 'Stemapparaat aanbieden', 'A small button when you hold one clear note': 'Een knopje als je één duidelijke noot aanhoudt', 'Input': 'Ingang', 'What you heard so far stays': 'Wat al te zien is blijft staan',
   'Fit to this sound': 'Pas aan op dit geluid', 'too much work for this device': 'te veel werk voor dit apparaat', 'uses under 1% of one core': 'gebruikt minder dan 1% van één kern', 'uses {0}% of one core': 'gebruikt {0}% van één kern',
   'Share and reset': 'Delen en herstellen', 'Copy settings': 'Kopieer instellingen', 'Save as file': 'Bewaar als bestand', 'Load file': 'Laad bestand', 'Reset': 'Herstel',
   'All settings are back to normal': 'Alle instellingen staan weer op normaal', 'MP3s are made with LAME.': 'MP3’s worden gemaakt met LAME.',

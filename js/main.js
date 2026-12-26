@@ -983,7 +983,7 @@ function updateLabels() {
   $('notes').setAttribute('aria-pressed', String(S.notes));
   $('tune').classList.toggle('on', S.tunerOn);
   $('tune').setAttribute('aria-pressed', String(S.tunerOn));
-  $('tune').title = t('Tuner: {0}', S.tunerOn ? t(S.tunerView === 'notes' ? 'Twelve notes' : 'Dial') : t('Off'));
+  $('tune').title = S.tunerOn ? tunerKind() : t('Tuner');
   $('tune').setAttribute('aria-label', $('tune').title);
   $('hums').classList.toggle('on', S.hums);
   $('hums').setAttribute('aria-pressed', String(S.hums));
@@ -1036,27 +1036,45 @@ function applyPalette() {
 
 const tuner = new Tuner($('tuner-picture'), stage);
 
-function openTuner(open) {
+// Over the waterfall, in the middle of the room that the other things leave.
+const tunerPitch = $('tuner-pitch').querySelector('input'), pitchDef = DEFS.find((d) => d.id === 'a4');
+['min', 'max', 'step'].forEach((k, i) => { tunerPitch[k] = pitchDef.range[i]; });
+const tunerKind = () => (S.tunerView === 'notes' ? t('Tuner: twelve notes') : t('Tuner: dial'));
+function placeTuner() {
+  const box = $('tuner'), side = stage.side, style = box.style, low = S.clean ? 14 : side ? 62 : 14;
+  if (box.hidden === S.tunerOn) tuner.reset();
+  box.hidden = !S.tunerOn;
+  document.body.classList.toggle('tuning', S.tunerOn);
+  let long = Math.round(S.tunerPart * (stage.H || 0));
+  if (side) {
+    long = Math.min(long, stage.wfH - 36);
+    Object.assign(style, { left: stage.wfTop + (stage.wfH - long) / 2 + 'px', right: 'auto', width: long + 'px', top: '18px', height: 'auto' });
+  } else {
+    // Held upright the buttons have a column at the right.
+    const small = stage.W < 600, edge = Math.max(66, stage.W * 0.09);
+    Object.assign(style, { left: (small ? 12 : edge) + 'px', right: (small ? S.clean ? 12 : 56 : edge) + 'px', width: 'auto', top: 'auto', height: long + 'px' });
+  }
+  style.bottom = 'calc(' + low + 'px + ' + (S.clean ? 'var(--bottom)' : '0px') + ')';
+  document.body.style.setProperty('--tuner', long + low + 'px');
+  stage.covered = S.tunerOn && !side ? long + low : 0;
+  tunerPitch.value = S.a4;
+  $('tuner-pitch').querySelector('output').textContent = S.a4 + ' Hz';
+  $('tuner-a4').textContent = 'A4 = ' + S.a4;
+  $('tuner-kind').textContent = tunerKind();
+}
+function showPitch(open) {
+  $('tuner-pitch').hidden = !open;
+  $('tuner-a4').setAttribute('aria-expanded', String(open));
+}
+// What to say when the tuner opens, changes or goes.
+function setTuner(view) {
+  change(view ? { tunerOn: true, tunerView: view } : { tunerOn: false });
   offer.end = 0;
   offer.next = performance.now() + 120000; // it was just used, so it need not be offered
   offer.ignored = 0;
   $('offer').hidden = true;
-  change({ tunerOn: open });
-}
-
-// Over the far end of the waterfall. What has its place there moves aside.
-const tunerPitch = $('tuner-a4').querySelector('input'), pitchDef = DEFS.find((d) => d.id === 'a4');
-['min', 'max', 'step'].forEach((k, i) => { tunerPitch[k] = pitchDef.range[i]; });
-function placeTuner() {
-  const box = $('tuner'), long = Math.round(S.tunerPart * (stage.H || 0)), style = box.style;
-  if (box.hidden === S.tunerOn) tuner.reset();
-  box.hidden = !S.tunerOn;
-  document.body.classList.toggle('tuning', S.tunerOn);
-  style.width = stage.side ? long + 'px' : ''; style.height = stage.side ? '' : long + 'px';
-  document.body.style.setProperty('--tuner', long + 8 + 'px');
-  stage.covered = S.tunerOn ? long + 8 : 0;
-  tunerPitch.value = S.a4;
-  $('tuner-a4').querySelector('output').textContent = S.a4 + ' Hz';
+  showPitch(false);
+  toast(!view ? t('Tuner hidden') : view === 'notes' ? t('Twelve note tuner opened') : t('Dial tuner opened'), 1200);
 }
 
 // The sound that is on screen, for the tuner: what was heard, or the open file.
@@ -1167,7 +1185,7 @@ function humSheet() {
       if (!navigator.clipboard) no(); else navigator.clipboard.writeText(list.map((h) => cells(h).join('\t')).join('\n')).then(() => toast(t('List copied')), no);
     } }, [t('Copy list')])]));
   }
-  openSheet(t('What stays'), body, { low: true });
+  openSheet(t('Peaks and troughs'), body, { low: true });
 }
 
 function openPalettes() {
@@ -1241,19 +1259,21 @@ function toggleClean() {
   if (S.clean) toast(t('Move the mouse or tap to see the buttons'), 1800);
 }
 
-tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Shown: what stays') : t('Hidden: what stays'), 1200); }, humSheet);
+tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Peaks and troughs shown') : t('Peaks and troughs hidden'), 1200); }, humSheet);
 $('notes').addEventListener('click', () => { change({ notes: !S.notes }); toast(S.notes ? t('Note names on the waterfall') : t('No note names on the waterfall'), 1200); });
 // One button for all: the dial, the twelve notes, and off.
-$('tune').addEventListener('click', () => {
-  if (S.tunerOn && S.tunerView === 'notes') { openTuner(false); return; }
-  S.tunerOn ? change({ tunerView: 'notes' }) : change({ tunerView: 'dial', tunerOn: true });
-  offer.ignored = 0;
-  $('offer').hidden = true;
-});
-$('tuner-close').addEventListener('click', () => openTuner(false));
+$('tune').addEventListener('click', () => setTuner(!S.tunerOn ? 'dial' : S.tunerView === 'dial' ? 'notes' : ''));
+$('tuner-close').addEventListener('click', () => setTuner(''));
+$('tuner-kind').addEventListener('click', () => setTuner(S.tunerView === 'dial' ? 'notes' : 'dial'));
+$('tuner-a4').addEventListener('click', () => showPitch($('tuner-pitch').hidden));
 tunerPitch.addEventListener('input', () => change({ a4: +tunerPitch.value }));
-$('tuner-a4').addEventListener('dblclick', () => change({ a4: defaultOf('a4') }));
-$('offer').addEventListener('click', () => openTuner(true));
+$('tuner-pitch').addEventListener('dblclick', () => change({ a4: defaultOf('a4') }));
+window.addEventListener('pointerdown', (e) => { if (!$('tuner-pitch').contains(e.target) && e.target !== $('tuner-a4')) showPitch(false); }, true);
+// Pointing at a note, or tapping it, gives its strip more contrast.
+$('tuner-picture').addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') tuner.pick = tuner.laneAt(e.offsetX, e.offsetY); });
+$('tuner-picture').addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') tuner.pick = -1; });
+$('tuner-picture').addEventListener('click', (e) => { if (e.pointerType === 'mouse') return; const k = tuner.laneAt(e.offsetX, e.offsetY); tuner.pick = k === tuner.pick ? -1 : k; });
+$('offer').addEventListener('click', () => setTuner(S.tunerView));
 $('piece').addEventListener('click', () => {
   // Starts a bookmark at this moment; the next tap ends it.
   if (stage.openRange) stage.endRange();
@@ -1336,8 +1356,8 @@ handle($('axis-time'), {
   d.addEventListener('pointerdown', (e) => { from = S.tunerPart; d.setPointerCapture(e.pointerId); });
   d.addEventListener('pointermove', (e) => {
     if (!from) return;
-    const b = $('tuner').getBoundingClientRect(), all = $('stage').getBoundingClientRect(), part = stage.side ? (b.right - e.clientX) / all.width : (b.bottom - e.clientY) / all.height;
-    if (part < 0.12) { change({ tunerPart: from }); end(); openTuner(false); } else change({ tunerPart: Math.round(Math.min(0.9, Math.max(0.25, part)) * 1000) / 1000 });
+    const b = $('tuner').getBoundingClientRect(), all = $('stage').getBoundingClientRect(), part = stage.side ? Math.abs(b.left + b.right - 2 * e.clientX) / all.width : (b.bottom - e.clientY) / all.height;
+    if (part < 0.12) { change({ tunerPart: from }); end(); setTuner(''); } else change({ tunerPart: Math.round(Math.min(0.9, Math.max(0.25, part)) * 1000) / 1000 });
   });
   ['pointerup', 'pointercancel'].forEach((n) => d.addEventListener(n, end));
   d.addEventListener('keydown', (e) => {
