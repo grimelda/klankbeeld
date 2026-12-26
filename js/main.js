@@ -162,7 +162,7 @@ function startAnalysis(t0) {
 }
 
 function firstHint() {
-  if (S.seenHints >= 3) return;
+  if (S.seenHints >= 3 || S.clean) return; // only the waterfall: no axes to drag
   change({ seenHints: 3 });
   setTimeout(() => toast(t('Drag the axes to move and stretch them. Press and hold the waterfall to start a bookmark.'), 6000), 4000);
 }
@@ -215,6 +215,7 @@ onChange((ids) => {
   if (has('graph') || has('graphSize') || has('clean')) stage.layout();
   if (has('hums')) placeControls();
   if (['tunerOn', 'tunerView', 'tunerWide', 'tunerTall', 'a4'].some(has)) placeControls();
+  if (['clean', 'tunerOn', 'tunerView'].some(has)) nameView();
   if (has('scale') && stage.take) {
     const whole = stage.f0 <= stage.minFreq() + 21 && stage.f1 >= stage.maxFreq() * 0.99;
     if (whole) stage.resetRange(); else stage.setRange(stage.f0, stage.f1);
@@ -370,9 +371,10 @@ function toggleRecording() {
   recording = new Recording(liveTake.rate);
   recording.take = liveTake;
   recording.t0 = liveTake.length / liveTake.rate;
-  // The popup is there from the start and fills with the sound.
+  // The popup is there from the start and fills with the sound. With only the waterfall in
+  // sight it waits until the recording is done.
   recording.item = { kind: 'recording', rec: recording, started: recording.started, name: '', saved: false, live: true, thumb: el('canvas', { width: 560, height: 120 }) };
-  savePopup(recording.item);
+  if (!S.clean) savePopup(recording.item);
   updateLabels();
 }
 
@@ -1017,8 +1019,11 @@ function updateLabels() {
   $('tune').setAttribute('aria-label', $('tune').title);
   $('hums').classList.toggle('on', S.hums);
   $('hums').setAttribute('aria-pressed', String(S.hums));
-  $('record').classList.toggle('on', !!recording);
-  $('record').setAttribute('aria-label', recording ? t('Stop recording') : t('Record'));
+  ['record', 'take'].forEach((id) => {
+    $(id).classList.toggle('on', !!recording);
+    $(id).setAttribute('aria-label', recording ? t('Stop recording') : t('Record'));
+  });
+  if (!recording) $('take').lastChild.textContent = '';
   $('open').disabled = !!recording;
   $('graph').classList.toggle('on', S.graph);
   $('graph').setAttribute('aria-pressed', String(S.graph));
@@ -1243,6 +1248,7 @@ $('open').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; openFile(f); });
 $('settings-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) loadSettings(f); });
 $('record').addEventListener('click', toggleRecording);
+$('take').addEventListener('click', toggleRecording);
 // A sheet takes the place of the popup.
 new MutationObserver(() => { if (popup && sheetOpen()) popup.close(); }).observe($('sheet'), { attributes: true, attributeFilter: ['hidden'] });
 $('marks').addEventListener('click', librarySheet);
@@ -1303,6 +1309,22 @@ function toggleClean() {
   stage.resize();
   if (S.clean) toast(t('Move the mouse or tap to see the buttons'), 1800);
 }
+
+/*
+ * A link can open a view: #fullscreen, #tuner, #tuner-notes, or together, #fullscreen-tuner.
+ * The address follows what is on the screen, so it can be copied and sent as it is.
+ */
+function openView() {
+  const has = (word) => location.hash.toLowerCase().indexOf(word) > 0, full = has('fullscreen'), tune = has('tuner');
+  if (!full && !tune) return;
+  change({ clean: full, tunerOn: tune, tunerView: tune ? (has('notes') ? 'notes' : 'dial') : S.tunerView });
+  stage.resize();
+}
+function nameView() {
+  const name = [S.clean ? 'fullscreen' : '', S.tunerOn ? 'tuner' : '', S.tunerOn && S.tunerView === 'notes' ? 'notes' : ''].filter(Boolean).join('-');
+  try { history.replaceState(null, '', name ? '#' + name : location.pathname + location.search); } catch (e) { /* not a web page */ }
+}
+window.addEventListener('hashchange', openView);
 
 tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Peaks and troughs shown') : t('Peaks and troughs hidden'), 1200); }, humSheet);
 $('notes').addEventListener('click', () => { change({ notes: !S.notes }); toast(S.notes ? t('Note names on the waterfall') : t('No note names on the waterfall'), 1200); });
@@ -1529,7 +1551,11 @@ function frame(now) {
   drawStrips(now);
   updateTuner(now);
   if (file && player.what === file) updateTransport();
-  if (recording) $('route-text').textContent = t('Recording {0}', formatTime(recording.length / recording.rate));
+  if (recording) {
+    const time = formatTime(recording.length / recording.rate);
+    $('route-text').textContent = t('Recording {0}', time);
+    $('take').lastChild.textContent = time;
+  }
 }
 
 if (window.ResizeObserver) new ResizeObserver(() => stage.resize()).observe($('stage'));
@@ -1539,6 +1565,8 @@ translatePage(document);
 applyEdition();
 window.addEventListener('shop', applyEdition); // Pro was bought, or returned
 applyPalette();
+openView();
+nameView();
 document.body.classList.toggle('clean', S.clean);
 stage.resize();
 updateRoute();
