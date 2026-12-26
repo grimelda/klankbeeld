@@ -4,7 +4,7 @@ import { applyEdition } from './edition.js';
 import { VERSION, settings as S, change, onChange, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS } from './settings.js';
 import { getPalette, colourAt, css, wheelOf, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
-import { Stage, PIN_COLOURS, centsMark, formatHz, formatDb, shortHz, formatTime, loudness } from './stage.js';
+import { Stage, PIN_COLOURS, centsMark, formatHz, formatDb, formatTime, loudness } from './stage.js';
 import { paintBlock } from './render.js';
 import { SOUNDS } from './sounds.js';
 import { Microphone, Player, TestSound, inputGain, setInputGain, audioContext, currentContext, bufferFrom, cleanName, kindOf, decode, devices, canChooseOutput, setOutput, playCheckTone, judgeCheck, CHECK, tip } from './audio.js';
@@ -70,7 +70,6 @@ async function listen(deviceId) {
       stage.setTake(liveTake, true);
     }
     if (S.sink) setOutput(S.sink).catch(() => change({ sink: '' }));
-    keepAwake();
     if (currentContext().state !== 'running') hint(t('Tap anywhere to start'));
     if (S.rate && Math.abs(rate - S.rate) > 1) toast(t('This device gives {0} kHz instead', rate / 1000), 3500);
   } catch (e) {
@@ -130,7 +129,6 @@ async function reviveMic() {
       if (liveTake) startAnalysis(liveTake.goOn(rate, mic.info().name)); else { liveTake = new Take(rate, new Date()); startAnalysis(0); stage.setTake(liveTake, true); }
     }
     if (S.sink) setOutput(S.sink).catch(() => {});
-    keepAwake();
   } catch (e) { if (!mic.stream) pulse.lost = true; }
   starting = false;
   testSound.carryOn();
@@ -212,6 +210,7 @@ onChange((ids) => {
   if (has('language')) applyLanguage();
   if (has('palette')) applyPalette();
   if (has('pro')) applyEdition();
+  if (has('awake')) keepAwake();
   if (has('clean')) document.body.classList.toggle('clean', S.clean);
   if (has('graph') || has('graphSize') || has('clean')) stage.layout();
   if (has('hums')) placeControls();
@@ -374,7 +373,6 @@ function toggleRecording() {
   // The popup is there from the start and fills with the sound.
   recording.item = { kind: 'recording', rec: recording, started: recording.started, name: '', saved: false, live: true, thumb: el('canvas', { width: 560, height: 120 }) };
   savePopup(recording.item);
-  keepAwake();
   updateLabels();
 }
 
@@ -854,22 +852,25 @@ function updateRoute() {
   $('route-text').textContent = testSound.kind || player.what ? t('Out: {0}. {1}', playing, text) : t('{0}. Out: {1}', text, playing);
 }
 
-// The microphone and its rate, as rows for the settings.
-function inputRows() {
+// The microphone, its gain and its rate, as rows for the settings and for the sheet below.
+function inputRows(changed) {
   const box = el('div'), rates = DEFS.find((x) => x.id === 'rate').options;
-  const row = (name, note, items) => el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [name, el('small', {}, [note])]), el('div', { class: 'tags' }, items)])]);
+  const row = (name, note, items) => el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [name, el('small', {}, [note])]), items])]);
   const show = async () => {
-    const d = await devices().catch(() => ({ inputs: [] })), now = inputState();
-    const pick = (label, on, values) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(on), onclick: () => { change(values); if (values.device !== undefined) listen(values.device).then(show); else setTimeout(show, 700); } }, [label]);
+    const d = await devices().catch(() => ({ inputs: [] })), now = inputState(), kinds = { bluetooth: 'Bluetooth', 'built-in': t('Built in'), external: t('External') };
+    // What the browser really does with a new rate is known a little later.
+    const done = () => { if (box.isConnected) (changed || show)(); };
+    const pick = (label, on, values) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(on), onclick: () => { change(values); if (values.device !== undefined) listen(values.device).then(done); else setTimeout(done, 700); } }, [label]);
     box.textContent = '';
-    if (d.inputs.length) box.appendChild(row(t('Microphone'), recording ? t('You can change the microphone when the recording has stopped.') : t('What you heard so far stays'), d.inputs.map((x) => pick(cleanName(x.label), !!now && now.deviceId === x.deviceId, { device: x.deviceId }))));
+    if (d.inputs.length) box.appendChild(row(t('Microphone'), recording ? t('You can change the microphone when the recording has stopped.') : t('What you heard so far stays'),
+      el('div', { class: 'tags' }, d.inputs.map((x) => { const name = cleanName(x.label), kind = kinds[kindOf(x.label)]; return pick(kind ? name + ', ' + kind : name, !!now && now.deviceId === x.deviceId, { device: x.deviceId }); }))));
     if (now) {
       const say = () => formatDb(inputGain(now.name), true), out = el('output', {}, [say()]);
-      box.appendChild(el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [t('Input gain'), el('small', {}, [t('Fixed, per microphone and browser')])]),
-        el('span', { class: 'set slide' }, [out, el('input', { type: 'range', min: '-12', max: '40', step: '1', value: String(inputGain(now.name)), 'aria-label': t('Input gain'), oninput: (e) => { setInputGain(now.name, +e.target.value); applyGain(); out.textContent = say(); updateRoute(); } })])])]));
+      box.appendChild(row(t('Input gain'), t('Fixed, per microphone and browser'),
+        el('span', { class: 'set slide' }, [out, el('input', { type: 'range', min: '-12', max: '40', step: '1', value: String(inputGain(now.name)), 'aria-label': t('Input gain'), oninput: (e) => { setInputGain(now.name, +e.target.value); applyGain(); out.textContent = say(); updateRoute(); } })])));
     }
-    box.appendChild(row(t('Sampling rate'), t('Half of it is the highest pitch'), rates.map((r) => pick(t(r[1]), r[0] === S.rate, { rate: r[0] }))));
-    box.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: routeSheet }, [t('Sound in and out')])]));
+    box.appendChild(row(t('Sampling rate'), t('Half of it is the highest pitch'), el('div', { class: 'tags' }, rates.map((r) => pick(t(r[1]), r[0] === S.rate, { rate: r[0] })))));
+    if (!changed) box.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: routeSheet }, [t('Sound in and out')])]));
   };
   show();
   return box;
@@ -877,24 +878,11 @@ function inputRows() {
 
 async function routeSheet() {
   const body = el('div', { class: 'compact' }), i = inputState();
-  const d = await devices().catch(() => ({ inputs: [], outputs: [] }));
+  const d = await devices().catch(() => ({ outputs: [] }));
   body.appendChild(el('h3', {}, [t('In')]));
   if (file) body.appendChild(el('p', {}, [t('Reading the file {0}. The microphone is off.', file.name)]));
   else if (!i) body.appendChild(el('p', {}, [t('The microphone is off.')]));
-  if (d.inputs.length) {
-    body.appendChild(el('div', { class: 'choices' }, d.inputs.map((x) => {
-      const kind = kindOf(x.label), b = el('button', { type: 'button', disabled: !!recording, onclick: () => { change({ device: x.deviceId }); closeSheet(); listen(x.deviceId); } },
-        [cleanName(x.label), kind ? el('small', {}, [{ bluetooth: 'Bluetooth', 'built-in': t('Built in'), external: t('External') }[kind]]) : null]);
-      if (i && i.deviceId === x.deviceId) b.className = 'on';
-      return b;
-    })));
-    if (recording) body.appendChild(el('p', {}, [t('You can change the microphone when the recording has stopped.')]));
-  }
-  if (d.inputs.length) {
-    const rates = DEFS.find((x) => x.id === 'rate').options;
-    body.appendChild(el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [t('Sampling rate'), el('small', {}, [t('Half of it is the highest pitch')])]),
-      el('div', { class: 'tags' }, rates.map((r) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(r[0] === S.rate), onclick: () => { change({ rate: r[0] }); setTimeout(routeSheet, 600); } }, [t(r[1])])))])]));
-  }
+  body.appendChild(inputRows(routeSheet));
   if (!mic.stream) body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: () => { closeSheet(); listen(); } }, [t('Listen to the microphone')])]));
   if (i) {
     body.appendChild(el('p', { class: 'live' }, [+(i.rate / 1000).toFixed(1) + ' kHz, ' + t(i.state)]));
@@ -1025,6 +1013,7 @@ function applyPalette() {
   const p = getPalette(S.palette), root = document.documentElement.style, at = (x) => colourAt(p, x);
   root.setProperty('--paper', css(at(0)));
   root.setProperty('--ink', stage.ink);
+  root.setProperty('--veil', stage.halo);
   root.setProperty('--accent', css(at(p.light ? 0.62 : 0.76)));
   root.setProperty('--note', p.note);
   root.setProperty('--panel', p.light ? css(at(0.05)) : css(at(0.09)));
@@ -1071,7 +1060,7 @@ function placeTuner() {
   // The notes at the bottom keep clear of the buttons.
   const c = $('corner').getBoundingClientRect(), r = box.getBoundingClientRect(), under = S.clean && S.tunerOn && c.left < r.right && c.right > r.left && c.bottom > r.bottom - 30 && c.top < r.bottom;
   $('tuner-foot').style.paddingRight = under ? r.right - c.left + 2 + 'px' : '';
-  $('tuner-foot').style.paddingLeft = side && S.tunerView === 'notes' ? tuner.sizes(b.h / 12, true).head + 2 + 'px' : '';
+  $('tuner-foot').style.paddingLeft = side && S.tunerView === 'notes' ? tuner.sizes(b.h / 12, true).head + 7 + 'px' : '';
   $('tune-kind').textContent = !S.tunerOn ? '' : S.tunerView === 'notes' ? '12' : 'D';
   tunerPitch.value = S.a4;
   $('tuner-pitch').querySelector('output').textContent = S.a4 + ' Hz';
@@ -1438,16 +1427,23 @@ window.addEventListener('drop', (e) => { e.preventDefault(); openFile(e.dataTran
 
 /* ---------- Staying awake ---------- */
 
-let lock = null;
+/*
+ * The screen stays on while there is something to see. A browser may take that back at any
+ * time, or give it only right after a tap, so it is asked for again whenever it is missing.
+ * The apps answer the same question in their own way: see android/src/main/assets/bridge.js.
+ */
+let lock = null, asking = false;
 async function keepAwake() {
-  const want = mic.stream && document.visibilityState === 'visible';
+  const want = S.awake && !away() && !!(mic.stream || player.what);
+  if (asking || !navigator.wakeLock || want === !!lock) return;
+  asking = true;
   try {
-    if (want && !lock && navigator.wakeLock) {
-      lock = await navigator.wakeLock.request('screen');
-      lock.addEventListener('release', () => { lock = null; });
-    } else if (!want && lock) await lock.release();
-  } catch (e) { lock = null; /* low battery mode refuses; nothing to do */ }
+    if (want) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } else await lock.release();
+  } catch (e) { /* refused, for one to save the battery */ }
+  asking = false;
 }
+setInterval(keepAwake, 2000);
+['pointerup', 'keydown'].forEach((n) => window.addEventListener(n, () => setTimeout(keepAwake), true));
 document.addEventListener('visibilitychange', () => {
   if (away()) { pulse.returning = true; return; }
   const now = performance.now(), c = currentContext();
@@ -1481,8 +1477,12 @@ function waitForTap() {
 
 /* ---------- Every frame ---------- */
 
+let drawn = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  // Sixty times a second is as smooth as this gets; a screen of 120 Hz would cost twice the work.
+  if (now - drawn < 10) return;
+  drawn = now;
   stage.frame(now);
   placeBars();
   drawShelf();

@@ -5,8 +5,8 @@
  * from low to high, and v through graph, axis and waterfall, away from the newest
  * sound. W and H are the sizes along u and v. On a wide screen the picture lies on
  * its side: new sound comes in at the left, beside the graph, and rolls away to the
- * right, with the high notes at the top. NEWEST_LEFT turns that around. Shapes are drawn in u and v under
- * turned(); text is placed with spot() under flat(), so it stays upright.
+ * right, with the high notes at the top. Shapes are drawn in u and v under turned(); text
+ * is placed with spot() under flat(), so it stays upright.
  */
 import { t } from './i18n.js';
 import { settings as S, change } from './settings.js';
@@ -16,7 +16,6 @@ import { Waterfall, Response, Held, curve, freqAt, xAt } from './render.js';
 import { longAverage, asPower, LineFinder, findShape, Steady } from './features.js';
 
 const KB = self.KB;
-const NEWEST_LEFT = true;
 const AXIS = 22, SIDE_AXIS = 36;
 const SHAPE_SECONDS = 20;        // how far back broad peaks and dips are looked for
 const BAND = 13;                  // width of the highlighter under the cursor
@@ -220,16 +219,14 @@ export class Stage {
   }
 
   // From u and v to a place on the screen, and back.
-  spot(u, v) { return this.side ? { x: NEWEST_LEFT ? v : this.H - v, y: this.W - u } : { x: u, y: v }; }
-  place(x, y) { return this.side ? { x: this.W - y, y: NEWEST_LEFT ? x : this.H - x } : { x: x, y: y }; }
+  spot(u, v) { return this.side ? { x: v, y: this.W - u } : { x: u, y: v }; }
+  place(x, y) { return this.side ? { x: this.W - y, y: x } : { x: x, y: y }; }
   // The same for a movement.
-  move(dx, dy) { return this.side ? { x: -dy, y: NEWEST_LEFT ? dx : -dx } : { x: dx, y: dy }; }
+  move(dx, dy) { return this.side ? { x: -dy, y: dx } : { x: dx, y: dy }; }
   flat(ctx) { const d = this.dpr; ctx.setTransform(d, 0, 0, d, 0, 0); }
   turned(ctx, d) {
     d = d || this.dpr;
-    const w = Math.round(this.W * this.dpr), h = Math.round(this.H * this.dpr);
-    if (!this.side) ctx.setTransform(d, 0, 0, d, 0, 0);
-    else if (NEWEST_LEFT) ctx.setTransform(0, -d, d, 0, 0, w); else ctx.setTransform(0, -d, -d, 0, h, w);
+    if (this.side) ctx.setTransform(0, -d, d, 0, 0, Math.round(this.W * this.dpr)); else ctx.setTransform(d, 0, 0, d, 0, 0);
   }
 
   layout() {
@@ -740,8 +737,8 @@ export class Stage {
       // there it stands beside the needle.
       let left = Math.max(4, Math.min(this.W - all - 4, p.x - all / 2)), top = p.y - CLEAR - 5;
       if (this.side) {
-        left = NEWEST_LEFT ? p.x - CLEAR - all : p.x + CLEAR; top = p.y;
-        if (left < 5 || left + all > this.H - 2) { left = NEWEST_LEFT ? 5 : this.H - 2 - all; top = Math.max(14, p.y - 15); }
+        left = p.x - CLEAR - all; top = p.y;
+        if (left < 5) { left = 5; top = Math.max(14, p.y - 15); }
       } else if (top < 11) { top = 11; left = p.x + 12 + all > this.W ? p.x - 12 - all : p.x + 12; }
       // Never over another label: then the note alone, or nothing.
       const free = (from) => !boxes.some((b) => from < b[1] && left + all + 5 > b[0] && Math.abs(top - b[2]) < 17), full = free(left);
@@ -773,7 +770,7 @@ export class Stage {
       // Beside the note, or on the other side where that is taken. Lying down a note is a
       // line from left to right, so there above or below it comes first.
       const right = p.x + 8, before = p.x - 8 - w, end = this.side ? this.H : this.W;
-      const beside = (this.side && !NEWEST_LEFT ? [before, right] : [right, before]).map((x) => [x, p.y]), over = [[p.x - w / 2, p.y - 17], [p.x - w / 2, p.y + 17]];
+      const beside = [right, before].map((x) => [x, p.y]), over = [[p.x - w / 2, p.y - 17], [p.x - w / 2, p.y + 17]];
       const free = (this.side ? over.concat(beside) : beside.concat(over))
         .map((q) => [q[0] - 3, q[1] - 9, q[0] + w + 3, q[1] + 9])
         .filter((box) => box[0] >= 0 && box[2] <= end + 3 && !boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]));

@@ -8,16 +8,17 @@
 import './dsp.js';
 
 const KB = self.KB;
-const LONG = 8192, SHORT = 4096;  // samples in a look, at the reduced rate
-const BORDER = 220;               // Hz: below it the long look counts
 const LOWEST = 27, HIGHEST = 4400;
 const OVERTONES = 12;
 const TAPS = 12;                  // of the low-pass filter, for each step of the reduction
 
 const FINE = 50;                  // steps in a semitone of the picture of all sound
 export const FOLDED = 12 * FINE;
-// Lower sound gets a longer look, just long enough to tell two semitones apart: [samples, from, to].
-const FOLD = [[8192, 65, 130], [4096, 130, 520], [2048, 520, HIGHEST]];
+// Lower sound gets a longer look. Each look serves two ends: finding partials, for which it
+// is long enough to read a chord to within a cent or so, and the picture of all sound, for
+// which it is just long enough to tell two semitones apart. [samples, partials, picture]
+const LOOKS = [[8192, [LOWEST, 220], [65, 130]], [4096, [220, HIGHEST], [130, 520]], [2048, null, [520, HIGHEST]]];
+const LONG = LOOKS[0][0], SHORT = LOOKS[2][0];
 
 // Follows the sound at a reduced rate, and finds the partials in its last moment.
 export class Chroma {
@@ -32,23 +33,11 @@ export class Chroma {
       sum += taps[i + half] = (i ? Math.sin(x) / x : 1) * (0.5 + 0.5 * Math.cos(Math.PI * i / (half + 1)));
     }
     for (let i = 0; i < taps.length; i++) taps[i] /= sum;
-    this.folds = FOLD.map((l) => {
-      const n = l[0], w = new Float64Array(2 * n), slope = new Float64Array(2 * n);
-      for (let i = 0; i < n; i++) { w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n); slope[i] = Math.PI / n * Math.sin(2 * Math.PI * i / n); }
-      const part = () => ({ re: new Float64Array(n), im: new Float64Array(n) });
-      // A tone gives its own level: the window sums to n / 2, and its peak spreads over 3 bins.
-      return { n: n, from: l[1], to: l[2], w: w, slope: slope, fft: new KB.RealFFT(2 * n), x: new Float32Array(2 * n), out: new Float64Array(n + 1), a: part(), b: part(), df: this.low / (2 * n), scale: 16 / (n * n) / 3 };
-    });
     this.x = new Float32Array(LONG);
     this.done = -1;               // the newest reduced sample that is in x
     this.one = new KB.Voice({ rate: this.low, decimations: 0 }, [{ buf: this.x, len: LONG }]);
-    this.looks = [[LONG, LOWEST, BORDER], [SHORT, BORDER, HIGHEST]].map((l) => {
-      const n = l[0], w = KB.makeWindow('blackman', n), padded = new Float64Array(2 * n);
-      let total = 0;
-      for (let i = 0; i < n; i++) total += w[i];
-      padded.set(w);
-      return { n: n, from: l[1], to: l[2], w: padded, scale: 4 / (total * total), fft: new KB.RealFFT(2 * n), x: new Float32Array(2 * n), out: new Float64Array(n + 1), df: this.low / (2 * n) };
-    });
+    // Twice as many points as samples, so that a peak is read between two bins.
+    this.looks = LOOKS.map((l) => ({ n: l[0], partials: l[1], fold: l[2], fft: new KB.RealFFT(2 * l[0]), x: new Float32Array(2 * l[0]), re: new Float64Array(l[0]), im: new Float64Array(l[0]), db: new Float64Array(l[0]), df: this.low / (2 * l[0]) }));
   }
 
   // read(from, count) gives samples at the full rate. to: the moment to look at, in samples.
@@ -64,12 +53,15 @@ export class Chroma {
       x[LONG - fresh + i] = v;
     }
     this.done = last;
+    // One transform of the bare sound for each look. The windows are applied to that: a
+    // cosine in a window only adds up bins that lie a fixed step apart.
+    this.looks.forEach((L) => { L.x.set(x.subarray(LONG - L.n)); L.fft.complex(L.x, 0, null, L.re, L.im); });
   }
 
   // The pitch when one voice or string sounds alone, or 0. ago: seconds before the end of a
   // short look of fold(), so that it lies on top of that picture.
   voice(ago) {
-    this.one.back = Math.round(FOLD[2][0] / 2 + ago * this.low - this.one.size / 2);
+    this.one.back = Math.round(SHORT / 2 + ago * this.low - this.one.size / 2);
     const v = this.one.read();
     return v && v.fit > 0.86 && v.db > -80 ? v.f : 0;
   }
@@ -82,15 +74,16 @@ export class Chroma {
    */
   fold(a4) {
     const out = new Float64Array(FOLDED);
-    this.folds.forEach((L) => {
-      L.x.set(this.x.subarray(LONG - L.n));
-      const a = complex(L, L.w, L.a), b = complex(L, L.slope, L.b), first = Math.floor(L.from / L.df) - 4, end = Math.min(L.n - 1, Math.ceil(L.to / L.df) + 4);
-      for (let k = Math.max(2, first); k < end; k++) {
-        const re = a.re[k], im = a.im[k], power = re * re + im * im;
+    this.looks.forEach((L) => {
+      // Under a Hann window, and under its slope, which tells how fast the phase turns. A tone
+      // gives its own level: the window sums to n / 2, and its peak spreads over 3 bins.
+      const R = L.re, I = L.im, from = L.fold[0], to = L.fold[1], scale = 16 / (L.n * L.n) / 3, turn = this.low / (4 * L.n);
+      for (let k = Math.max(2, Math.floor(from / L.df) - 4), end = Math.min(L.n - 3, Math.ceil(to / L.df) + 4); k < end; k++) {
+        const re = 0.5 * R[k] - 0.25 * (R[k - 2] + R[k + 2]), im = 0.5 * I[k] - 0.25 * (I[k - 2] + I[k + 2]), power = re * re + im * im;
         if (power < 1e-14) continue;
-        const f = k * L.df - (b.im[k] * re - b.re[k] * im) / power * this.low / (2 * Math.PI);
-        if (!(f >= L.from && f < L.to) || Math.abs(f - k * L.df) > 4 * L.df) continue;
-        const at = (69.5 + 12 * Math.log2(f / a4)) * FINE - 0.5, i = Math.floor(at), u = at - i, p = power * L.scale;
+        const f = k * L.df + ((R[k - 2] - R[k + 2]) * re + (I[k - 2] - I[k + 2]) * im) / power * turn;
+        if (!(f >= from && f < to) || Math.abs(f - k * L.df) > 4 * L.df) continue;
+        const at = (69.5 + 12 * Math.log2(f / a4)) * FINE - 0.5, i = Math.floor(at), u = at - i, p = power * scale;
         out[((i % FOLDED) + FOLDED) % FOLDED] += p * (1 - u);
         out[(((i + 1) % FOLDED) + FOLDED) % FOLDED] += p * u;
       }
@@ -103,11 +96,12 @@ export class Chroma {
   partials() {
     const all = [];
     this.looks.forEach((L) => {
-      L.x.set(this.x.subarray(LONG - L.n));
-      L.fft.power(L.x, 0, L.w, L.out);
-      const db = L.out, REACH = 48, a = Math.max(3, Math.floor(L.from / L.df)), b = Math.min(L.n - 3, Math.ceil(L.to / L.df));
-      const lo = Math.max(0, a - REACH), hi = Math.min(L.n, b + REACH), pre = new Float64Array(hi - lo + 2);
-      for (let k = lo; k <= hi; k++) db[k] = 10 * Math.log10(db[k] * L.scale + 1e-15);
+      if (!L.partials) return;
+      const db = L.db, R = L.re, I = L.im, REACH = 48, from = L.partials[0], to = L.partials[1], a = Math.floor(from / L.df), b = Math.min(L.n - 8, Math.ceil(to / L.df));
+      const lo = Math.max(4, a - REACH), hi = Math.min(L.n - 5, b + REACH), pre = new Float64Array(hi - lo + 2), scale = 4 / Math.pow(0.42 * L.n, 2);
+      // Under a Blackman window, which hides its neighbours least.
+      const under = (v, k) => 0.42 * v[k] - 0.25 * (v[k - 2] + v[k + 2]) + 0.04 * (v[k - 4] + v[k + 4]);
+      for (let k = lo; k <= hi; k++) { const re = under(R, k), im = under(I, k); db[k] = 10 * Math.log10((re * re + im * im) * scale + 1e-15); }
       let floor = null;
       // The background: a local average in which loud partials count for little.
       for (let pass = 0; pass < 3; pass++) {
@@ -123,25 +117,13 @@ export class Chroma {
         for (let j = Math.max(lo, k - 16); j <= Math.min(hi, k + 16) && !hidden; j++) hidden = db[j] > y + 50;
         if (hidden) continue;
         const off = 0.5 * (db[k - 1] - db[k + 1]) / (db[k - 1] - 2 * y + db[k + 1]), f = (k + off) * L.df;
-        if (f >= L.from && f < L.to) all.push({ f: f, db: y - 0.25 * (db[k - 1] - db[k + 1]) * off, clear: y - floor[k - lo] });
+        if (f >= from && f < to) all.push({ f: f, db: y - 0.25 * (db[k - 1] - db[k + 1]) * off, clear: y - floor[k - lo] });
       }
     });
     let top = -200;
     all.forEach((p) => { top = Math.max(top, p.db); });
     return all.filter((p) => p.db > top - 50).sort((p, q) => q.db - p.db).slice(0, 48).sort((p, q) => p.f - q.f);
   }
-}
-
-// The spectrum of L.x under a window, with its phase.
-function complex(L, w, to) {
-  L.fft.power(L.x, 0, w, L.out);
-  const f = L.fft, h = f.h, re = f.re, im = f.im;
-  for (let k = 1; k < h; k++) {
-    const j = h - k, er = (re[k] + re[j]) / 2, ei = (im[k] - im[j]) / 2, or = (im[k] + im[j]) / 2, oi = (re[j] - re[k]) / 2, c = f.cos[k], s = f.sin[k];
-    to.re[k] = er + or * c + oi * s;
-    to.im[k] = ei + oi * c - or * s;
-  }
-  return to;
 }
 
 /*
@@ -248,7 +230,7 @@ export class NoteKeeper {
       // On the border between two notes it stays with the one it was.
       [key - 1, key + 1].forEach((k) => { const o = this.all.get(k); if (o && t - o.t < 0.3 && Math.abs(m - k) < 0.56) key = k; });
       const cents = (m - key) * 100, o = this.all.get(key);
-      if (!o || t - o.t > 0.3) { this.all.set(key, { midi: key, cents: cents, db: n.db, t: t, since: t, looks: 1, shown: o ? o.shown : false, old: o && o.shown ? o.cents : null }); return; }
+      if (!o || t - o.t > 0.3) { this.all.set(key, { midi: key, cents: cents, db: n.db, t: t, since: t, looks: 1, shown: o ? o.shown : false }); return; }
       // A pitch that is on its way elsewhere is not a note yet.
       if (!o.shown && Math.abs(cents - o.cents) > (n.sure ? 20 : 8)) { o.looks = 0; o.since = t; }
       o.looks++;

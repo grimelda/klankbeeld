@@ -274,7 +274,7 @@ export function judgeCheck(level) {
 export function tip(kind) {
   if (kind === 'bluetooth') return t('Bluetooth microphones often switch to call quality and lose treble. Use a built-in, wired or USB microphone, and keep Bluetooth for listening.');
   const ua = navigator.userAgent;
-  if (/Android/.test(ua)) return t('Some Android phones filter the microphone before the browser gets it. The Klankbeeld app for Android, planned next, can ask for the unprocessed microphone.');
+  if (/Android/.test(ua)) return t('Some Android phones filter their own microphone before the browser gets it. A wired or USB microphone often avoids that.');
   if (/iPhone|iPad/.test(ua)) return t('While Klankbeeld listens, open Control Centre and set Mic Mode to Standard, not Voice Isolation.');
   if (/Mac/.test(ua)) return t('While Klankbeeld listens, click the microphone or video icon in the menu bar and set Mic Mode to Standard, not Voice Isolation.');
   return t('Check the sound settings of your computer for “enhancements” or noise reduction, and switch them off.');

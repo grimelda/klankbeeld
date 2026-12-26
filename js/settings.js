@@ -18,6 +18,10 @@ export const SCALES = [['log', 'Logarithmic'], ['linear', 'Linear'], ['notes', '
 export const HOLDS = [['1', '1 s'], ['3', '3 s'], ['10', '10 s'], ['30', '30 s'], ['60', '1 m'], ['180', '3 m'], ['600', '10 m'], ['ever', 'Ever']];
 
 export const DEFS = [
+  { group: 'Screen' },
+  { id: 'awake', label: 'Keep the screen on', def: true, toggle: true, own: true,
+    note: () => (navigator.wakeLock ? t('While it listens or plays') : t('This browser cannot do that')) },
+
   { group: 'Input' },
   { group: 'Picture' },
   { id: 'brightness', label: 'Brightness', def: 21, range: [-40, 40, 1], show: (v) => (v > 0 ? '+' : '') + v + ' dB', note: 'Lifts quiet sound',
@@ -95,13 +99,6 @@ export const DEFS = [
 ];
 
 const KEY = 'klankbeeld-settings-2';
-// Every setting used to be stored, chosen or not. What still has the default of version
-// 1.4 or 1.5 was not chosen, and takes the new one, once.
-const BEFORE = [
-  [1.5, { brightness: 0, contrast: 1, sharpness: 1, strength: 0.6, span: 20, top: -20, floor: -120, graphSize: 0.3 }],
-  [1.6, { brightness: 15, contrast: 0.75, sharpness: 2.4, low: 20, high: 20000, graphMs: 0, holds: '3,30,180', holdCalm: false, graphNotes: false, window: 'blackman-harris', span: 63.5, palette: 'viridis' }],
-  [2, { graphNotes: false }] // the button that switched it off is gone
-];
 const listeners = [];
 const find = (id) => DEFS.find((d) => d.id === id);
 
@@ -124,14 +121,7 @@ export function accept(values) {
 }
 
 try {
-  const saved = localStorage.getItem(KEY), old = JSON.parse(localStorage.getItem('klankbeeld-settings') || '{}');
-  // Version 1.1 stored its defaults as if they were chosen; let the new ones through once.
-  const kept = saved ? JSON.parse(saved) : null;
-  if (kept && !kept.since) { if (kept.palette === 'spectrum') delete kept.palette; if (kept.graphMs === 20) delete kept.graphMs; }
-  if (kept) BEFORE.forEach(([version, was]) => { if (!(parseFloat(kept.since) >= version)) Object.keys(was).forEach((k) => { if (kept[k] === was[k]) delete kept[k]; }); });
-  if (kept && kept.held === 'off' && kept.holds === undefined) kept.holds = '';
-  // From version 1.0 only take over what still means the same.
-  Object.assign(settings, kept ? accept(kept) : accept({ palette: old.palette === 'deep-water' ? undefined : old.palette, device: old.device, sink: old.sink, format: old.format, a4: old.a4, graphSize: old.graphSize }));
+  Object.assign(settings, accept(JSON.parse(localStorage.getItem(KEY) || '{}')));
   settings.a4 = Math.round(settings.a4); // it had halves before 2.0
 } catch (e) { /* private browsing: start with the defaults */ }
 
@@ -139,7 +129,7 @@ export function change(values) {
   const changed = Object.keys(values).filter((k) => settings[k] !== values[k]);
   if (!changed.length) return;
   changed.forEach((k) => { settings[k] = values[k]; });
-  try { localStorage.setItem(KEY, JSON.stringify(Object.assign({ since: VERSION }, settings))); } catch (e) { /* not kept, still applied */ }
+  try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch (e) { /* not kept, still applied */ }
   listeners.forEach((f) => f(changed));
 }
 
@@ -167,7 +157,7 @@ export function analysisConfig(rate) {
   const s = settings;
   return {
     rate: rate, fftSize: s.fftSize, decimations: s.decimations, window: s.window,
-    hop: Math.max(32, Math.round(rate * s.interval / 1000)), smoothMs: 0,
+    hop: Math.max(32, Math.round(rate * s.interval / 1000)),
     peaks: { minDb: -105, clarity: 16, max: 4, holdMs: 280 }
   };
 }

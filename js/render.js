@@ -304,15 +304,15 @@ export function curve(spectrum, view, n, octaves, mean) {
   const layout = spectrum.layout, P = spectrum.power, bins = layout.bins, out = new Float32Array(n);
   const db = (p) => (p > 1e-13 ? 10 * Math.log10(p) : -130);
   if (!octaves) {
+    const { lo, hi, mix } = columns(layout, view, n);
     for (let x = 0; x < n; x++) {
-      if (freqAt(view, x / n) > layout.rate / 2) { out[x] = -130; continue; }
-      const p0 = binAt(layout, freqAt(view, x / n)), p1 = binAt(layout, freqAt(view, (x + 1) / n));
-      const lo = Math.ceil(p0), hi = Math.ceil(p1) - 1;
-      if (hi >= lo) { let v = 0; for (let b = lo; b <= hi; b++) if (P[b] > v) v = P[b]; out[x] = db(v); } else {
+      const b = lo[x];
+      if (b < 0) out[x] = -130;
+      else if (hi[x] >= 0) { let v = 0; for (let k = b; k <= hi[x]; k++) if (P[k] > v) v = P[k]; out[x] = db(v); } else {
         // Zoomed in: a smooth line through the bins, which finds the tip between two.
-        const m = (p0 + p1) / 2, i = Math.max(1, Math.min(bins - 3, Math.floor(m))), u = Math.min(1, Math.max(0, m - i));
-        const a = db(P[i - 1]), b = db(P[i]), c = db(P[i + 1]), d = db(P[i + 2]);
-        out[x] = b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)));
+        const i = Math.max(1, Math.min(bins - 3, b)), u = Math.min(1, Math.max(0, b + mix[x] - i));
+        const a = db(P[i - 1]), c = db(P[i]), d = db(P[i + 1]), e = db(P[i + 2]);
+        out[x] = c + 0.5 * u * (d - a + u * (2 * a - 5 * c + 4 * d - e + u * (3 * (c - d) + e - a)));
       }
     }
     return out;

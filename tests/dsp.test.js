@@ -6,7 +6,7 @@ const KB = globalThis.KB;
 const RATE = 48000;
 
 function config(extra) {
-  return Object.assign({ rate: RATE, fftSize: 2048, decimations: 4, window: 'blackman-harris', hop: 960, smoothMs: 0,
+  return Object.assign({ rate: RATE, fftSize: 2048, decimations: 4, window: 'blackman-harris', hop: 960,
     peaks: { minDb: -90, clarity: 16, max: 8, holdMs: 400 } }, extra);
 }
 

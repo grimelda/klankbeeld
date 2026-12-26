@@ -20,7 +20,7 @@ function peaking(f, gain, q) {
 }
 
 function takeOf(seconds, wave) {
-  const config = { rate: RATE, fftSize: 2048, decimations: 4, window: 'blackman-harris', hop: 960, smoothMs: 0, peaks: { minDb: -105, clarity: 16, max: 4, holdMs: 400 } };
+  const config = { rate: RATE, fftSize: 2048, decimations: 4, window: 'blackman-harris', hop: 960, peaks: { minDb: -105, clarity: 16, max: 4, holdMs: 400 } };
   const a = new KB.Analyzer(config), take = new Take(RATE), x = Float32Array.from({ length: seconds * RATE }, (_, i) => wave(i / RATE, i));
   const rows = [], peaks = [];
   a.process(x, (b, p) => { rows.push(b.slice()); peaks.push(p); });
@@ -88,7 +88,7 @@ test('the colour curve never flattens out: every level keeps its own shade', () 
 
 test('held lines keep the loudest of their own time span, also when looking back', async () => {
   const { Held, Response, curve } = await import('../js/render.js');
-  const config = { rate: RATE, fftSize: 2048, decimations: 4, window: 'blackman-harris', hop: 960, smoothMs: 0, peaks: { minDb: -105, clarity: 16, max: 4, holdMs: 400 } };
+  const config = { rate: RATE, fftSize: 2048, decimations: 4, window: 'blackman-harris', hop: 960, peaks: { minDb: -105, clarity: 16, max: 4, holdMs: 400 } };
   const a = new KB.Analyzer(config), take = new Take(RATE), rows = [], peaks = [];
   // A tone of one second, then silence.
   a.process(Float32Array.from({ length: 9 * RATE }, (_, i) => (i > RATE && i < 2 * RATE ? 0.1 * Math.sin(2 * Math.PI * 1000 * i / RATE) : 0)), (b, p) => { rows.push(b.slice()); peaks.push(p); });

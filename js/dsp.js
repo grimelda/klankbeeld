@@ -87,7 +87,7 @@
 
   /* ---------- FFT ---------- */
 
-  // Power spectrum of n real samples, computed with a complex FFT of n/2 points.
+  // Spectrum of n real samples, computed with a complex FFT of n/2 points.
   class RealFFT {
     constructor(n) {
       this.n = n;
@@ -109,15 +109,21 @@
       }
     }
 
-    // Reads n samples of x from `at`, multiplies by window w, writes n/2 + 1 powers.
-    power(x, at, w, out) {
+    // Reads n samples of x from `at`, multiplied by window w when there is one.
+    run(x, at, w) {
       const h = this.h, re = this.re, im = this.im, rev = this.rev, cos = this.cos, sin = this.sin;
       for (let i = 0; i < h; i++) {
         const j = 2 * rev[i];
-        re[i] = x[at + j] * w[j];
-        im[i] = x[at + j + 1] * w[j + 1];
+        re[i] = w ? x[at + j] * w[j] : x[at + j];
+        im[i] = w ? x[at + j + 1] * w[j + 1] : x[at + j + 1];
       }
-      for (let size = 2; size <= h; size <<= 1) {
+      // The first round only adds and subtracts.
+      for (let i = 0; i < h; i += 2) {
+        const tr = re[i + 1], ti = im[i + 1];
+        re[i + 1] = re[i] - tr; im[i + 1] = im[i] - ti;
+        re[i] += tr; im[i] += ti;
+      }
+      for (let size = 4; size <= h; size <<= 1) {
         const half = size >> 1, step = this.n / size;
         for (let k = 0; k < half; k++) {
           const c = cos[k * step], s = sin[k * step];
@@ -129,7 +135,12 @@
           }
         }
       }
-      const a = re[0] + im[0], b = re[0] - im[0];
+    }
+
+    // Writes n/2 + 1 powers.
+    power(x, at, w, out) {
+      this.run(x, at, w);
+      const h = this.h, re = this.re, im = this.im, cos = this.cos, sin = this.sin, a = re[0] + im[0], b = re[0] - im[0];
       out[0] = a * a; out[h] = b * b;
       for (let k = 1; k < h; k++) {
         const j = h - k;
@@ -138,6 +149,18 @@
         const c = cos[k], s = sin[k];
         const xr = er + or * c + oi * s, xi = ei + oi * c - or * s;
         out[k] = xr * xr + xi * xi;
+      }
+    }
+
+    // Writes n/2 complex values, with their phase.
+    complex(x, at, w, toRe, toIm) {
+      this.run(x, at, w);
+      const h = this.h, re = this.re, im = this.im;
+      toRe[0] = re[0] + im[0]; toIm[0] = 0;
+      for (let k = 1; k < h; k++) {
+        const j = h - k, er = (re[k] + re[j]) / 2, ei = (im[k] - im[j]) / 2, or = (im[k] + im[j]) / 2, oi = (re[j] - re[k]) / 2, c = this.cos[k], s = this.sin[k];
+        toRe[k] = er + or * c + oi * s;
+        toIm[k] = ei + oi * c - or * s;
       }
     }
   }
@@ -222,8 +245,8 @@
   /* ---------- Analysis at several sampling rates ---------- */
 
   /*
-   * config: rate, fftSize, decimations, window, hop (samples), smoothMs,
-   *         peaks: { minDb, clarity, max, holdMs }, maxBlocks, lead (samples)
+   * config: rate, fftSize, decimations, window, hop (samples), lead (samples),
+   *         peaks: { minDb, clarity, max, holdMs }, maxBlocks
    *
    * A long bass window is centred further back in time than a short treble one.
    * Live, each level shows its newest sound. For finished sound, `lead` lines all
@@ -284,8 +307,6 @@
       this.rows = 0;
       this.dc = 0;
       this.dcRate = 1 - Math.exp(-2 * Math.PI * 1 / c.rate);
-      this.smooth = c.smoothMs > 0 ? Math.exp(-(c.hop / c.rate * 1000) / c.smoothMs) : 0;
-      this.state = new Float64Array(this.layout.bins);
       this.prefix = new Float64Array(N + 2);
       this.floorDb = new Float64Array(N / 2 + 1);
       this.tracker = new Tracker(c, c.hop / c.rate);
@@ -341,13 +362,11 @@
         for (let k = 0; k <= half; k++) L.power[k] *= this.scale;
       }
       for (let l = 1; l < this.levels.length; l++) this.sharper(this.levels[l]);
-      const a = this.smooth, state = this.state;
       for (let i = 0; i < layout.levels.length; i++) {
         const span = layout.levels[i], P = this.levels[span.level].shown || this.levels[span.level].power, up = span.level ? this.levels[span.level - 1].shown || this.levels[span.level - 1].power : null;
         for (let k = span.k0, o = span.start; k <= span.k1; k++, o++) {
           const w = layout.blend[o], h = k >> 1;
-          const now = w ? (1 - w) * P[k] + w * (k & 1 ? Math.sqrt(up[h] * up[h + 1]) : up[h]) : P[k];
-          const p = state[o] = a * state[o] + (1 - a) * now;
+          const p = w ? (1 - w) * P[k] + w * (k & 1 ? Math.sqrt(up[h] * up[h + 1]) : up[h]) : P[k];
           bytes[o] = p > 1e-13 ? KB.toByte(10 * Math.log10(p)) : 0;
         }
       }
@@ -367,12 +386,14 @@
      */
     sharper(L) {
       const q = L.quick, half = this.N / 2, P = L.power, S = q.power, U = this.levels[q.level];
-      const out = L.shown || (L.shown = new Float64Array(half + 1));
+      const out = L.shown || (L.shown = new Float64Array(half + 1)), step = q.ratio;
       this.fft.power(U.buf, Math.max(0, Math.floor(U.len - q.back) - this.N), this.window, S);
-      for (let k = 0; k <= half; k++) {
-        const x = k / q.ratio, i = Math.floor(x), w = x - i, a = S[i], b = S[Math.min(half, i + 1)];
+      // Only this part of a long look is drawn. The quick one has two or four times wider
+      // bins, so between two of them there are only halves and quarters.
+      for (let k = 0; k <= half / 2; k++) {
+        const i = Math.floor(k / step), w = (k - i * step) / step, a = S[i], b = S[i + 1], mid = w ? Math.sqrt(a * b) : a;
         // The neighbours fill the short gaps that a quick look has in noise.
-        const s = Math.max(1.3 * Math.pow(a, 1 - w) * Math.pow(b, w), 0.6 * Math.max(a, b, S[i ? i - 1 : 0], S[Math.min(half, i + 2)])) * this.scale;
+        const s = Math.max(1.3 * (w === 0.25 ? Math.sqrt(a * mid) : w === 0.75 ? Math.sqrt(mid * b) : mid), 0.6 * Math.max(a, b, S[i ? i - 1 : 0], S[i + 2])) * this.scale;
         out[k] = s < P[k] ? s : P[k];
       }
     }
