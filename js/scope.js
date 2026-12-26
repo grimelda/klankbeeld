@@ -1,14 +1,12 @@
 /*
  * The scope behind the dial of the tuner. Without a note it shows the bare sound of the
- * last moment. With a note it zooms in on one wave of it and holds the peak in the middle.
- * Each moment adds a row, and older rows are shifted by how far the note was off since:
- * the tail hangs straight down when it is in tune, to the right when it is sharp and to
- * the left when it is flat, further the more it is off.
+ * last moment. With a note it zooms in on one wave of it and holds on to its peak.
+ * Each moment adds a row, which stays where it is drawn: in the middle when the note is in
+ * tune, to the right when it is sharp and to the left when it is flat.
  *
  * Nothing in here knows about the screen, so it runs in the tests as well.
  */
 const WIDE = 0.06;     // seconds across without a note
-const LEAN = 0.0125;   // waves that the tail moves in a second, for each cent
 const LAYERS = 3;      // waves laid over each other, so that a row is the note and not its noise
 const KEEP = 12;       // seconds of rows
 
@@ -23,8 +21,7 @@ export class Scope {
     this.wave = 0;          // samples in one wave
     this.gain = 1;
     this.time = 0;
-    this.lean = 0;          // how far a note has run since the start, in waves
-    this.rows = [];         // { time, lean, midi, y }, the newest last; y from −1 to 1
+    this.rows = [];         // { time, cents, midi, y }, the newest last; y from −1 to 1
   }
 
   // sound: { rate, read(from, count) }; end: the newest sample to show; dt: seconds since
@@ -72,12 +69,8 @@ export class Scope {
     for (let i = 0; i < N; i++) y[i] = Math.max(-1, Math.min(1, y[i] * this.gain));
 
     this.time += dt;
-    if (note) this.lean += Math.max(-50, Math.min(50, note.cents)) * LEAN * dt;
-    this.rows.push({ time: this.time, lean: this.lean, midi: note ? note.midi : null, y: y });
+    this.rows.push({ time: this.time, cents: note ? note.cents : 0, midi: note ? note.midi : null, y: y });
     while (this.rows[0].time < this.time - KEEP) this.rows.shift();
     return y;
   }
-
-  // How far a row is to the right of the middle, as a part of the width.
-  shift(row) { return (this.lean - row.lean) * this.part; }
 }

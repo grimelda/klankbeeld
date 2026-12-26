@@ -16,8 +16,12 @@ const TAPS = 12;                  // of the low-pass filter, for each step of th
 
 const FINE = 50;                  // steps in a semitone of the picture of all sound
 export const FOLDED = 12 * FINE;
-// Lower sound gets a longer look, just long enough to tell two semitones apart: [samples, from, to].
-const FOLD = [[8192, 65, 130], [4096, 130, 520], [2048, 520, HIGHEST]];
+// Lower sound gets a longer look: [samples, from, to]. The long looks tell the strings of a
+// chord apart, the short ones follow a voice that slides.
+const FOLD = [
+  [[8192, 65, 130], [4096, 130, 520], [2048, 520, HIGHEST]],
+  [[2048, 65, 260], [1024, 260, HIGHEST]]
+];
 
 // Follows the sound at a reduced rate, and finds the partials in its last moment.
 export class Chroma {
@@ -32,13 +36,13 @@ export class Chroma {
       sum += taps[i + half] = (i ? Math.sin(x) / x : 1) * (0.5 + 0.5 * Math.cos(Math.PI * i / (half + 1)));
     }
     for (let i = 0; i < taps.length; i++) taps[i] /= sum;
-    this.folds = FOLD.map((l) => {
+    this.folds = FOLD.map((set) => set.map((l) => {
       const n = l[0], w = new Float64Array(2 * n), slope = new Float64Array(2 * n);
       for (let i = 0; i < n; i++) { w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n); slope[i] = Math.PI / n * Math.sin(2 * Math.PI * i / n); }
       const part = () => ({ re: new Float64Array(n), im: new Float64Array(n) });
       // A tone gives its own level: the window sums to n / 2, and its peak spreads over 3 bins.
       return { n: n, from: l[1], to: l[2], w: w, slope: slope, fft: new KB.RealFFT(2 * n), x: new Float32Array(2 * n), out: new Float64Array(n + 1), a: part(), b: part(), df: this.low / (2 * n), scale: 16 / (n * n) / 3 };
-    });
+    }));
     this.x = new Float32Array(LONG);
     this.done = -1;               // the newest reduced sample that is in x
     this.looks = [[LONG, LOWEST, BORDER], [SHORT, BORDER, HIGHEST]].map((l) => {
@@ -69,11 +73,26 @@ export class Chroma {
    * Everything that sounds, noise as well, with all octaves laid over each other: a level
    * in dB for each step, from the low side of C to the high side of B. Nothing is picked
    * out or left out. The energy of each bin goes to the frequency at which its phase really
-   * turns ("reassignment"), so a tone is as thin as it is steady and noise stays grain.
+   * turns ("reassignment"), so a tone is as thin as it is steady and noise stays grain. The
+   * long and the short looks are averaged in dB: what only one of them smears out falls away.
    */
   fold(a4) {
+    const at = (i) => (i + FOLDED) % FOLDED, both = this.folds.map((set) => {
+      const p = this.foldOne(set, a4), out = new Float32Array(FOLDED);
+      for (let i = 0; i < FOLDED; i++) {
+        // A tone lies between two steps or on one; a short look also misses steps.
+        let v = p[i];
+        for (let j = 1; j <= 3; j++) v = Math.max(v, Math.max(p[at(i - j)], p[at(i + j)]) * Math.pow(10, -0.2 * j * j));
+        out[i] = 10 * Math.log10(v + 1e-13);
+      }
+      return out;
+    });
+    return both[0].map((db, i) => (db + both[1][i]) / 2);
+  }
+
+  foldOne(set, a4) {
     const out = new Float64Array(FOLDED);
-    this.folds.forEach((L) => {
+    set.forEach((L) => {
       L.x.set(this.x.subarray(LONG - L.n));
       const a = complex(L, L.w, L.a), b = complex(L, L.slope, L.b), first = Math.floor(L.from / L.df) - 4, end = Math.min(L.n - 1, Math.ceil(L.to / L.df) + 4);
       for (let k = Math.max(2, first); k < end; k++) {
@@ -86,7 +105,7 @@ export class Chroma {
         out[(((i + 1) % FOLDED) + FOLDED) % FOLDED] += p * u;
       }
     });
-    return Float32Array.from(out, (p) => 10 * Math.log10(p + 1e-15));
+    return out;
   }
 
   // The partials that stand clear of their surroundings: [{ f, db, clear }], low to high.
@@ -121,6 +140,45 @@ export class Chroma {
     all.forEach((p) => { top = Math.max(top, p.db); });
     return all.filter((p) => p.db > top - 50).sort((p, q) => q.db - p.db).slice(0, 48).sort((p, q) => p.f - q.f);
   }
+}
+
+/*
+ * Makes the notes in a fold() easier to see. What stands out from its surroundings does so
+ * a little more, a thin line gets a few cents of body, and the place of each note that was
+ * found (list, after findNotes) gets brighter. voice: the frequency that the waterfall
+ * follows, or 0. slide: 0 to 1, whether that moves as a voice does; a string that is
+ * plucked stays as it was measured. before: the last result, for its memory.
+ */
+const NOTE = 9, BACK = 15, AROUND = 24;
+export function stress(db, list, voice, slide, a4, before) {
+  const n = db.length, out = new Float32Array(n), lift = new Float32Array(n), down = new Float32Array(n), at = (i) => ((i % n) + n) % n;
+  const mark = (to, f, by, wide) => {
+    const mid = (69.5 + 12 * Math.log2(f / a4)) * FINE - 0.5, first = Math.round(mid);
+    for (let i = first - 2 * wide; i <= first + 2 * wide; i++) to[at(i)] = Math.max(to[at(i)], by * Math.exp(-Math.pow((i - mid) / wide, 2)));
+  };
+  // The octaves of a note lie on its own line. Its other overtones fall on the lines of
+  // other notes, so they step back.
+  list.forEach((p) => { if (p.of >= 0) { if (p.n & (p.n - 1)) mark(down, p.f, BACK, 12); else mark(lift, p.f, NOTE, 9); } });
+  if (voice && slide) { mark(lift, voice, (NOTE + 9) * slide, 12); [3, 5, 7, 9, 11].forEach((k) => mark(down, voice * k, BACK * slide, 16)); }
+  if (before) for (let i = 0; i < n; i++) { lift[i] = Math.max(lift[i], before.lift[i] * 0.7); down[i] = Math.max(down[i], before.down[i] * 0.8); }
+  let sum = 0;
+  for (let i = -AROUND; i <= AROUND; i++) sum += db[at(i)];
+  for (let i = 0; i < n; i++) {
+    let top = db[i];
+    for (let j = 1; j <= 3; j++) top = Math.max(top, Math.max(db[at(i - j)], db[at(i + j)]) - 1.5 * j * j);
+    const clear = Math.max(0, Math.min(30, top - sum / (2 * AROUND + 1)));
+    out[i] = top - 8 + 0.5 * clear + lift[i] - down[i] * Math.max(0, 1 - lift[i] / NOTE);
+    sum += db[at(i + AROUND + 1)] - db[at(i - AROUND)];
+  }
+  if (voice && slide) {
+    // A voice slides, which spreads its energy. Gathered at the pitch that it is followed at, it
+    // is a line again, and all the rest steps back a little.
+    let top = -200;
+    for (let i = 0; i < n; i++) top = Math.max(top, out[i] -= 9 * slide * (1 - Math.min(1, lift[i] / NOTE)));
+    const mid = (69.5 + 12 * Math.log2(voice / a4)) * FINE - 0.5, first = Math.round(mid);
+    for (let i = first - 12; i <= first + 12; i++) out[at(i)] = Math.max(out[at(i)], top + 7 - 30 * (1 - slide) - 0.35 * (i - mid) * (i - mid));
+  }
+  return { db: out, lift: lift, down: down };
 }
 
 // The spectrum of L.x under a window, with its phase.

@@ -966,7 +966,7 @@ function placeControls() {
   const edge = Math.max(stage.spot(0, 0).x, stage.spot(0, g).x);
   $('reset-max').style.right = stage.side ? H - edge + 8 + 'px' : '';
   $('compare').style.left = stage.side ? edge - g + 8 + 'px' : '';
-  $('corner').style.maxHeight = stage.side ? '' : Math.max(42, stage.wfH - stage.covered - (S.hums ? 46 : 12)) + 'px';
+  $('corner').style.maxHeight = stage.side ? '' : Math.max(42, stage.wfH - (S.hums ? 46 : 12)) + 'px';
   updateLabels();
 }
 
@@ -1051,11 +1051,9 @@ function placeTuner() {
   box.hidden = !S.tunerOn;
   document.body.classList.toggle('tuning', S.tunerOn);
   style.width = stage.side ? long + 'px' : ''; style.height = stage.side ? '' : long + 'px';
-  box.classList.toggle('narrow', (stage.side ? long : stage.W - 16) < 340);
+  box.classList.toggle('narrow', (stage.side ? long : stage.W - 62) < 326);
   document.body.style.setProperty('--tuner', long + 8 + 'px');
   stage.covered = S.tunerOn ? long + 8 : 0;
-  // Upright under a large tuner there may be no room for the buttons.
-  document.body.classList.toggle('crowded', !stage.side && stage.wfH - stage.covered < (S.hums && !S.clean ? 84 : 50));
   Array.from(box.querySelectorAll('.choices button')).forEach((b) => { b.classList.toggle('on', b.value === S.tunerView); b.setAttribute('aria-pressed', String(b.value === S.tunerView)); });
   tunerPitch.value = S.a4;
   $('tuner-a4').querySelector('output').textContent = S.a4 + ' Hz';

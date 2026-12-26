@@ -28,11 +28,11 @@ Everything stays on your device.
   clear note and a small button offers the tuner.
 - **Tuner** in a popup over the far end of the waterfall; drag its edge to make it larger. The
   dial shows one note, with a scope of the sound behind it. The scope zooms in on one wave of
-  the note and holds its peak in the middle. Older sound hangs below it as a tail: straight
-  down in tune, to the right when sharp, to the left when flat, further the more it is off.
-  *Twelve notes* is a waterfall of all sound with the octaves on top of each other, on a line
-  for each note. It is drawn as it was measured, noise included; only the names and cents at
-  the head are an explanation, so several strings can be tuned at once.
+  the note and draws it where the needle points: in the middle when it is in tune. It runs
+  the way the waterfall does, and so the dial lies on its side on a wide screen.
+  *Twelve notes* is a waterfall of all sound with the octaves on top of each other, on a strip
+  for each note. Found notes are made a little brighter in it, and a voice that slides is
+  gathered into a line. Each note gets its cents, so several strings can be tuned at once.
   The slider sets A4. It opens again the way you left it.
 - **Only the waterfall**: the eye hides the rest, except the colours and the tuner.
 - **Input gain**: fixed, per microphone and browser, because one browser hands over the same

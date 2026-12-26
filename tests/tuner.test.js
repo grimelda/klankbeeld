@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 globalThis.self = globalThis;
-const { Chroma, findNotes, NoteKeeper } = await import('../js/chroma.js');
+const { Chroma, findNotes, stress, NoteKeeper } = await import('../js/chroma.js');
 
 const RATE = 48000;
 const pitch = (midi, cents) => 440 * Math.pow(2, (midi - 69 + (cents || 0) / 100) / 12);
@@ -87,16 +87,14 @@ function watch(midi, cents, seconds) {
   return s;
 }
 
-test('the scope holds one peak in the middle, and the tail leans the way the note is off', () => {
+test('the scope holds on to one wave, and each row keeps how far the note was off', () => {
   for (const [midi, cents] of [[40, 0], [57, 12], [69, -20], [88, 5]]) {
     const s = watch(midi, cents, 2), rows = s.rows.slice(-60);
     rows.forEach((r) => { const top = r.y.indexOf(Math.max(...r.y)); assert.ok(Math.abs(top - 149.5) < 9, midi + ': ' + top); });
     // One wave only: nothing at the sides.
     assert.ok(Math.abs(rows[59].y[3]) < 0.03 && Math.abs(rows[59].y[296]) < 0.03);
-    assert.equal(Math.sign(s.shift(rows[0])), Math.sign(cents));
-    assert.equal(s.shift(rows[59]), 0);
+    rows.forEach((r) => assert.equal(r.cents, cents));
   }
-  assert.ok(watch(57, 20, 1).lean > 1.9 * watch(57, 10, 1).lean);
 });
 
 test('without a note the scope shows the sound itself, and silence stays flat', () => {
@@ -104,8 +102,20 @@ test('without a note the scope shows the sound itself, and silence stays flat', 
   let y;
   for (let k = 0; k < 60; k++) y = s.update(1 / 60, { rate: RATE, read: (a, n) => Float32Array.from({ length: n }, () => 0.01 * noise()) }, RATE + k * 800, null);
   assert.equal(s.zoom, 0);
-  assert.equal(s.lean, 0);
   assert.ok(Math.max(...y) > 0.2 && Math.max(...y) <= 1);
   const flat = new Scope(300).update(1 / 60, { rate: RATE, read: (a, n) => new Float32Array(n) }, RATE, null);
   assert.ok(flat.every((v) => v === 0));
+});
+
+test('a found note gets brighter where it sounds, and silence stays dark', () => {
+  const f = pitch(57, 0), c = new Chroma(RATE);
+  c.hear((from, n) => Float32Array.from({ length: n }, (_, i) => 0.05 * Math.sin(2 * Math.PI * f * (from + i) / RATE) + 0.0005 * noise()), RATE * 2);
+  const all = c.fold(440), list = c.partials();
+  findNotes(list);
+  const s = stress(all, list, 0, 0, 440, null), at = Math.round(9.5 * 50);
+  assert.ok(Math.abs(s.db.indexOf(Math.max(...s.db)) - at) <= 3, 'at the same place');
+  assert.ok(s.db[at] > all[at] + 8);
+  const rest = (v) => v.slice(at + 80, at + 120).reduce((sum, x) => sum + x, 0) / 40;
+  assert.ok(s.db[at] - rest(s.db) > all[at] - rest(all), 'the rest stays behind');
+  assert.ok(stress(new Float32Array(600).fill(-150), [], 0, 0, 440, null).db.every((v) => v < -140));
 });

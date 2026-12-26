@@ -3,15 +3,15 @@
  * note and how far it is off, with a scope of the sound
  * itself behind it (see scope.js). The other is a waterfall of all sound with the octaves
  * on top of each other, and a line for each of the twelve notes: on the high side of it is
- * sharp, on the low side flat. The picture is what was measured; only the names and the
- * cents at the head are an explanation of it.
+ * sharp, on the low side flat. The picture is what was measured, a little brighter
+ * where a note was found; the names and the cents at the head explain it.
  */
 import { t } from './i18n.js';
 import { settings as S } from './settings.js';
 import { colourAt, pitchColour, tone } from './palettes.js';
 import { formatHz } from './stage.js';
 import { Scope } from './scope.js';
-import { Chroma, FOLDED, findNotes, withVoice, NoteKeeper } from './chroma.js';
+import { Chroma, FOLDED, findNotes, stress, withVoice, NoteKeeper } from './chroma.js';
 
 const KB = self.KB;
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
@@ -19,7 +19,7 @@ const TUNED = 3;                  // cents
 const LIFT = -3;                  // dB: octaves add up here, which this takes off again
 const LOOK = 0.04;                // seconds between two looks at all notes
 const SPEED = 54;                 // pixels that a second takes on the lines
-const FLOW = 90;                  // pixels that a second takes behind the dial
+const FLOW = 60;                  // pixels that a second takes behind the dial
 const KEEP = 14;                  // seconds of traces, for when the panel is resized
 const SWEEP = 52 * Math.PI / 180; // half of the dial
 const calm = self.matchMedia ? self.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
@@ -94,12 +94,15 @@ export class Tuner {
     if (note) this.angle += (Math.max(-50, Math.min(50, this.shown)) / 50 * SWEEP - this.angle) * glide;
     const a = note ? this.level : 1, tuned = note && live && this.good > 0.1;
 
-    // As large as fits: the arc across, the note under its top.
-    const w = this.w, h = this.h, pad = 25;
-    this.drawScope(ctx, dt, sound, live ? n || note : null);
-    const r = Math.max(60, Math.min((w / 2 - 28) / Math.sin(SWEEP) - 8, (h - pad - 10) / 1.07, 420)), cx = w / 2;
-    const cy = pad + r + Math.max(0, (h - pad - 10 - r * 1.07) / 2);
-    const at = (angle, q) => [cx + Math.sin(angle) * q, cy - Math.cos(angle) * q];
+    // As large as fits: the arc across, the note inside it. The dial faces the edge where new
+    // sound comes in: up on an upright screen, and on a wide one to the left, with sharp at the top.
+    const lying = this.stage.side, w = lying ? this.h : this.w, h = lying ? this.w : this.h, pad = lying ? 36 : 25;
+    const r = Math.max(60, Math.min((w / 2 - 28) / Math.sin(SWEEP) - 8, (h - pad - 10) / 1.07, 420)), across = w / 2;
+    this.drawScope(ctx, dt, sound, live ? { f: (n || note).f, midi: note.midi, cents: this.angle / SWEEP * 50 } : null, r, tuned);
+    const along = pad + r + Math.max(0, (h - pad - 10 - r * 1.07) / (lying ? 4 : 2));
+    const at = (angle, q) => (lying ? [along - Math.cos(angle) * q, across - Math.sin(angle) * q] : [across + Math.sin(angle) * q, along - Math.cos(angle) * q]);
+    // The middle of the words.
+    const cx = lying ? along - r * 0.2 : across, cy = lying ? across + r * 0.38 : along;
     const stroke = (angle, q0, q1, wide, colour) => {
       ctx.beginPath(); ctx.moveTo(...at(angle, q0)); ctx.lineTo(...at(angle, q1));
       ctx.lineWidth = wide; ctx.strokeStyle = colour; ctx.stroke();
@@ -107,7 +110,7 @@ export class Tuner {
     ctx.lineCap = 'round';
     const long = Math.max(9, r * 0.085);
     // Where it is in tune.
-    ctx.beginPath(); ctx.arc(cx, cy, r - long / 2, -Math.PI / 2 - SWEEP * TUNED / 50, -Math.PI / 2 + SWEEP * TUNED / 50);
+    ctx.beginPath(); ctx.arc(lying ? along : across, lying ? across : along, r - long / 2, (lying ? -Math.PI : -Math.PI / 2) - SWEEP * TUNED / 50, (lying ? -Math.PI : -Math.PI / 2) + SWEEP * TUNED / 50);
     ctx.lineWidth = long + 8; ctx.lineCap = 'butt'; ctx.strokeStyle = `rgba(${this.green},${tuned ? 0.5 : 0.2})`; ctx.stroke();
     ctx.lineCap = 'round';
     const small = Math.max(10, Math.min(15, r * 0.075));
@@ -115,7 +118,7 @@ export class Tuner {
       const ten = c % 10 === 0, angle = c / 50 * SWEEP;
       if (!ten && (r < 130 || c % 2)) continue;
       stroke(angle, r - (ten ? long : long * 0.5), r, ten ? 2 : 1, this.ink(c === 0 ? 0.95 : ten ? 0.6 : 0.28));
-      if (ten && (c % 20 === 0 || r > 170 || Math.abs(c) === 50 && r > 120)) { const p = at(angle, r + 13); this.text(whole(c), p[0], p[1], small, c ? 500 : 600, this.ink(c ? 0.55 : 0.9), 'center'); }
+      if (ten && (c % 20 === 0 || r > 170 || Math.abs(c) === 50 && r > 120)) { const p = at(angle, r + (lying ? 18 : 13)); this.text(whole(c), p[0], p[1], small, c ? 500 : 600, this.ink(c ? 0.55 : 0.9), 'center'); }
     }
 
     const q = r - long * 1.5;
@@ -138,15 +141,16 @@ export class Tuner {
     this.text(String(note.octave), cx + wide / 2 + size * 0.05, y + size * 0.3, size * 0.36, 500, this.ink(0.7));
     const line = Math.max(14, Math.min(30, r * 0.12)), y1 = y + size * 0.5 + line * 0.75;
     this.text(tuned ? t('In tune') : Math.abs(this.shown) < 1 ? '0' : whole(this.shown) + ' ' + t('cents'), cx, y1, line, 600, this.shade(tuned ? 0 : this.shown, 1), 'center');
-    if (y1 + line * 1.5 < h) this.text(formatHz(note.f, true), cx, y1 + line * 1.12, Math.max(11.5, line * 0.62), 500, this.ink(0.62), 'center');
+    if (y1 + line * 1.5 < this.h) this.text(formatHz(note.f, true), cx, y1 + line * 1.12, Math.max(11.5, line * 0.62), 500, this.ink(0.62), 'center');
     ctx.globalAlpha = 1;
   }
 
-  // The sound itself, behind the whole dial: the newest at the top, older sound below it.
-  drawScope(ctx, dt, sound, note) {
+  // The sound itself, behind the whole dial. It runs the way the waterfall does.
+  // The middle is the perfect note; each row lies as far off it as the needle did.
+  drawScope(ctx, dt, sound, note, r, tuned) {
     if (!sound) return;
-    const w = this.w, h = this.h, N = 300, scope = this.scope || (this.scope = new Scope(N)), end = Math.round(this.stage.t * sound.rate);
-    scope.part = Math.min(0.62, 460 / w);
+    const lying = this.stage.side, w = lying ? this.h : this.w, h = lying ? this.w : this.h, N = 300, scope = this.scope || (this.scope = new Scope(N)), end = Math.round(this.stage.t * sound.rate);
+    scope.part = Math.min(0.42, 300 / w);
     // Frozen, it rests; otherwise it shows what comes in.
     if (end !== this.heard) { this.heard = end; scope.update(dt, sound, end, note); }
     if (this.tint !== S.palette) { this.tint = S.palette; this.shades = new Map(); }
@@ -156,23 +160,37 @@ export class Tuner {
       return this.shades.get(midi);
     };
     const high = Math.max(1, Math.round(h / 1.5)), strip = this.strip || (this.strip = document.createElement('canvas')), g = strip.getContext('2d');
-    if (strip.width !== N || strip.height !== high) { strip.width = N; strip.height = high; }
-    const image = g.createImageData(N, high), px = image.data, rows = scope.rows;
+    const iw = lying ? high : N, ih = lying ? N : high;
+    if (strip.width !== iw || strip.height !== ih) { strip.width = iw; strip.height = ih; }
+    const image = g.createImageData(iw, ih), px = image.data, rows = scope.rows;
     for (let j = 0, i = rows.length - 1; j < high && i >= 0; j++) {
       const time = scope.time - j / high * h / FLOW;
       while (i >= 0 && rows[i].time > time) i--;
       const row = rows[Math.max(0, i)], next = rows[Math.min(rows.length - 1, i + 1)];
       if (i < 0) break;
-      const u = next === row ? 0 : (time - row.time) / (next.time - row.time), off = (scope.shift(row) + (scope.shift(next) - scope.shift(row)) * u) * N, shades = shadesOf(row.midi);
+      const u = next === row ? 0 : (time - row.time) / (next.time - row.time), off = this.aside(row.cents + (Math.abs(next.cents - row.cents) < 12 ? next.cents - row.cents : 0) * u, r) / w * N, old = 1 - 0.65 * j / high, shades = shadesOf(row.midi);
       for (let x = 0; x < N; x++) {
         const at = x - off, k = Math.floor(at);
         if (k < 0 || k >= N - 1) continue;
-        const v = row.y[k] + (row.y[k + 1] - row.y[k]) * (at - k), c = shades[Math.round(63 * Math.max(0, v))], o = 4 * (j * N + x);
-        px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = v > 0 ? 255 * Math.min(1, v * 6) : 0;
+        const v = row.y[k] + (row.y[k + 1] - row.y[k]) * (at - k), c = shades[Math.round(63 * Math.max(0, v))], o = 4 * (lying ? (N - 1 - x) * high + j : j * N + x);
+        px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = v > 0 ? 255 * old * Math.min(1, v * 6) : 0;
       }
     }
     g.putImageData(image, 0, 0);
-    ctx.drawImage(strip, 0, 0, w, h);
+    ctx.drawImage(strip, 0, 0, this.w, this.h);
+    const half = Math.max(6, this.aside(TUNED, r));
+    this.band(ctx, 0, h, w / 2 - half, w / 2 + half, tuned ? this.green : this.stage.ink, tuned ? 2 : 1, lying);
+  }
+  // How far from the middle a note stands that is this many cents off: under the needle.
+  aside(cents, r) { return Math.sin(cents / 50 * SWEEP) * r; }
+
+  // A strip like the one under the cursor of the waterfall, which leaves the picture in sight.
+  band(ctx, a, b, c, e, rgb, more, lying) {
+    const box = (c0, c1) => { if (lying) ctx.fillRect(a, this.h - c1, b - a, c1 - c0); else ctx.fillRect(c0, a, c1 - c0, b - a); };
+    ctx.fillStyle = `rgba(${rgb},${0.05 * more})`;
+    box(c, e);
+    ctx.fillStyle = `rgba(${rgb},${0.16 * more})`;
+    box(c, c + 0.5); box(e - 0.5, e);
   }
 
   /* ---------- all twelve notes ---------- */
@@ -185,7 +203,12 @@ export class Tuner {
     this.chroma.hear(sound.read, Math.round(now * sound.rate));
     const list = this.chroma.partials(), lead = this.stage.tunerNote(false, true), hum = (f, db) => this.stage.isHum(f, db) && db < -60;
     this.keeper.update(now, withVoice(findNotes(list), list, lead && lead.f), S.a4, hum);
-    this.looks.push({ t: now, sound: this.chroma.fold(S.a4) });
+    // A voice is never quite still: over a quarter of a second it moves more than a string does.
+    this.leads = (this.looks.length ? this.leads : []).concat(lead ? lead.f : 0).slice(-7);
+    const run = this.leads.filter((f) => f), range = run.length > 3 ? 1200 * Math.log2(Math.max(...run) / Math.min(...run)) : 0;
+    this.slide = Math.max((this.looks.length ? this.slide : 0) * 0.93, range < 150 ? Math.max(0, Math.min(1, (range - 7) / 12)) : 0);
+    this.stress = stress(this.chroma.fold(S.a4), list, lead ? lead.f : 0, this.slide, S.a4, this.looks.length ? this.stress : null);
+    this.looks.push({ t: now, sound: this.stress.db });
     while (this.looks[0].t < now - KEEP) { this.looks.shift(); this.painted--; }
   }
 
@@ -231,8 +254,6 @@ export class Tuner {
     const lying = this.stage.side, d = this.d, long = lying ? this.w : this.h, wide = lying ? this.h : this.w, lane = wide / 12;
     const size = Math.max(10, Math.min(24, lane * (lying ? 0.62 : 0.42))), head = Math.round(lying ? size * 5.1 + 14 : size * 2.9 + 16);
     const across = (k, cents) => (k + 0.5 + cents / 100) * lane;
-    // A box from a to b along time and from c to e across.
-    const box = (g, a, b, c, e) => { if (lying) g.fillRect(a, wide - e, b - a, e - c); else g.fillRect(c, a, e - c, b - a); };
     const lanes = this.keeper.lanes(this.stage.t);
 
     // The sound is painted once and then moved along, like the waterfall.
@@ -261,9 +282,8 @@ export class Tuner {
     }
 
     for (let k = 0; k < 12; k++) {
-      const o = lanes[k], tuned = o && o.now && Math.abs(o.cents) < TUNED, mid = Math.round(across(k, 0) * d) / d, half = tuned ? 0.75 : 0.5;
-      ctx.fillStyle = tuned ? `rgba(${this.green},0.8)` : this.ink(o && o.now ? 0.4 : 0.2);
-      box(ctx, head, long, mid - half, mid + half);
+      const o = lanes[k], tuned = o && o.now && Math.abs(o.cents) < TUNED, mid = across(k, 0), half = Math.max(3, lane * 0.13);
+      this.band(ctx, head, long, mid - half, mid + half, tuned ? this.green : this.stage.ink, tuned ? 2.4 : o && o.now ? 1.6 : 0.8, lying);
     }
     for (let k = 0; k < 12; k++) {
       const o = lanes[k], c = across(k, 0), fade = !o ? 0 : o.now ? 1 : Math.max(0, 0.6 * (1 - o.age / 3)), on = o && o.now;
