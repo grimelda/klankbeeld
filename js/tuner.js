@@ -18,6 +18,8 @@ const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-
 const TUNED = 3;                  // cents
 const LIFT = -3;                  // dB: octaves add up here, which this takes off again
 const LOOK = 0.04;                // seconds between two looks at all notes
+const THIN = 6;                   // cents: half the width of a voice
+const BRIGHT = 0.74;               // the most light it gets, short of white
 const SPEED = 54;                 // pixels that a second takes on the lines
 const FLOW = 60;                  // pixels that a second takes behind the dial
 const KEEP = 14;                  // seconds of traces, for when the panel is resized
@@ -220,11 +222,13 @@ export class Tuner {
     const list = this.chroma.partials(), lead = this.stage.tunerNote(false, true), hum = (f, db) => this.stage.isHum(f, db) && db < -60;
     this.keeper.update(now, withVoice(findNotes(list), list, lead && lead.f), S.a4, hum);
     const all = this.chroma.fold(S.a4);
-    // Two readings of the pitch in each look, in semitones, for the line.
-    if (this.looks.length === 0) this.line = [];
-    [LOOK / 2, 0].forEach((ago) => { const f = this.chroma.voice(ago); this.line.push({ t: now - ago, m: f && !hum(f, -61) ? 69 + 12 * Math.log2(f / S.a4) : null }); });
-    this.looks.push({ t: now, sound: all, clear: this.contrast(all) });
-    while (this.line[0].t < now - KEEP) this.line.shift();
+    // Two readings of the pitch in each look, in semitones, when one voice sounds alone. It
+    // comes up over a tenth of a second, so that a stray reading does not show.
+    const was = this.looks.length ? this.looks[this.looks.length - 1].voice : { to: null, on: 0 };
+    let before = was.to;
+    const [half, to] = [LOOK / 2, 0].map((ago) => { const f = this.chroma.voice(ago); const m = f && !hum(f, -61) ? 69 + 12 * Math.log2(f / S.a4) : null; return before = m === null || before === null || Math.abs(m - before) > 1 ? m : before + (m - before) * 0.45; });
+    const voice = { half: half, to: to, on: to === null ? 0 : Math.min(1, was.on + 0.34), db: to === null ? -127 : this.gather(all, to) };
+    this.looks.push({ t: now, sound: all, clear: this.contrast(all), voice: voice });
     while (this.looks[0].t < now - KEEP) { this.looks.shift(); this.painted--; }
   }
 
@@ -240,33 +244,12 @@ export class Tuner {
     return out;
   }
 
-  // A fine line along the pitch of a voice. The picture under it stays as it was measured.
-  drawVoice(ctx, head, long, lane, lying) {
-    const now = this.stage.t, till = now - (long - head) / SPEED - 0.1, runs = [];
-    let run = null;
-    // Pieces without a leap; what is shorter than a tenth of a second is no note.
-    (this.line || []).forEach((p) => {
-      if (p.t < till) return;
-      if (p.m === null || run && Math.abs(p.m - run[run.length - 1].m) > 1) run = null;
-      if (p.m === null) return;
-      if (!run) runs.push(run = []);
-      run.push(p);
-    });
-    ctx.save();
-    ctx.beginPath(); if (lying) ctx.rect(head, 0, long - head, this.h); else ctx.rect(0, head, this.w, long - head); ctx.clip();
-    ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = 1.25; ctx.strokeStyle = this.ink(0.85);
-    ctx.beginPath();
-    runs.filter((r) => r.length > 5).forEach((r) => {
-      const at = (i) => r[Math.max(0, Math.min(r.length - 1, i))].m, soft = r.map((p, i) => (at(i - 1) + 2 * at(i) + at(i + 1)) / 4);
-      // Past B it goes on at C, so a piece may show in more than one octave.
-      const low = Math.floor((Math.min(...soft) + 0.5) / 12), high = Math.floor((Math.max(...soft) + 0.5) / 12);
-      for (let o = low; o <= high; o++) r.forEach((p, i) => {
-        const a = head + (now - p.t) * SPEED, c = (soft[i] - 12 * o + 0.5) * lane;
-        ctx[i ? 'lineTo' : 'moveTo'](lying ? a : c, lying ? this.h - c : a);
-      });
-    });
-    ctx.stroke();
-    ctx.restore();
+  // The level of a voice, whose energy lies spread around its pitch while that moves.
+  gather(all, m) {
+    let sum = 0;
+    const mid = Math.round((m + 0.5) * FOLDED / 12), wide = Math.round(0.4 * FOLDED / 12);
+    for (let i = mid - wide; i <= mid + wide; i++) sum += Math.pow(10, all[((i % FOLDED) + FOLDED) % FOLDED] / 10);
+    return 10 * Math.log10(sum + 1e-13);
   }
 
   // Which note is pointed at, or −1. x and y in the picture.
@@ -280,7 +263,7 @@ export class Tuner {
 
   // The sound between two looks, as columns of the roll from x0 + 1 to x1, in the colours
   // and with the contrast of the waterfall.
-  paint(g, from, till, x0, x1, place, rc, lying) {
+  paint(g, from, till, x0, x1, place, rc, lying, voice, next) {
     if (!this.tints) {
       this.tints = new Uint8ClampedArray(48 * 128 * 3);
       for (let k = 0; k < 48; k++) for (let i = 0; i < 128; i++) this.tints.set(this.hue((k + 0.5) / 4 - 0.5, i / 127), (k * 128 + i) * 3);
@@ -297,10 +280,20 @@ export class Tuner {
     };
     const old = new Float32Array(rc), fresh = new Float32Array(rc);
     for (let i = 0; i < rc; i++) { old[i] = at(p, i); fresh[i] = at(q, i); }
+    // A voice lights up a little where its pitch is, in the colours of the picture and with
+    // its grain. Where it slides its light is spread out, so what rests
+    // shows best. The rest of the sound steps back a little meanwhile.
+    const track = (u) => { const k = u < 0.5 ? [voice.to, next.half] : [next.half, next.to], v = 2 * u - (u < 0.5 ? 0 : 1); return k[0] === null || k[1] === null || Math.abs(k[0] - k[1]) > 1 ? null : k[0] + (k[1] - k[0]) * v; };
+    const thin = Math.max(THIN * rc / 1200, 0.6 * this.d), glint = new Float32Array(rc);
     for (let x = x0 + 1; x <= x1; x++) {
-      const u = (x - x0) / (x1 - x0);
+      const u = (x - x0) / (x1 - x0), m0 = track((x - 1 - x0) / (x1 - x0)), m1 = track(u - 1e-6), on = voice.on + (next.on - voice.on) * u;
+      glint.fill(0);
+      if (m0 !== null && m1 !== null && on > 0) {
+        const c0 = (Math.min(m0, m1) + 0.5) * rc / 12, c1 = (Math.max(m0, m1) + 0.5) * rc / 12, top = on / (1 + (c1 - c0) / (4 * thin)) * Math.min(BRIGHT, 0.22 + tone(Math.max(-127, Math.min(0, voice.db + (next.db - voice.db) * u + LIFT)), look));
+        for (let i = Math.floor(c0 - 6 * thin); i <= c1 + 6 * thin; i++) { const off = Math.max(0, c0 - i - 0.5, i + 0.5 - c1) / thin; glint[((i % rc) + rc) % rc] = top * (0.6 * Math.exp(-off * off) + 0.4 * Math.exp(-off * off / 9)); }
+      }
       for (let i = 0; i < rc; i++) {
-        const v = old[i] + (fresh[i] - old[i]) * u, c = 3 * (Math.floor(i / rc * 48) * 128 + Math.round(Math.min(1, v) * 127)), o = 4 * (lying ? rc - 1 - i : i);
+        const raw = (old[i] + (fresh[i] - old[i]) * u) * (1 - 0.22 * on), v = Math.max(raw, raw * 0.25 + glint[i] * (0.72 + 0.6 * raw)), c = 3 * (Math.floor(i / rc * 48) * 128 + Math.round(Math.min(1, v) * 127)), o = 4 * (lying ? rc - 1 - i : i);
         px[o] = tints[c]; px[o + 1] = tints[c + 1]; px[o + 2] = tints[c + 2]; px[o + 3] = 255;
       }
       g.putImageData(image, lying ? place(x) : 0, lying ? 0 : place(x));
@@ -334,8 +327,8 @@ export class Tuner {
     for (this.painted = Math.max(1, this.painted); this.painted < this.looks.length; this.painted++) {
       const a = this.looks[this.painted - 1], b = this.looks[this.painted], x0 = Math.floor(a.t * px), x1 = Math.floor(b.t * px), n = x1 - x0;
       if (b.t < this.stage.t - (long - head) / SPEED - 0.2 || n <= 0) continue;
-      this.paint(g, a.sound, b.sound, x0, x1, place, rc, lying);
-      this.paint(this.sharp.getContext('2d'), a.clear, b.clear, x0, x1, place, rc, lying);
+      this.paint(g, a.sound, b.sound, x0, x1, place, rc, lying, a.voice, b.voice);
+      this.paint(this.sharp.getContext('2d'), a.clear, b.clear, x0, x1, place, rc, lying, a.voice, b.voice);
     }
 
     if (this.looks.length > 1) {
@@ -360,7 +353,6 @@ export class Tuner {
       const o = lanes[k], tuned = o && o.now && Math.abs(o.cents) < TUNED, mid = across(k, 0);
       this.band(ctx, head, long, mid - strip, mid + strip, tuned ? this.green : this.stage.ink, k === this.pick ? 3 : tuned ? 2.4 : o && o.now ? 1.6 : 0.8, lying, k === this.pick);
     }
-    this.drawVoice(ctx, head, long, lane, lying);
     for (let k = 0; k < 12; k++) {
       const o = lanes[k], c = across(k, 0), fade = !o ? 0 : o.now ? 1 : Math.max(0, 0.6 * (1 - o.age / 3)), on = o && o.now;
       const letter = KB.note(S.a4 * Math.pow(2, (k - 9) / 12), S.a4).letter, weight = on ? 700 : 500;
