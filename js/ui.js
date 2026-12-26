@@ -186,7 +186,7 @@ export function settingsSheet(info, focusId, actions) {
       offer.hidden = pro;
       label.textContent = t('Upgrade to Pro');
       if (!pro) cost.textContent = price();
-      note.textContent = pro ? t('This is Pro. Thank you for your support.') : t('A finer finish for the menus, and a way to support the makers. Everything else is the same.');
+      note.textContent = pro ? t('This is Pro. Thank you for your support.') : t('A finer finish for the menus; everything else is the same. Buying it encourages active development. Feature ideas and feedback are welcome on GitHub!');
     });
   } else {
     body.appendChild(el('p', { class: 'intro' }, [t('Klankbeeld is made with love by Silly Sound Systems. Enjoying it?'), ' ', link('https://ko-fi.com/sillysystems', t('Buy us a coffee.')), ' ', link(code, t('Or contribute on GitHub.'))]));
