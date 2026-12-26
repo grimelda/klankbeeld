@@ -983,6 +983,8 @@ function updateLabels() {
   $('notes').setAttribute('aria-pressed', String(S.notes));
   $('tune').classList.toggle('on', S.tunerOn);
   $('tune').setAttribute('aria-pressed', String(S.tunerOn));
+  $('tune').title = t('Tuner: {0}', S.tunerOn ? t(S.tunerView === 'notes' ? 'Twelve notes' : 'Dial') : t('Off'));
+  $('tune').setAttribute('aria-label', $('tune').title);
   $('hums').classList.toggle('on', S.hums);
   $('hums').setAttribute('aria-pressed', String(S.hums));
   $('record').classList.toggle('on', !!recording);
@@ -1051,10 +1053,8 @@ function placeTuner() {
   box.hidden = !S.tunerOn;
   document.body.classList.toggle('tuning', S.tunerOn);
   style.width = stage.side ? long + 'px' : ''; style.height = stage.side ? '' : long + 'px';
-  box.classList.toggle('narrow', (stage.side ? long : stage.W - 62) < 326);
   document.body.style.setProperty('--tuner', long + 8 + 'px');
   stage.covered = S.tunerOn ? long + 8 : 0;
-  Array.from(box.querySelectorAll('.choices button')).forEach((b) => { b.classList.toggle('on', b.value === S.tunerView); b.setAttribute('aria-pressed', String(b.value === S.tunerView)); });
   tunerPitch.value = S.a4;
   $('tuner-a4').querySelector('output').textContent = S.a4 + ' Hz';
 }
@@ -1226,19 +1226,33 @@ function freeze() {
   if (file || !mic.stream) { listen(); return; }
   if (stage.follow) stage.hold(); else goLive();
 }
+// With only the waterfall in sight, the buttons show for a moment when someone is there.
+let idle = 0;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idle);
+  idle = setTimeout(() => document.body.classList.add('idle'), 2500);
+}
+['pointermove', 'pointerdown', 'keydown'].forEach((n) => window.addEventListener(n, wake, { capture: true, passive: true }));
+wake();
 function toggleClean() {
   change({ clean: !S.clean });
   stage.resize();
-  if (S.clean) toast(t('Tap the eye to bring everything back'), 1800);
+  if (S.clean) toast(t('Move the mouse or tap to see the buttons'), 1800);
 }
 
 tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Shown: what stays') : t('Hidden: what stays'), 1200); }, humSheet);
 $('notes').addEventListener('click', () => { change({ notes: !S.notes }); toast(S.notes ? t('Note names on the waterfall') : t('No note names on the waterfall'), 1200); });
-$('tune').addEventListener('click', () => openTuner(!S.tunerOn));
+// One button for all: the dial, the twelve notes, and off.
+$('tune').addEventListener('click', () => {
+  if (S.tunerOn && S.tunerView === 'notes') { openTuner(false); return; }
+  S.tunerOn ? change({ tunerView: 'notes' }) : change({ tunerView: 'dial', tunerOn: true });
+  offer.ignored = 0;
+  $('offer').hidden = true;
+});
 $('tuner-close').addEventListener('click', () => openTuner(false));
 tunerPitch.addEventListener('input', () => change({ a4: +tunerPitch.value }));
 $('tuner-a4').addEventListener('dblclick', () => change({ a4: defaultOf('a4') }));
-$('tuner-bar').querySelector('.choices').addEventListener('click', (e) => { if (e.target.value) change({ tunerView: e.target.value }); });
 $('offer').addEventListener('click', () => openTuner(true));
 $('piece').addEventListener('click', () => {
   // Starts a bookmark at this moment; the next tap ends it.
@@ -1415,7 +1429,7 @@ stage.resize();
 updateRoute();
 stage.setTake(new Take(48000), true);
 hint(t('Waiting for the microphone'));
-if (S.clean) toast(t('Tap the eye to bring everything back'), 3500);
+if (S.clean) toast(t('Move the mouse or tap to see the buttons'), 3500);
 waitForTap();
 listen();
 requestAnimationFrame(frame);

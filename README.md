@@ -33,8 +33,9 @@ Everything stays on your device.
   *Twelve notes* is a waterfall of all sound with the octaves on top of each other, on a strip
   for each note. Found notes are made a little brighter in it, and a voice that slides is
   gathered into a line. Each note gets its cents, so several strings can be tuned at once.
-  The slider sets A4. It opens again the way you left it.
-- **Only the waterfall**: the eye hides the rest, except the colours and the tuner.
+  One button goes from the dial to the twelve notes to off. The slider sets A4. It opens again the way you left it.
+- **Only the waterfall**: the eye hides the rest. A tuner that is on stays, and a few
+  buttons show for a moment when you move the mouse or tap.
 - **Input gain**: fixed, per microphone and browser, because one browser hands over the same
   microphone much softer than another. The line at the top shows it.
 - **English and Dutch**, under Settings.

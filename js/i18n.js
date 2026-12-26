@@ -19,7 +19,7 @@ export const NL = {
   'Live': 'Live', 'Show only the waterfall': 'Toon alleen de waterval', 'Only the waterfall (H)': 'Alleen de waterval (H)',
   'What stays: tap to show or hide steady tones, peaks and troughs, hold for the list': 'Wat blijft: tik om vaste tonen, pieken en dalen te tonen of te verbergen, houd vast voor de lijst',
   'Drag to resize the tuner': 'Sleep om het stemapparaat groter of kleiner te maken', 'Dial': 'Wijzer', 'Reference pitch. Double-click for 440 Hz': 'Stemtoon. Dubbelklik voor 440 Hz', 'Twelve notes': 'Twaalf noten', 'Close the tuner': 'Stemapparaat sluiten',
-  'Play or sing a note': 'Speel of zing een noot', 'In tune': 'Zuiver', 'cents': 'cent', 'Open the tuner?': 'Stemapparaat openen?',
+  'Play or sing a note': 'Speel of zing een noot', 'Open the tuner?': 'Stemapparaat openen?',
   'Bookmark: tap to start, tap again to end': 'Bladwijzer: tik om te beginnen, tik nog eens om te stoppen', 'Back to live': 'Terug naar live',
   'Note names on the waterfall': 'Nootnamen op de waterval', 'No note names on the waterfall': 'Geen nootnamen op de waterval',
  
@@ -99,7 +99,7 @@ export const NL = {
   'Copying is not allowed here, so it was saved as a file': 'Kopiëren mag hier niet, dus het is als bestand bewaard',
   'Settings copied. Paste them anywhere.': 'Instellingen gekopieerd. Plak ze waar je wilt.', 'Settings loaded': 'Instellingen geladen',
   'That file holds no Klankbeeld settings': 'In dat bestand staan geen instellingen van Klankbeeld',
-  'Tap the eye to bring everything back': 'Tik op het oog om alles terug te halen', '{0} to {1} dB': '{0} tot {1} dB', '{0} seconds on screen': '{0} seconden in beeld',
+  'Move the mouse or tap to see the buttons': 'Beweeg de muis of tik om de knoppen te zien', '{0} to {1} dB': '{0} tot {1} dB', '{0} seconds on screen': '{0} seconden in beeld',
   'The microphone was interrupted while the page was away': 'De microfoon werd onderbroken terwijl de pagina weg was',
   'Note': 'Noot', 'Stands out': 'Steekt uit', 'Copy list': 'Kopieer lijst', 'List copied': 'Lijst gekopieerd', 'Copying is not allowed here': 'Kopiëren mag hier niet',
   'Tones that are always there, broad peaks and troughs, in the sound now on screen. A higher Q is narrower.': 'Tonen die er steeds zijn, brede pieken en dalen, in het geluid dat nu in beeld is. Een hogere Q is smaller.',
@@ -127,7 +127,7 @@ export const NL = {
   'The MP3 encoder could not start': 'De MP3-maker kon niet starten', 'The picture could not be made': 'De afbeelding kon niet worden gemaakt',
 
   // settings.js and ui.js
-  'Tuner': 'Stemapparaat', 'Offer the tuner': 'Stemapparaat aanbieden', 'A small button when you hold one clear note': 'Een knopje als je één duidelijke noot aanhoudt', 'Input': 'Ingang', 'What you heard so far stays': 'Wat al te zien is blijft staan',
+  'Tuner': 'Stemapparaat', 'Tuner: {0}': 'Stemapparaat: {0}', 'Off': 'Uit', 'Offer the tuner': 'Stemapparaat aanbieden', 'A small button when you hold one clear note': 'Een knopje als je één duidelijke noot aanhoudt', 'Input': 'Ingang', 'What you heard so far stays': 'Wat al te zien is blijft staan',
   'Fit to this sound': 'Pas aan op dit geluid', 'too much work for this device': 'te veel werk voor dit apparaat', 'uses under 1% of one core': 'gebruikt minder dan 1% van één kern', 'uses {0}% of one core': 'gebruikt {0}% van één kern',
   'Share and reset': 'Delen en herstellen', 'Copy settings': 'Kopieer instellingen', 'Save as file': 'Bewaar als bestand', 'Load file': 'Laad bestand', 'Reset': 'Herstel',
   'All settings are back to normal': 'Alle instellingen staan weer op normaal', 'MP3s are made with LAME.': 'MP3’s worden gemaakt met LAME.',

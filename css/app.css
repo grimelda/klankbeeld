@@ -47,12 +47,10 @@ body.side .strip .head { right: auto; top: 58px !important; bottom: 0; width: 2p
 #tuner { position: absolute; z-index: 1; right: calc(54px + var(--right)); bottom: 8px; width: calc(100% - 62px - var(--right)); max-width: 620px; display: flex; flex-direction: column; overflow: hidden; border-radius: 16px; background: var(--paper); box-shadow: 0 0 0 1px rgba(var(--ink), .2), 0 8px 28px rgba(0,0,0,.4); }
 body.side #tuner { right: calc(8px + var(--right)); max-width: none; top: 8px; bottom: 60px; }
 #tuner-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; min-height: 40px; padding: 2px 0 0 8px; background: var(--panel); }
-#tuner-bar .choices { flex: none; flex-wrap: nowrap; margin: 0; } #tuner-bar .choices button { padding: 4px 9px; white-space: nowrap; }
-#tuner-a4 { flex: 1; display: flex; align-items: center; justify-content: flex-end; min-width: 108px; height: 36px; padding-left: 8px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; color: rgba(var(--ink), .75); }
-#tuner-a4 output { margin: 0 6px 0 5px; min-width: 32px; } #tuner-a4 input { flex: 1; min-width: 38px; max-width: 170px; height: 28px; }
+#tuner-a4 { flex: 1; display: flex; align-items: center; min-width: 108px; height: 36px; padding-left: 8px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; color: rgba(var(--ink), .75); }
+#tuner-a4 output { margin: 0 6px 0 5px; min-width: 32px; } #tuner-a4 input { flex: 1; min-width: 38px; max-width: 240px; height: 28px; }
 .pro #tuner-a4 input { accent-color: var(--brass); }
 #tuner-bar .icon { min-width: 38px; height: 38px; } #tuner-bar .icon svg { width: 18px; height: 18px; }
-#tuner.narrow #tuner-close { order: 1; margin-left: auto; } #tuner.narrow #tuner-a4 { order: 2; flex: 1 0 100%; padding: 0 12px 0 2px; } #tuner.narrow #tuner-a4 input { max-width: none; }
 #tuner-picture { flex: 1; display: block; width: 100%; min-height: 0; height: 0; }
 #tuner-edge { position: absolute; z-index: 1; left: 50%; top: 0; width: 88px; height: 12px; margin-left: -44px; cursor: row-resize; touch-action: none; }
 #tuner-edge::after { content: ""; position: absolute; left: 28px; top: 3px; width: 32px; height: 3px; border-radius: 2px; background: rgba(var(--ink), .4); }
@@ -107,8 +105,11 @@ body.side .bar { flex-direction: column; height: auto; padding: 0 4px; } body.si
 #record.on i { width: 22px; height: 22px; border-radius: 5px; }
 
 body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #corner .icon:not(#eye):not(#palette):not(#tune), body.clean #offer, body.clean .tools, body.clean #bars { display: none !important; }
-body.clean #corner .icon { background: none; opacity: .45; } body.clean #corner { bottom: calc(6px + var(--bottom)); }
-body.clean #tuner { bottom: calc(8px + var(--bottom)); } body.clean.side #tuner { top: calc(8px + var(--top)); bottom: calc(60px + var(--bottom)); }
+body.clean #corner { bottom: calc(6px + var(--bottom)); }
+body.clean #tuner-bar { display: none; } body.clean #tuner { bottom: calc(8px + var(--bottom)); } body.clean:not(.side) #tuner { right: calc(8px + var(--right)); width: calc(100% - 16px - var(--right)); } body.clean.side #tuner { top: calc(8px + var(--top)); bottom: calc(8px + var(--bottom)); }
+/* The buttons lie on top here, and go when nobody moves. */
+body.clean #corner { z-index: 2; transition: opacity .3s; } body.clean #corner .icon { background: var(--panel); opacity: .8; }
+body.clean.idle #corner, body.clean.idle #live, body.clean.idle #tuner-edge { opacity: 0; pointer-events: none; } body.clean.idle { cursor: none; } body.clean.idle canvas { cursor: none !important; }
 
 #hint { position: absolute; left: 24px; right: 24px; top: 58%; margin: 0; text-align: center; font-size: 14px; color: rgba(var(--ink), .55); pointer-events: none; }
 

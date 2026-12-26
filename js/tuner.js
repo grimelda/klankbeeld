@@ -73,6 +73,14 @@ export class Tuner {
     ctx.fillText(s, x, y);
     return ctx.measureText(s).width;
   }
+  // Cents, which hang on their sign: it stays where it is, and so does each digit.
+  value(cents, x, y, size, colour) {
+    const s = whole(cents), signed = isNaN(+s[0]), digits = signed ? s.slice(1) : s;
+    this.ctx.font = '600 ' + size + 'px ' + FONT;
+    const cell = this.ctx.measureText('0').width;
+    if (signed) this.text(s[0], x - cell * 1.08, y, size, 600, colour, 'right');
+    for (let i = 0; i < digits.length; i++) this.text(digits[i], x + (i - 0.5) * cell, y, size, 600, colour, 'center');
+  }
   ink(alpha) { return `rgba(${this.stage.ink},${alpha})`; }
   // Green when it is in tune, or else the colour for sharp or flat.
   shade(c, alpha) { return `rgba(${Math.abs(c) < TUNED ? this.green : this.stage.shades[c > 0 ? 'peak' : 'dip']},${alpha})`; }
@@ -135,13 +143,19 @@ export class Tuner {
 
     // The note, with the octave low beside it, and what to do.
     const size = Math.min(170, r * 0.4), y = cy - r * 0.43, main = tuned ? `rgb(${this.green})` : this.ink(0.95);
+    // Each part has its own place, so nothing moves when another part gets wider.
     ctx.font = '600 ' + size + 'px ' + FONT;
-    const wide = ctx.measureText(note.letter).width;
-    this.text(note.letter, cx - wide / 2, y, size, 600, main);
-    this.text(String(note.octave), cx + wide / 2 + size * 0.05, y + size * 0.3, size * 0.36, 500, this.ink(0.7));
-    const line = Math.max(14, Math.min(30, r * 0.12)), y1 = y + size * 0.5 + line * 0.75;
-    this.text(tuned ? t('In tune') : Math.abs(this.shown) < 1 ? '0' : whole(this.shown) + ' ' + t('cents'), cx, y1, line, 600, this.shade(tuned ? 0 : this.shown, 1), 'center');
-    if (y1 + line * 1.5 < this.h) this.text(formatHz(note.f, true), cx, y1 + line * 1.12, Math.max(11.5, line * 0.62), 500, this.ink(0.62), 'center');
+    const edge = cx + ctx.measureText('G').width / 2 + size * 0.05;
+    this.text(note.letter[0], cx, y, size, 600, main, 'center');
+    if (note.letter[1]) this.text(note.letter[1], edge, y - size * 0.24, size * 0.5, 600, main);
+    this.text(String(note.octave), edge, y + size * 0.3, size * 0.36, 500, this.ink(0.7));
+    const line = Math.max(16, Math.min(38, r * 0.15)), y1 = y + size * 0.5 + line * 0.72;
+    this.value(this.shown, cx + line * 0.3, y1, line, this.shade(tuned ? 0 : this.shown, 1));
+    if (y1 + line * 1.4 < this.h) {
+      const hz = formatHz(note.f, true), cut = hz.search(/[. ]/), small = Math.max(11.5, line * 0.5);
+      this.text(hz.slice(0, cut), cx, y1 + line * 1.05, small, 500, this.ink(0.62), 'right');
+      this.text(hz.slice(cut), cx, y1 + line * 1.05, small, 500, this.ink(0.62));
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -294,8 +308,8 @@ export class Tuner {
       if (!o || fade <= 0) continue;
       ctx.globalAlpha = fade;
       this.text(String(o.octave), x + w + 1, y + size * 0.28, size * 0.66, 500, this.ink(0.75));
-      if (lying) this.text(whole(o.cents), head - 13, y, size, 600, this.shade(o.cents, 1), 'right');
-      else this.text(whole(o.cents), c, y + size * 1.25, Math.min(size, 13), 600, this.shade(o.cents, 1), 'center');
+      if (lying) this.value(o.cents, head - 13 - size * 0.62, y, size, this.shade(o.cents, 1));
+      else this.value(o.cents, c + 3, y + size * 1.25, Math.min(size, 13), this.shade(o.cents, 1));
       // Where it is now, at the start of its line.
       const at = across(k, o.cents), dot = Math.max(2, Math.min(4.5, lane * 0.12));
       ctx.fillStyle = this.shade(o.cents, 1);
