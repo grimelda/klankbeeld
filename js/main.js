@@ -1,15 +1,16 @@
 /* Klankbeeld: ties the microphone, the analysis, the picture and the files together. */
 import { t, setLanguage, translatePage } from './i18n.js';
 import { applyEdition } from './edition.js';
-import { VERSION, settings as S, change, onChange, cycle, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS, AVERAGING } from './settings.js';
+import { VERSION, settings as S, change, onChange, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS } from './settings.js';
 import { getPalette, colourAt, css, wheelOf, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
-import { Stage, PIN_COLOURS, centsMark, formatHz, formatDb, shortHz, formatTime, loudness } from './stage.js';
+import { Stage, PIN_COLOURS, centsMark, formatHz, formatDb, formatTime, loudness } from './stage.js';
 import { paintBlock } from './render.js';
 import { SOUNDS } from './sounds.js';
 import { Microphone, Player, TestSound, inputGain, setInputGain, audioContext, currentContext, bufferFrom, cleanName, kindOf, decode, devices, canChooseOutput, setOutput, playCheckTone, judgeCheck, CHECK, tip } from './audio.js';
 import { save, download, readNotes, fitLook, fileName, clean, LABELS } from './files.js';
-import { $, el, icon, setIcon, toast, tapAndHold, openSheet, closeSheet, sheetOpen, settingsSheet, paletteSheet } from './ui.js';
+import { Tuner } from './tuner.js';
+import { $, el, icon, setIcon, toast, tapAndHold, openSheet, closeSheet, openOver, closeOver, sheetOpen, settingRow, moreOptions, settingsSheet, paletteSheet } from './ui.js';
 
 const KB = self.KB;
 
@@ -20,7 +21,6 @@ let recording = null;
 let verdict = null;       // outcome of the filter check: { result, text }
 let cutoff = false;       // the treble looks cut off
 let starting = false;
-let tunerOpen = false;
 const library = [];       // { kind: 'recording' | 'section', name, saved, ... }
 
 const player = new Player(() => {
@@ -28,14 +28,21 @@ const player = new Player(() => {
   updateRoute(); updateTransport(); drawStripButtons();
 });
 const testSound = new TestSound(() => { updateRoute(); drawSounds(); });
-const mic = new Microphone(onSamples, () => { toast(t('The microphone was disconnected'), 4000); if (recording) stopRecording(); updateRoute(); });
+const mic = new Microphone(onSamples, () => {
+  if (recording) stopRecording();
+  updateRoute(); updateTransport();
+  // Android takes the microphone away from a page in the background.
+  if (away() || performance.now() - pulse.back < 3000) { pulse.lost = true; return; }
+  toast(t('The microphone was disconnected'), 4000);
+});
 
 const stage = new Stage($('picture'), {
   onLayout: placeControls,
   onHold: () => { if (file && player.what === file) player.stop(); updateLive(); },
   onSeek: () => { if (file) { file.fresh = false; updateTransport(); } },
   onRange: rangeChanged,
-  onMenu: rangeMenu
+  onTap: tapped,
+  onGraphHold: () => openSettings('graphMs')
 });
 
 /* ---------- Listening ---------- */
@@ -49,6 +56,7 @@ async function listen(deviceId) {
     if (file) closeFile();
     player.stop();
     verdict = null; cutoff = false;
+    if (pulse.any) pulse.any = pulse.sound = performance.now();
     const known = mic.info(), name = known ? known.name : '';
     applyGain();
     if (liveTake && liveTake.length > liveTake.eraStart) {
@@ -62,7 +70,6 @@ async function listen(deviceId) {
       stage.setTake(liveTake, true);
     }
     if (S.sink) setOutput(S.sink).catch(() => change({ sink: '' }));
-    keepAwake();
     if (currentContext().state !== 'running') hint(t('Tap anywhere to start'));
     if (S.rate && Math.abs(rate - S.rate) > 1) toast(t('This device gives {0} kHz instead', rate / 1000), 3500);
   } catch (e) {
@@ -73,6 +80,59 @@ async function listen(deviceId) {
   starting = false;
   testSound.carryOn();
   updateRoute(); updateTransport(); updateLabels();
+}
+
+/*
+ * Watching over the microphone. After a visit to another app, Chrome on Android can go on
+ * with a stream of pure zeros, or with none at all, while it reports that all is well. A
+ * working microphone always gives some noise. So when nothing comes in, the microphone is
+ * opened again, with a new audio context, and then again at ever longer intervals. What
+ * was heard stays, and a recording goes on.
+ */
+const pulse = { any: 0, sound: 0, back: -1e9, returning: false, lost: false, next: 0, tries: 0 };
+const away = () => document.visibilityState !== 'visible';
+
+// Nothing but zeros from a page in the background, or just back from it, is no sound:
+// it would only roll the picture away.
+function isAbsence(x) {
+  const now = performance.now();
+  pulse.any = now;
+  for (let i = 0; i < x.length; i++) if (x[i] !== 0) { pulse.sound = now; pulse.tries = 0; pulse.lost = false; pulse.returning = away(); return false; }
+  return away() || pulse.returning && now - pulse.back < 15000;
+}
+
+function checkPulse() {
+  const now = performance.now();
+  if (away() || starting || file || !pulse.any || !mic.stream && !pulse.lost) return;
+  const quiet = now - Math.max(pulse.any, pulse.back), silent = now - Math.max(pulse.sound, pulse.back);
+  if (!(pulse.lost || quiet > 1000 || silent > 1500) || now < pulse.next || pulse.tries >= 8) return;
+  pulse.tries++;
+  pulse.next = now + 1500 * Math.pow(1.7, pulse.tries);
+  if (pulse.tries === 3) toast(t('No sound comes in. Another app may be using the microphone.'), 5000);
+  reviveMic();
+}
+setInterval(checkPulse, 300);
+
+async function reviveMic() {
+  starting = true;
+  pulse.lost = false;
+  try {
+    // Sound that is being played keeps its context, at first.
+    const anew = !player.what || pulse.tries > 2;
+    if (anew) player.stop();
+    const rate = await Promise.race([mic.start(S.device, S.rate, anew), new Promise((r, no) => setTimeout(() => no(new Error('no answer')), 6000))]);
+    applyGain();
+    pulse.any = pulse.sound = performance.now();
+    if (!liveTake || rate !== liveTake.rate) {
+      if (recording) stopRecording();
+      if (redoing) { redoing.terminate(); redoing = null; }
+      if (liveTake) startAnalysis(liveTake.goOn(rate, mic.info().name)); else { liveTake = new Take(rate, new Date()); startAnalysis(0); stage.setTake(liveTake, true); }
+    }
+    if (S.sink) setOutput(S.sink).catch(() => {});
+  } catch (e) { if (!mic.stream) pulse.lost = true; }
+  starting = false;
+  testSound.carryOn();
+  updateRoute(); updateLive();
 }
 
 // (Re)starts the analysis of the live sound from time t0, redoing what is there.
@@ -102,16 +162,16 @@ function startAnalysis(t0) {
 }
 
 function firstHint() {
-  if (S.seenHints >= 2) return;
-  change({ seenHints: 2 });
-  setTimeout(() => toast(t('Drag the axes to move and stretch them. Click the waterfall to start a bookmark, double-click to end it, or drag.'), 6000), 4000);
+  if (S.seenHints >= 3) return;
+  change({ seenHints: 3 });
+  setTimeout(() => toast(t('Drag the axes to move and stretch them. Press and hold the waterfall to start a bookmark.'), 6000), 4000);
 }
 
 let tidy = 0;
 let gain = 1, tooLoud = -1e9; // the input gain, as a factor
 function applyGain() { const i = mic.info(); gain = i ? Math.pow(10, inputGain(i.name) / 20) : 1; }
 function onSamples(x) {
-  if (!liveTake) return;
+  if (!liveTake || isAbsence(x)) return;
   if (gain !== 1) {
     let peak = 0;
     for (let i = 0; i < x.length; i++) { x[i] *= gain; if (Math.abs(x[i]) > peak) peak = Math.abs(x[i]); }
@@ -150,9 +210,11 @@ onChange((ids) => {
   if (has('language')) applyLanguage();
   if (has('palette')) applyPalette();
   if (has('pro')) applyEdition();
+  if (has('awake')) keepAwake();
+  if (has('clean')) document.body.classList.toggle('clean', S.clean);
   if (has('graph') || has('graphSize') || has('clean')) stage.layout();
   if (has('hums')) placeControls();
-  if (has('clean')) document.body.classList.toggle('clean', S.clean);
+  if (['tunerOn', 'tunerView', 'tunerWide', 'tunerTall', 'a4'].some(has)) placeControls();
   if (has('scale') && stage.take) {
     const whole = stage.f0 <= stage.minFreq() + 21 && stage.f1 >= stage.maxFreq() * 0.99;
     if (whole) stage.resetRange(); else stage.setRange(stage.f0, stage.f1);
@@ -311,7 +373,6 @@ function toggleRecording() {
   // The popup is there from the start and fills with the sound.
   recording.item = { kind: 'recording', rec: recording, started: recording.started, name: '', saved: false, live: true, thumb: el('canvas', { width: 560, height: 120 }) };
   savePopup(recording.item);
-  keepAwake();
   updateLabels();
 }
 
@@ -341,7 +402,7 @@ function bookmarksOf(item) {
   if (item.kind !== 'recording') return [];
   const r = item.rec;
   return library.filter((x) => x.kind === 'section' && x.from === r.take && x.t0 >= r.t0 - 0.05 && x.t1 <= r.t1 + 0.05)
-    .map((x) => ({ name: x.name, t0: +(x.t0 - r.t0).toFixed(3), t1: +(x.t1 - r.t0).toFixed(3) })).reverse();
+    .map((x) => ({ name: nameOf(x), t0: +(x.t0 - r.t0).toFixed(3), t1: +(x.t1 - r.t0).toFixed(3) })).reverse();
 }
 
 const paintThumb = (canvas, take, t0, t1) => paintBlock(canvas, take, wholeView(take), t0, t1, stage.lut(), S.sharpness, true);
@@ -413,7 +474,7 @@ function savePopup(item) {
     if (item.live) { toggleRecording(); return; }
     busy = go.disabled = true;
     try {
-      const files = await save({ source: itemSource(item), started: item.started, title: full(), section: item.section, bookmarks: bookmarksOf(item) }, S.format,
+      const files = await save({ source: itemSource(item), started: item.started, title: (item.n ? '#' + item.n + ' ' : '') + full(), section: item.section, bookmarks: bookmarksOf(item) }, S.format,
         (part, p) => { go.textContent = Math.round(p * 100) + '%'; });
       for (let i = 0; i < files.length; i++) {
         if (i) await new Promise((r) => setTimeout(r, 600)); // browsers drop downloads that come together
@@ -560,61 +621,112 @@ window.addEventListener('beforeunload', (e) => {
 
 /*
  * A finished range on the waterfall is a bookmark: it is in the library at once, and
- * follows when its edges are moved. Its menu opens with a right click, by holding it, or
- * with the button that rolls along with it.
+ * follows when its edges are moved. Each has a number, and a bar with its name and buttons
+ * that rolls along with it.
  */
+const nextNumber = () => 1 + Math.max.apply(null, [0].concat(library.map((x) => x.n || 0), stage.take.ranges.map((r) => r.n || 0)));
+const nameOf = (item) => (item.n ? '#' + item.n + ' ' : '') + (item.title || item.name || t('Recording {0}', item.started.toTimeString().slice(0, 5)));
+
+let tapHint = 0;
+function tapped() {
+  const now = performance.now();
+  if (now < tapHint || stage.openRange || !stage.take.length) return;
+  tapHint = now + 20000;
+  toast(t('Press and hold to start a bookmark'), 2500);
+}
+
 function rangeChanged(r, gone) {
-  closeRangeMenu();
   updateLabels();
-  if (r.open) return;
-  const old = r.item, used = old && (old.saved || stage.pins.some((p) => p.item === old) || player.what === old);
+  if (r.open) {
+    tapHint = 1e12; // they know how
+    r.n = nextNumber();
+    toast(t('{0} is running. Press and hold again to end it.', '#' + r.n + ' ' + t('Bookmark')), 4000);
+    return;
+  }
+  const old = r.item, used = old && (old.saved || pinOf(old) || player.what === old);
   if (old && !used && library.indexOf(old) >= 0) library.splice(library.indexOf(old), 1);
   r.item = null;
-  if (!gone) { r.item = makeSection(r); if (r.item) keep(r.item); }
+  if (!gone) {
+    // One that is pinned, saved or playing stays as it is, and this becomes another.
+    if (used || !r.n) r.n = nextNumber();
+    r.item = makeSection(r);
+    if (r.item) {
+      if (old && !used) { r.item.title = old.title; r.item.tags = old.tags; }
+      keep(r.item);
+      if (!old) toast(t('{0} is in the Library', nameOf(r.item)), 2500);
+    }
+  }
   updateCount();
 }
-function closeRangeMenu() { const was = !$('select').hidden; $('select').hidden = true; return was; }
-function rangeMenu(r, x, y) {
-  const was = closeRangeMenu();
-  if (!r) return was;
-  if (r.open) stage.endRange();
-  if (stage.take.ranges.indexOf(r) < 0) return was;
-  const box = $('select'), field = $('stage').getBoundingClientRect();
-  box.textContent = '';
-  const button = (label, f) => box.appendChild(el('button', { type: 'button', onclick: () => { closeRangeMenu(); if (!r.item) r.item = makeSection(r); if (r.item) f(r.item); } }, [label]));
-  button(t('Play'), (i) => playSection(i));
-  button(t('Pin'), (i) => pin(i));
-  button(t('Save'), (i) => { keep(i); savePopup(i); });
-  box.appendChild(el('button', { type: 'button', onclick: () => { closeRangeMenu(); stage.dropRange(r); } }, [t('Remove')]));
-  box.hidden = false;
-  box.style.left = Math.max(4, Math.min(field.width - box.offsetWidth - 4, x - field.left - box.offsetWidth / 2)) + 'px';
-  box.style.top = Math.max(4, Math.min(field.height - 44, y - field.top + 14)) + 'px';
-  return was;
+
+const iconButton = (name, label, f) => { const b = el('button', { type: 'button', 'aria-label': label, title: label, onclick: f }); setIcon(b, name); return b; };
+const light = (b, on) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); };
+
+/*
+ * The label of a bookmark, the same on the waterfall and on its pin: its sign, its name,
+ * which can be typed over, its buttons, and a cross at the far side. get() gives the
+ * bookmark; ready() says whether a tap on the name may change it.
+ */
+function makeLabel(get, buttons, cross, ready) {
+  const name = el('b'), long = el('small');
+  const field = el('button', { type: 'button', class: 'name', title: t('Rename'), onclick: () => {
+    const item = (!ready || ready()) && get();
+    if (!item) return;
+    const input = el('input', { type: 'text', value: item.title || item.name, maxLength: 60, 'aria-label': t('Name'), autocomplete: 'off' });
+    let open = true;
+    const done = (save) => { if (!open) return; open = false; if (save) item.title = input.value.trim(); input.replaceWith(field); };
+    input.addEventListener('blur', () => done(true));
+    input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+    field.replaceWith(input);
+    input.focus();
+    input.select();
+  } }, [name]);
+  cross.classList.add('cross');
+  return { name: name, long: long, box: el('div', { class: 'label' }, [el('div', { class: 'top' }, [icon('mark'), field, long, cross]), el('div', { class: 'do' }, buttons)]) };
 }
-// The button of the range in use rolls along with the picture.
-function placeChip() {
-  const c = !S.clean && stage.chip, box = $('range');
-  box.hidden = !c;
-  if (!c) return;
-  const text = c.seconds.toFixed(1) + ' s' + (c.open ? ' ■' : ' ⋯');
-  if (box.textContent !== text) box.textContent = text;
-  box.style.transform = 'translate(' + Math.round(c.x) + 'px,' + Math.round(c.y) + 'px) translate(-50%,-50%)';
+const pinOf = (item) => stage.pins.find((p) => p.item === item);
+const flipPin = (item) => { if (pinOf(item)) unpin(pinOf(item)); else pin(item); };
+
+const bars = new Map(); // the label of each range
+function makeBar(r) {
+  const item = () => r.item || (r.item = makeSection(r)), act = (name, label, f) => iconButton(name, label, () => { const i = item(); if (i) f(i); });
+  const play = act('play', t('Play'), playSection), pinned = act('pin', t('Pin'), flipPin), stop = el('button', { type: 'button', class: 'stop', 'aria-label': t('End this bookmark'), title: t('End this bookmark'), onclick: () => stage.endRange() }, [el('i')]);
+  // Shown by its number only, a tap picks it first.
+  const bar = makeLabel(item, [play, pinned, act('save', t('Save'), (i) => { keep(i); savePopup(i); })], iconButton('close', t('Remove'), () => stage.dropRange(r)),
+    () => { stage.selection = r; return !r.open && !bar.box.classList.contains('short'); });
+  bar.play = play; bar.pin = pinned;
+  bar.box.firstChild.appendChild(stop);
+  $('bars').appendChild(bar.box);
+  return bar;
 }
-$('range').addEventListener('click', () => {
-  const r = stage.selection;
-  if (!r) return;
-  if (r.open) { stage.endRange(); return; }
-  const b = $('range').getBoundingClientRect();
-  if (!$('select').hidden) closeRangeMenu(); else rangeMenu(r, b.left + b.width / 2, b.bottom - 6);
-});
+// The bars roll along with the picture. Where a bookmark is too short for its buttons, only
+// its number is there, until it is picked.
+function placeBars() {
+  const list = S.clean ? [] : stage.bars, seen = new Set(list.map((b) => b.r));
+  bars.forEach((bar, r) => { if (!seen.has(r)) { bar.box.remove(); bars.delete(r); } });
+  list.forEach((b) => {
+    const r = b.r;
+    if (!bars.has(r)) bars.set(r, makeBar(r));
+    const bar = bars.get(r), name = r.item ? nameOf(r.item) : '#' + r.n + ' ' + t('Bookmark'), short = !b.on && b.size < (stage.side ? 130 : 36), pinned = r.item && pinOf(r.item);
+    const text = short ? '#' + r.n : name, long = short ? '' : (r.t1 - r.t0).toFixed(1) + ' s', type = 'label bar' + (r.open ? ' open' : '') + (short ? ' short' : '') + (b.on ? ' on' : '');
+    if (bar.name.textContent !== text) bar.name.textContent = text;
+    if (bar.long.textContent !== long) bar.long.textContent = long;
+    if (bar.box.className !== type) bar.box.className = type;
+    setIcon(bar.play, r.item && player.what === r.item ? 'pause' : 'play');
+    light(bar.pin, !!pinned);
+    bar.box.style.setProperty('--pin', pinned ? pinned.colour : 'transparent');
+    // Never past the end of the picture, so the cross stays in reach.
+    bar.box.style.transform = 'translate(min(' + Math.round(b.x) + 'px, ' + Math.floor(stage.side ? stage.H : stage.W) + 'px - 100%),' + Math.round(b.y) + 'px) translate(0,' + (stage.side ? 0 : '-50%') + ')';
+  });
+}
 
 function makeSection(s, name) {
   const from = stage.take, take = from.section(s.t0, s.t1);
   if (!take.length || !take.segs.length) { toast(t('There is no sound there yet')); return null; }
   // During a recording, times count from its start: that is the file they end up in.
   const base = recording && from === recording.take && s.t0 >= recording.t0 ? recording.t0 : 0, start = Math.max(0, s.t0 - base), stop = s.t1 - base;
-  const item = { kind: 'section', from: from, t0: s.t0, t1: s.t1, take: take, section: [start, stop], started: base ? recording.started : from.started, saved: false };
-  item.name = name || formatTime(start) + ' to ' + formatTime(stop);
+  const item = { kind: 'section', n: s.n || nextNumber(), from: from, t0: s.t0, t1: s.t1, take: take, section: [start, stop], started: base ? recording.started : from.started, saved: false };
+  item.name = name || t('Bookmark');
   item.thumb = el('canvas', { width: 560, height: 120 });
   paintThumb(item.thumb, take, 0, take.end);
   return item;
@@ -623,16 +735,28 @@ function keep(item) { if (library.indexOf(item) < 0) library.unshift(item); }
 
 function pin(item) {
   keep(item);
-  if (stage.pins.some((p) => p.item === item)) return;
+  if (pinOf(item)) return;
   if (stage.pins.length >= 5) { toast(t('Five sections is the most that fit. Unpin one first.'), 3000); return; }
   const colour = PIN_COLOURS.find((c) => !stage.pins.some((p) => p.colour === c)), average = item.take.average();
   const canvas = el('canvas'), head = el('div', { class: 'head', hidden: true });
-  const play = el('button', { type: 'button', class: 'icon', 'aria-label': t('Play {0}', item.name), onclick: () => playSection(item) });
-  setIcon(play, 'play');
-  const p = { item: item, colour: colour, average: average, loudness: loudness(average), canvas: canvas, play: play, head: head, key: '' };
-  p.box = el('div', { class: 'strip' }, [canvas, head,
-    el('button', { type: 'button', class: 'name', onclick: () => playSection(item) }, [item.name]),
-    el('div', { class: 'side' }, [play, el('button', { type: 'button', class: 'icon', 'aria-label': t('Save {0}', item.name), onclick: () => savePopup(item) }, [icon('save')]), el('button', { type: 'button', class: 'icon', 'aria-label': t('Unpin {0}', item.name), onclick: () => unpin(p) }, [icon('close')])])]);
+  const p = { item: item, colour: colour, average: average, loudness: loudness(average), line: true, canvas: canvas, head: head, key: '' };
+  p.play = iconButton('play', t('Play'), () => playSection(item));
+  p.show = iconButton('line', t('Its line on the graph'), () => {
+    p.line = !p.line;
+    if (p.line) change({ graph: true });
+    toast(p.line ? t('{0} is on the graph', nameOf(item)) : t('{0} is off the graph', nameOf(item)));
+  });
+  // Measured from this pin: the others, or else the sound itself.
+  p.compare = iconButton('delta', t('Difference with this pin'), () => {
+    stage.zero = stage.zero === p ? null : p;
+    if (stage.zero) change({ graph: true });
+    toast(stage.zero ? t('The graph shows the difference with {0}', nameOf(item)) : t('The graph shows the sound again'));
+  });
+  const unpinning = iconButton('pin', t('Unpin'), () => unpin(p));
+  light(unpinning, true);
+  const label = makeLabel(() => item, [p.play, unpinning, iconButton('save', t('Save'), () => savePopup(item)), p.show, p.compare], iconButton('close', t('Unpin'), () => unpin(p)));
+  p.name = label.name;
+  p.box = el('div', { class: 'strip' }, [canvas, head, label.box]);
   p.box.style.setProperty('--pin', colour);
   stage.pins.push(p);
   $('strips').appendChild(p.box);
@@ -642,7 +766,7 @@ function pin(item) {
 function unpin(p) {
   if (player.what === p.item) player.stop();
   stage.pins.splice(stage.pins.indexOf(p), 1);
-  if (!stage.pins.length) stage.difference = false;
+  if (stage.zero === p) stage.zero = null;
   p.box.remove();
   updateLabels();
   stage.resize();
@@ -658,20 +782,26 @@ async function playItem(item, from, onEnd) {
   await player.play(buffer, Math.min(from, buffer.duration - 0.01), item, () => { item.buffer = null; if (onEnd) onEnd(); });
 }
 
-function drawStripButtons() { stage.pins.forEach((p) => setIcon(p.play, player.what === p.item ? 'pause' : 'play')); }
+function drawStripButtons() {
+  stage.pins.forEach((p) => setIcon(p.play, player.what === p.item ? 'pause' : 'play'));
+  shelf.forEach((x) => setIcon(x.play, player.what === x.item ? 'pause' : 'play'));
+}
 
 let stripTime = 0;
 function drawStrips(now) {
   stage.pins.forEach((p) => {
-    const on = player.what === p.item;
+    const on = player.what === p.item, name = nameOf(p.item);
+    if (p.name.textContent !== name) p.name.textContent = name;
     p.head.hidden = !on;
+    light(p.show, p.line);
+    light(p.compare, stage.zero === p);
     if (!on) return;
     const part = player.position() / player.length;
     p.head.style.top = stage.side ? 0 : (1 - part) * 100 + '%';
     p.head.style.left = stage.side ? part * 100 + '%' : 0;
   });
   if (now - stripTime < 90) return;
-  const d = stage.dpr, v = stage.view, width = (p) => Math.round((stage.side ? p.box.clientWidth : stage.W) * d);
+  const d = stage.dpr, v = stage.view, width = (p) => Math.round(p.box.clientWidth * d);
   const lut = stage.lut();
   // One strip at a time keeps zooming smooth.
   const p = stage.pins.find((q) => q.key !== [v.f0, v.f1, v.linear, width(q), q.box.clientHeight, stage.lutKey, S.sharpness, stage.side].join('|'));
@@ -679,49 +809,66 @@ function drawStrips(now) {
   stripTime = now;
   p.key = [v.f0, v.f1, v.linear, width(p), p.box.clientHeight, stage.lutKey, S.sharpness, stage.side].join('|');
   p.canvas.width = width(p);
-  p.canvas.height = Math.max(1, Math.round(p.box.clientHeight * d));
+  p.canvas.height = Math.max(1, Math.round(p.canvas.clientHeight * d));
   paintBlock(p.canvas, p.item.take, v, 0, p.item.take.end, lut, S.sharpness, stage.side);
 }
 
+let shelf = []; // the sounds in the library while it is open: { item, play, head }
+function drawShelf() {
+  shelf.forEach((x) => { const on = player.what === x.item; x.head.hidden = !on; if (on) x.head.style.left = player.position() / player.length * 100 + '%'; });
+}
+
 function librarySheet() {
-  const body = el('div', { class: 'compact' });
+  const body = el('div', { class: 'compact library' });
   const list = () => {
     body.textContent = '';
+    shelf = [];
     const marks = file && file.take ? file.take.bookmarks : [];
     if (marks.length) {
       body.appendChild(el('h3', {}, [t('Bookmarks in this file')]));
       marks.forEach((m) => body.appendChild(el('div', { class: 'item' }, [
         el('button', { type: 'button', class: 'what', onclick: () => { closeSheet(); stage.lookBack(m.t1); } }, [el('b', {}, [m.name]), el('small', {}, [t('{0} to {1}', formatTime(m.t0), formatTime(m.t1))])]),
-        el('button', { type: 'button', class: 'act', onclick: () => { const i = makeSection(m, m.name); if (i) { pin(i); closeSheet(); } } }, [t('Pin')])])));
+        el('button', { type: 'button', class: 'act', onclick: () => { const i = makeSection(m, m.name.replace(/^#\d+ /, '')); if (i) { pin(i); closeSheet(); } } }, [t('Pin')])])));
     }
+    // Each sound with its picture and outline: play it, or tap the picture to hear it from there.
+    const card = (x) => {
+      const play = el('button', { type: 'button', class: 'icon', 'aria-label': t('Play {0}', nameOf(x)), onclick: () => playSection(x) }), head = el('i', { hidden: true });
+      setIcon(play, player.what === x ? 'pause' : 'play');
+      if (!x.wave) { x.wave = el('canvas', { width: 560, height: 36 }); paintWave(x.wave, x).catch(() => { /* only decoration */ }); }
+      const view = el('div', { class: 'view', onclick: (e) => { const r = view.getBoundingClientRect(); playItem(x, Math.max(0, Math.min(0.99, (e.clientX - r.left) / r.width)) * itemSeconds(x)); } }, [x.thumb, x.wave, head]);
+      shelf.push({ item: x, play: play, head: head });
+      const pinned = pinOf(x), state = x.saved ? t(', saved') : x.kind === 'recording' ? t(', not saved yet') : '';
+      return el('div', { class: 'sound' }, [
+        el('div', { class: 'item' }, [
+          el('button', { type: 'button', class: 'what', 'aria-label': t('Open {0}', nameOf(x)), onclick: () => { closeSheet(); savePopup(x); } }, [el('b', {}, [nameOf(x)]), el('small', {}, [formatTime(itemSeconds(x)) + state])]),
+          x.kind === 'section' ? el('button', { type: 'button', class: 'act', onclick: () => { flipPin(x); list(); } }, [pinned ? t('Unpin') : t('Pin')]) : null,
+          el('button', { type: 'button', class: 'act', onclick: () => { closeSheet(); savePopup(x); } }, [t('Save')]),
+          el('button', { type: 'button', class: 'icon', 'aria-label': t('Remove'), onclick: () => remove(x) }, [icon('close')])]),
+        el('div', { class: 'listen' }, [play, view])]);
+    };
     const group = (title, kind) => {
       const items = library.filter((x) => x.kind === kind);
       if (!items.length) return;
       body.appendChild(el('h3', {}, [title]));
-      items.forEach((x) => body.appendChild(el('div', { class: 'item' }, [
-        el('button', { type: 'button', class: 'what', 'aria-label': t('Open {0}', x.name || t('Recording')), onclick: () => { if (kind === 'recording') { closeSheet(); savePopup(x); } else playSection(x); } }, [
-          el('b', {}, [x.name || t('Recording {0}', x.started.toTimeString().slice(0, 5))]),
-          el('small', {}, [formatTime(itemSeconds(x)) + (kind === 'recording' ? (x.saved ? t(', saved') : t(', not saved yet')) : x.saved ? t(', saved') : '')])]),
-        kind === 'section' ? el('button', { type: 'button', class: 'act', onclick: () => { const p = stage.pins.find((q) => q.item === x); if (p) unpin(p); else pin(x); list(); } }, [stage.pins.some((q) => q.item === x) ? t('Unpin') : t('Pin')]) : null,
-        el('button', { type: 'button', class: 'act', onclick: () => { closeSheet(); savePopup(x); } }, [t('Save')]),
-        el('button', { type: 'button', class: 'icon', 'aria-label': t('Remove'), onclick: () => remove(x) }, [icon('close')])])));
+      items.forEach((x) => body.appendChild(card(x)));
     };
     group(t('Recordings'), 'recording');
     group(t('Bookmarks'), 'section');
-    if (!body.children.length) body.appendChild(el('p', {}, [t('Recordings and bookmarks of this visit appear here. To bookmark a stretch of sound, click the waterfall where it starts and double-click where it ends, or drag over it. By touch, hold first and then drag.')]));
-    else body.appendChild(el('p', {}, [t('Tap a recording to open it again, or a bookmark to hear it. What you do not save disappears when you close the page.')]));
+    if (!body.children.length) body.appendChild(el('p', {}, [t('Recordings and bookmarks of this visit appear here. To bookmark a stretch of sound, press and hold the waterfall where it starts. Press and hold again to end it, or drag right away to cover a stretch.')]));
+    else body.appendChild(el('p', {}, [t('Tap a name to rename or save it. What you do not save disappears when you close the page.')]));
   };
   const remove = (x) => {
     if (x.kind === 'recording' && !x.saved && !x.sure) { x.sure = true; toast(t('Not saved yet. Tap again to remove it for good.'), 3500); setTimeout(() => { x.sure = false; }, 3500); return; }
     if (player.what === x) player.stop();
-    const p = stage.pins.find((q) => q.item === x);
+    const p = pinOf(x), r = x.from && x.from.ranges.find((q) => q.item === x);
     if (p) unpin(p);
-    library.splice(library.indexOf(x), 1);
+    if (library.indexOf(x) >= 0) library.splice(library.indexOf(x), 1);
+    if (r) { r.item = null; x.from.ranges = x.from.ranges.filter((q) => q !== r); if (stage.selection === r) stage.selection = null; }
     updateCount();
     list();
   };
   list();
-  openSheet(t('Library'), body);
+  openSheet(t('Library'), body, { onClose: () => { shelf = []; } });
 }
 
 /* ---------- Sound in and out ---------- */
@@ -749,47 +896,38 @@ function updateRoute() {
   $('route-text').textContent = testSound.kind || player.what ? t('Out: {0}. {1}', playing, text) : t('{0}. Out: {1}', text, playing);
 }
 
-// The microphone and its rate, as rows for the settings.
-function inputRows() {
+// The microphone, its gain and its rate, as rows for the settings and for the sheet below.
+function inputRows(changed) {
   const box = el('div'), rates = DEFS.find((x) => x.id === 'rate').options;
-  const row = (name, note, items) => el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [name, el('small', {}, [note])])]), el('div', { class: 'tags' }, items)]);
   const show = async () => {
-    const d = await devices().catch(() => ({ inputs: [] })), now = inputState();
-    const pick = (label, on, values) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(on), onclick: () => { change(values); if (values.device !== undefined) listen(values.device).then(show); else setTimeout(show, 700); } }, [label]);
+    const d = await devices().catch(() => ({ inputs: [] })), now = inputState(), kinds = { bluetooth: 'Bluetooth', 'built-in': t('Built in'), external: t('External') };
+    // What the browser really does with a new rate is known a little later.
+    const done = () => { if (box.isConnected) (changed || show)(); };
+    const pick = (what, label, on, values) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(on), onclick: () => { change(values); toast(what + ': ' + label); if (values.device !== undefined) listen(values.device).then(done); else setTimeout(done, 700); } }, [label]);
     box.textContent = '';
-    if (d.inputs.length) box.appendChild(row(t('Microphone'), recording ? t('You can change the microphone when the recording has stopped.') : t('What you heard so far stays'), d.inputs.map((x) => pick(cleanName(x.label), !!now && now.deviceId === x.deviceId, { device: x.deviceId }))));
+    if (d.inputs.length) box.appendChild(settingRow(t('Microphone'), () => (recording ? t('You can change the microphone when the recording has stopped.') : t('Where the sound comes from. What is already on screen stays when you switch.')),
+      el('div', { class: 'tags' }, d.inputs.map((x) => { const name = cleanName(x.label), kind = kinds[kindOf(x.label)]; return pick(t('Microphone'), kind ? name + ', ' + kind : name, !!now && now.deviceId === x.deviceId, { device: x.deviceId }); }))));
     if (now) {
       const say = () => formatDb(inputGain(now.name), true), out = el('output', {}, [say()]);
-      box.appendChild(el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [t('Input gain'), el('small', {}, [t('Fixed, per microphone and browser')])]),
-        el('span', { class: 'set' }, [out, el('input', { type: 'range', min: '-12', max: '40', step: '1', value: String(inputGain(now.name)), 'aria-label': t('Input gain'), oninput: (e) => { setInputGain(now.name, +e.target.value); applyGain(); out.textContent = say(); updateRoute(); } })])])]));
+      box.appendChild(settingRow(t('Input gain'), () => t('Makes this microphone louder or softer in this browser. It never changes by itself.'),
+        el('span', { class: 'set slide' }, [out, el('input', { type: 'range', min: '-12', max: '40', step: '1', value: String(inputGain(now.name)), 'aria-label': t('Input gain'), oninput: (e) => { setInputGain(now.name, +e.target.value); applyGain(); out.textContent = say(); updateRoute(); toast(t('Input gain') + ': ' + say()); } })])));
     }
-    box.appendChild(row(t('Sampling rate'), t('Half of it is the highest pitch'), rates.map((r) => pick(t(r[1]), r[0] === S.rate, { rate: r[0] }))));
-    box.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: routeSheet }, [t('Sound in and out')])]));
+    box.appendChild(settingRow(t('Sampling rate'), () => t('Half of it is the highest frequency you can see: 48 kHz reaches 24 kHz.'), el('div', { class: 'tags' }, rates.map((r) => pick(t('Sampling rate'), t(r[1]), r[0] === S.rate, { rate: r[0] })))));
+    if (!changed) box.appendChild(moreOptions(() => routeSheet(true)));
   };
   show();
   return box;
 }
 
-async function routeSheet() {
+// Over the settings it leaves out the rows that are there already.
+async function routeSheet(over) {
   const body = el('div', { class: 'compact' }), i = inputState();
-  const d = await devices().catch(() => ({ inputs: [], outputs: [] }));
+  const d = await devices().catch(() => ({ outputs: [] }));
+  if (over && !sheetOpen()) return;
   body.appendChild(el('h3', {}, [t('In')]));
   if (file) body.appendChild(el('p', {}, [t('Reading the file {0}. The microphone is off.', file.name)]));
   else if (!i) body.appendChild(el('p', {}, [t('The microphone is off.')]));
-  if (d.inputs.length) {
-    body.appendChild(el('div', { class: 'choices' }, d.inputs.map((x) => {
-      const kind = kindOf(x.label), b = el('button', { type: 'button', disabled: !!recording, onclick: () => { change({ device: x.deviceId }); closeSheet(); listen(x.deviceId); } },
-        [cleanName(x.label), kind ? el('small', {}, [{ bluetooth: 'Bluetooth', 'built-in': t('Built in'), external: t('External') }[kind]]) : null]);
-      if (i && i.deviceId === x.deviceId) b.className = 'on';
-      return b;
-    })));
-    if (recording) body.appendChild(el('p', {}, [t('You can change the microphone when the recording has stopped.')]));
-  }
-  if (d.inputs.length) {
-    const rates = DEFS.find((x) => x.id === 'rate').options;
-    body.appendChild(el('div', { class: 'row' }, [el('div', { class: 'line' }, [el('span', { class: 'name' }, [t('Sampling rate'), el('small', {}, [t('Half of it is the highest pitch')])])]),
-      el('div', { class: 'tags' }, rates.map((r) => el('button', { type: 'button', disabled: !!recording, 'aria-pressed': String(r[0] === S.rate), onclick: () => { change({ rate: r[0] }); setTimeout(routeSheet, 600); } }, [t(r[1])])))]));
-  }
+  if (!over) body.appendChild(inputRows(() => routeSheet()));
   if (!mic.stream) body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: () => { closeSheet(); listen(); } }, [t('Listen to the microphone')])]));
   if (i) {
     body.appendChild(el('p', { class: 'live' }, [+(i.rate / 1000).toFixed(1) + ' kHz, ' + t(i.state)]));
@@ -805,12 +943,12 @@ async function routeSheet() {
   body.appendChild(el('p', {}, [player.what ? t('Klankbeeld is playing sound now.') : t('Klankbeeld is silent. It only makes sound when you play something back or run the check.')]));
   if (canChooseOutput() && d.outputs.length) {
     body.appendChild(el('div', { class: 'choices' }, d.outputs.map((x) => {
-      const b = el('button', { type: 'button', onclick: () => setOutput(x.deviceId).then(() => { change({ sink: x.deviceId }); routeSheet(); }, () => toast(t('That output cannot be used'))) }, [cleanName(x.label)]);
+      const b = el('button', { type: 'button', onclick: () => setOutput(x.deviceId).then(() => { change({ sink: x.deviceId }); routeSheet(over); toast(t('Out') + ': ' + cleanName(x.label)); }, () => toast(t('That output cannot be used'))) }, [cleanName(x.label)]);
       if ((S.sink || 'default') === x.deviceId) b.className = 'on';
       return b;
     })));
   } else body.appendChild(el('p', {}, [t('This browser always uses the output chosen in your system settings.')]));
-  openSheet(t('Sound in and out'), body);
+  (over ? openOver : openSheet)(t('Sound in and out'), body);
 }
 
 async function runCheck(button, out) {
@@ -846,6 +984,7 @@ async function runCheck(button, out) {
 function placeControls() {
   const g = stage.graphH, top = stage.wfTop, W = stage.W, H = stage.H;
   document.body.classList.toggle('side', stage.side);
+  placeTuner();
   // Each handle covers a part of the picture, given in u and v (see stage.js).
   const cover = (id, u0, v0, u1, v1) => {
     const a = stage.spot(u0, v0), b = stage.spot(u1, v1), style = $(id).style;
@@ -858,28 +997,24 @@ function placeControls() {
   cover('divider', W / 2 - 44, top, W / 2 + 44, Math.min(H, top + 26));
   // On a wide screen the graph is a column; its chips stay on it.
   const edge = Math.max(stage.spot(0, 0).x, stage.spot(0, g).x);
-  ['chips', 'reset-max'].forEach((id) => { $(id).style.right = stage.side ? H - edge + 8 + 'px' : ''; });
-  $('compare').style.left = stage.side ? edge - g + 8 + 'px' : '';
+  $('reset-max').style.right = stage.side ? H - edge + 8 + 'px' : '';
   $('corner').style.maxHeight = stage.side ? '' : Math.max(42, stage.wfH - (S.hums ? 46 : 12)) + 'px';
   updateLabels();
 }
 
 function updateLabels() {
-  $('legend').textContent = S.graphMs ? t('Average {0}', AVERAGING.find((o) => o[0] === S.graphMs)[1]) : t('Raw');
-  $('chips').hidden = !stage.graphH;
-  $('names').classList.toggle('on', S.graphNotes);
-  $('names').setAttribute('aria-pressed', String(S.graphNotes));
   updateCount();
-  $('reset-max').hidden = !stage.graphH || S.holds.indexOf('ever') < 0;
-  $('compare').hidden = !stage.graphH || !stage.pins.length;
-  $('compare').textContent = stage.difference ? (stage.pins.length > 1 ? t('Difference of two pins') : t('Difference with pin')) : t('Curves');
+  stage.chip = !!stage.graphH && S.holds.indexOf('ever') >= 0;
+  $('reset-max').hidden = !stage.chip;
   $('axis-db').hidden = !stage.graphH;
   document.body.classList.toggle('hums', S.hums);
   $('piece').classList.toggle('on', !!stage.openRange);
   $('notes').classList.toggle('on', S.notes);
   $('notes').setAttribute('aria-pressed', String(S.notes));
-  $('tune').classList.toggle('on', tunerOpen);
-  $('tune').setAttribute('aria-pressed', String(tunerOpen));
+  $('tune').classList.toggle('on', S.tunerOn);
+  $('tune').setAttribute('aria-pressed', String(S.tunerOn));
+  $('tune').title = S.tunerOn ? tunerKind() : t('Tuner');
+  $('tune').setAttribute('aria-label', $('tune').title);
   $('hums').classList.toggle('on', S.hums);
   $('hums').setAttribute('aria-pressed', String(S.hums));
   $('record').classList.toggle('on', !!recording);
@@ -920,6 +1055,7 @@ function applyPalette() {
   const p = getPalette(S.palette), root = document.documentElement.style, at = (x) => colourAt(p, x);
   root.setProperty('--paper', css(at(0)));
   root.setProperty('--ink', stage.ink);
+  root.setProperty('--veil', stage.halo);
   root.setProperty('--accent', css(at(p.light ? 0.62 : 0.76)));
   root.setProperty('--note', p.note);
   root.setProperty('--panel', p.light ? css(at(0.05)) : css(at(0.09)));
@@ -929,18 +1065,85 @@ function applyPalette() {
   document.body.classList.toggle('light', !!p.light);
 }
 
-let tunerTime = 0, tunerSeen = 0;
+const tuner = new Tuner($('tuner-picture'), stage);
 
-function openTuner(open) {
-  tunerOpen = open;
+// Over the end of the waterfall, unless it was put somewhere else.
+const tunerPitch = $('tuner-pitch').querySelector('input'), pitchDef = DEFS.find((d) => d.id === 'a4');
+['min', 'max', 'step'].forEach((k, i) => { tunerPitch[k] = pitchDef.range[i]; });
+const tunerKind = () => (S.tunerView === 'notes' ? t('Tuner: twelve notes') : t('Tuner: dial'));
+const GAP = 14; // between the tuner and what is around it
+const tunerPlace = () => (stage.side ? 'tunerWide' : 'tunerTall');
+// The box of the tuner in the picture: { x, y, w, h }.
+function tunerBox() {
+  const side = stage.side, W = side ? stage.H : stage.W, H = side ? stage.W : stage.H, kept = S[tunerPlace()].split(' ').map(Number);
+  if (kept.length === 4 && kept.every((v) => v >= 0 && v <= 1) && kept[2] && kept[3]) return fitTuner({ x: kept[0] * W, y: kept[1] * H, w: kept[2] * W, h: kept[3] * H });
+  // Only the waterfall: the buttons go away, so it can use their place.
+  const low = S.clean ? GAP + Math.max(0, (parseFloat(getComputedStyle($('corner')).bottom) || 0) - 6) : side ? 62 : GAP;
+  if (side) { const w = Math.min(W / 2, stage.wfH - 2 * GAP); return fitTuner({ x: W - GAP - w, y: 18, w: w, h: H - 18 - low }); }
+  const small = W < 600, edge = small ? 12 : Math.max(66, W * 0.09), h = H / 2;
+  return fitTuner({ x: edge, y: H - low - h, w: W - edge - (small && !S.clean ? 56 : edge), h: h });
+}
+const leastWide = () => (stage.side ? 320 : 240);
+// Not too small to read, and never out of the picture.
+function fitTuner(b) {
+  const W = stage.side ? stage.H : stage.W, H = stage.side ? stage.W : stage.H, w = Math.min(W - 8, Math.max(leastWide(), b.w)), h = Math.min(H - 8, Math.max(170, b.h));
+  return { x: Math.max(4, Math.min(W - 4 - w, b.x)), y: Math.max(4, Math.min(H - 4 - h, b.y)), w: w, h: h };
+}
+function placeTuner() {
+  const box = $('tuner'), side = stage.side, b = tunerBox();
+  if (box.hidden === S.tunerOn) tuner.reset();
+  box.hidden = !S.tunerOn;
+  document.body.classList.toggle('tuning', S.tunerOn);
+  Object.assign(box.style, { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px' });
+  // At the end of the waterfall, the labels there move aside.
+  const far = stage.H - (side ? b.x + b.w : b.y + b.h), wide = (side ? b.h : b.w) / stage.W;
+  stage.covered = S.tunerOn && far < 70 && wide > 0.6 ? stage.H - (side ? b.x : b.y) : 0;
+  document.body.style.setProperty('--tuner', (side || !stage.covered ? 92 : stage.covered) + 'px');
+  // The notes at the bottom keep clear of the buttons.
+  const c = $('corner').getBoundingClientRect(), r = box.getBoundingClientRect(), under = S.clean && S.tunerOn && c.left < r.right && c.right > r.left && c.bottom > r.bottom - 30 && c.top < r.bottom;
+  $('tuner-foot').style.paddingRight = under ? r.right - c.left + 2 + 'px' : '';
+  $('tuner-foot').style.paddingLeft = side && S.tunerView === 'notes' ? tuner.sizes(b.h / 12, true).head + 7 + 'px' : '';
+  $('tune-kind').textContent = !S.tunerOn ? '' : S.tunerView === 'notes' ? '12' : 'D';
+  tunerPitch.value = S.a4;
+  $('tuner-pitch').querySelector('output').textContent = S.a4 + ' Hz';
+  $('tuner-a4').textContent = 'A4 = ' + S.a4;
+  $('tuner-kind').textContent = tunerKind();
+}
+function showPitch(open) {
+  $('tuner-pitch').hidden = !open;
+  $('tuner-a4').setAttribute('aria-expanded', String(open));
+}
+// What to say when the tuner opens, changes or goes.
+function setTuner(view) {
+  change(view ? { tunerOn: true, tunerView: view } : { tunerOn: false });
   offer.end = 0;
   offer.next = performance.now() + 120000; // it was just used, so it need not be offered
   offer.ignored = 0;
   $('offer').hidden = true;
-  $('tuner').hidden = true; // until there is a note
-  tunerSeen = 0;
-  if (open) toast(t('Tuner on. Play or sing a note.'), 1500);
-  updateLabels();
+  showPitch(false);
+  toast(!view ? t('Tuner hidden') : view === 'notes' ? t('Twelve note tuner opened') : t('Dial tuner opened'), 1200);
+}
+
+// The sound that is on screen, for the tuner: what was heard, or the open file.
+let fileSound = null;
+function soundOnScreen() {
+  const take = stage.take;
+  if (take === liveTake && take) return { rate: take.rate, read: (from, n) => {
+    const out = new Float32Array(n), a = Math.max(from, take.firstSample), x = take.copyInt16(a, from + n);
+    for (let i = 0; i < x.length; i++) out[a - from + i] = x[i] / 32767;
+    return out;
+  } };
+  if (!file || take !== file.take) return null;
+  if (!fileSound || fileSound.of !== file.buffer) {
+    const b = file.buffer, all = [];
+    for (let c = 0; c < b.numberOfChannels; c++) all.push(b.getChannelData(c));
+    fileSound = { of: b, rate: b.sampleRate, read: (from, n) => {
+      const out = new Float32Array(n);
+      all.forEach((x) => { for (let i = Math.max(0, -from); i < n && from + i < x.length; i++) out[i] += x[from + i] / all.length; });
+      return out;
+    } };
+  }
+  return fileSound;
 }
 
 /*
@@ -972,28 +1175,7 @@ function offerTuner(now) {
 }
 
 function updateTuner(now) {
-  if (now - tunerTime < 80) return;
-  tunerTime = now;
-  const box = $('tuner');
-  if (!tunerOpen) { offerTuner(now); return; }
-  const n = S.clean ? null : stage.tunerNote(false);
-  // Between two notes the last one stays, dimmed.
-  box.classList.toggle('quiet', !n && now - tunerSeen > 300);
-  if (!n) return;
-  tunerSeen = now;
-  box.hidden = false;
-  box.classList.toggle('in-tune', Math.abs(n.cents) < 3);
-  const note = $('tuner-note');
-  if (note.dataset.name !== n.name) {
-    note.dataset.name = n.name;
-    note.textContent = '';
-    note.appendChild(el('b', {}, [n.letter]));
-    note.appendChild(el('span', {}, [el('sup'), el('sub', {}, [String(n.octave)])]));
-  }
-  note.querySelector('sup').textContent = centsMark(n.cents);
-  note.querySelector('sup').style.color = stage.centsColour(n.cents);
-  $('tuner-needle').style.left = 50 + n.cents + '%';
-  $('tuner-text').textContent = formatHz(n.f, true);
+  if (S.tunerOn) tuner.frame(now, soundOnScreen()); else offerTuner(now);
 }
 
 /* ---------- Buttons ---------- */
@@ -1003,7 +1185,7 @@ function info() {
   return { rate: rate, bins: KB.makeLayout(rate, S.fftSize, S.decimations).bins, load: mic.stream ? load : null };
 }
 function openSettings(focus) {
-  const s = settingsSheet(info, focus, { copy: copySettings, save: saveSettings, load: () => $('settings-file').click(), fit: fitBrightness, palettes: openPalettes, input: inputRows });
+  const s = settingsSheet(info, focus, { copy: copySettings, save: saveSettings, load: () => $('settings-file').click(), fit: fitBrightness, palettes: () => openPalettes(true), input: () => inputRows() });
   openSheet(t('Settings'), s.body, { onClose: s.stop, dock: true });
   if (s.target) s.target.scrollIntoView({ block: 'center' });
 }
@@ -1021,10 +1203,11 @@ function settingsText() {
     screen: { width: innerWidth, height: innerHeight, scale: window.devicePixelRatio }, sound: { rate: info().rate }, browser: navigator.userAgent }, null, 2);
 }
 function saveSettings() { download(new Blob([settingsText()], { type: 'application/json' }), fileName(new Date(), 'settings') + '.json'); }
+function copy(text, done, failed) {
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast(done), failed); else failed();
+}
 function copySettings() {
-  const failed = () => { saveSettings(); toast(t('Copying is not allowed here, so it was saved as a file'), 3500); };
-  if (!navigator.clipboard) { failed(); return; }
-  navigator.clipboard.writeText(settingsText()).then(() => toast(t('Settings copied. Paste them anywhere.')), failed);
+  copy(settingsText(), t('Settings copied. Paste them anywhere.'), () => { saveSettings(); toast(t('Copying is not allowed here, so it was saved as a file'), 3500); });
 }
 async function loadSettings(f) {
   try {
@@ -1045,17 +1228,15 @@ function humSheet() {
   body.appendChild(el('p', {}, [list.length ? t('Tones that are always there, broad peaks and troughs, in the sound now on screen. A higher Q is narrower.') : t('None found yet. It takes about ten seconds of sound.')]));
   if (list.length) {
     body.appendChild(el('table', { class: 'tones' }, [el('tr', {}, ['', 'Hz', t('Note') + ' / Q', t('Stands out')].map((s) => el('th', {}, [s])))].concat(list.map((h) => el('tr', {}, cells(h).map((s) => el('td', {}, [s])))))));
-    body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button', onclick: () => {
-      const no = () => toast(t('Copying is not allowed here'));
-      if (!navigator.clipboard) no(); else navigator.clipboard.writeText(list.map((h) => cells(h).join('\t')).join('\n')).then(() => toast(t('List copied')), no);
-    } }, [t('Copy list')])]));
+    body.appendChild(el('div', { class: 'choices' }, [el('button', { type: 'button',
+      onclick: () => copy(list.map((h) => cells(h).join('\t')).join('\n'), t('List copied'), () => toast(t('Copying is not allowed here'))) }, [t('Copy list')])]));
   }
-  openSheet(t('What stays'), body, { low: true });
+  openSheet(t('Peaks and troughs'), body, { low: true });
 }
 
-function openPalettes() {
+function openPalettes(over) {
   const take = stage.take, t1 = stage.t, t0 = Math.max(take.begins, t1 - S.span);
-  openSheet(t('Colours'), paletteSheet({ take: t1 - t0 > 0.5 ? take : null, view: stage.view, t0: t0, t1: t1, look: stage.look(), lying: stage.side }), { low: true });
+  (over ? openOver : openSheet)(t('Colours'), paletteSheet({ take: t1 - t0 > 0.5 ? take : null, view: stage.view, t0: t0, t1: t1, look: stage.look(), lying: stage.side }), { low: true });
 }
 
 $('open').addEventListener('click', () => $('file').click());
@@ -1066,8 +1247,8 @@ $('record').addEventListener('click', toggleRecording);
 new MutationObserver(() => { if (popup && sheetOpen()) popup.close(); }).observe($('sheet'), { attributes: true, attributeFilter: ['hidden'] });
 $('marks').addEventListener('click', librarySheet);
 $('menu').addEventListener('click', () => openSettings());
-$('palette').addEventListener('click', openPalettes);
-$('route').addEventListener('click', routeSheet);
+$('palette').addEventListener('click', () => openPalettes());
+$('route').addEventListener('click', () => routeSheet());
 $('sounds').addEventListener('click', toggleSounds);
 
 /* ---------- Test sounds ---------- */
@@ -1094,7 +1275,6 @@ $('graph').addEventListener('click', () => change({ graph: !S.graph }));
 $('eye').addEventListener('click', toggleClean);
 $('play').addEventListener('click', togglePlay);
 $('reset-max').addEventListener('click', () => stage.response.resetMax());
-$('compare').addEventListener('click', () => { stage.difference = !stage.difference; updateLabels(); });
 $('seek').addEventListener('input', (e) => {
   if (!file) return;
   if (player.what === file) player.stop();
@@ -1109,24 +1289,40 @@ function freeze() {
   if (file || !mic.stream) { listen(); return; }
   if (stage.follow) stage.hold(); else goLive();
 }
+// With only the waterfall in sight, the buttons show for a moment when someone is there.
+let idle = 0;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idle);
+  idle = setTimeout(() => document.body.classList.add('idle'), 2500);
+}
+['pointermove', 'pointerdown', 'keydown'].forEach((n) => window.addEventListener(n, wake, { capture: true, passive: true }));
+wake();
 function toggleClean() {
   change({ clean: !S.clean });
   stage.resize();
-  if (S.clean) toast(t('Tap the eye to bring everything back'), 1800);
+  if (S.clean) toast(t('Move the mouse or tap to see the buttons'), 1800);
 }
 
-$('names').addEventListener('click', () => { change({ graphNotes: !S.graphNotes }); toast(S.graphNotes ? t('Hertz and note names on the graph') : t('Only hertz on the graph'), 1200); });
-tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Shown: what stays') : t('Hidden: what stays'), 1200); }, humSheet);
+tapAndHold($('hums'), () => { change({ hums: !S.hums }); toast(S.hums ? t('Peaks and troughs shown') : t('Peaks and troughs hidden'), 1200); }, humSheet);
 $('notes').addEventListener('click', () => { change({ notes: !S.notes }); toast(S.notes ? t('Note names on the waterfall') : t('No note names on the waterfall'), 1200); });
-$('tune').addEventListener('click', () => openTuner(!tunerOpen));
-$('tuner').addEventListener('click', () => openTuner(false));
-$('offer').addEventListener('click', () => openTuner(true));
+// One button for all: the dial, the twelve notes, and off.
+$('tune').addEventListener('click', () => setTuner(!S.tunerOn ? 'dial' : S.tunerView === 'dial' ? 'notes' : ''));
+$('tuner-close').addEventListener('click', () => setTuner(''));
+$('tuner-kind').addEventListener('click', () => setTuner(S.tunerView === 'dial' ? 'notes' : 'dial'));
+$('tuner-a4').addEventListener('click', () => showPitch($('tuner-pitch').hidden));
+tunerPitch.addEventListener('input', () => change({ a4: +tunerPitch.value }));
+$('tuner-pitch').addEventListener('dblclick', () => change({ a4: defaultOf('a4') }));
+window.addEventListener('pointerdown', (e) => { if (!$('tuner-pitch').contains(e.target) && e.target !== $('tuner-a4')) showPitch(false); }, true);
+// Pointing at a note, or tapping it, gives its strip more contrast.
+$('tuner-picture').addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons) tuner.pick = tuner.laneAt(e.offsetX, e.offsetY); });
+$('tuner-picture').addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') tuner.pick = -1; });
+$('offer').addEventListener('click', () => setTuner(S.tunerView));
 $('piece').addEventListener('click', () => {
   // Starts a bookmark at this moment; the next tap ends it.
   if (stage.openRange) stage.endRange();
   else if (!stage.startRange(stage.t)) toast(t('There is no sound there yet'));
 });
-tapAndHold($('legend'), () => cycle('graphMs'), () => openSettings('graphMs'));
 
 // Where the pointer is on the picture, in u and v.
 const onPicture = (e) => { const b = $('stage').getBoundingClientRect(); return stage.place(e.clientX - b.left, e.clientY - b.top); };
@@ -1196,12 +1392,70 @@ handle($('axis-time'), {
   ['pointerup', 'pointercancel'].forEach((n) => d.addEventListener(n, () => { from = null; }));
 })();
 
+// The tuner can be dragged anywhere, and resized at its edges and corners.
+(() => {
+  const box = $('tuner'), grip = $('tuner-edge');
+  let from = null, onGrip = false;
+  const free = (e) => e.target !== grip && e.target.closest('button, label'); // these have their own use
+  // Which edges are under the pointer: x and y are −1 for left and top, 1 for right and bottom, 0 for none.
+  const edges = (e) => {
+    const r = box.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, near = e.pointerType === 'mouse' ? 8 : 16, corner = near + 12;
+    if (e.target === grip) return stage.side ? { x: -1, y: 0 } : { x: 0, y: -1 };
+    const at = (v, size, by) => (v < by ? -1 : v > size - by ? 1 : 0), ex = at(x, r.width, near), ey = at(y, r.height, near), cx = at(x, r.width, corner), cy = at(y, r.height, corner);
+    return cx && cy ? { x: cx, y: cy } : { x: ex, y: ey };
+  };
+  const keep = (b) => {
+    const all = $('stage').getBoundingClientRect();
+    b = fitTuner(b);
+    change({ [tunerPlace()]: [b.x / all.width, b.y / all.height, b.w / all.width, b.h / all.height].map((v) => Math.round(v * 1e4) / 1e4).join(' ') });
+  };
+  box.addEventListener('pointerdown', (e) => {
+    if (e.button || free(e)) return;
+    onGrip = e.target === grip;
+    from = { x: e.clientX, y: e.clientY, at: edges(e), box: tunerBox(), moved: false };
+    box.setPointerCapture(e.pointerId);
+  });
+  box.addEventListener('pointermove', (e) => {
+    if (!from) {
+      if (e.pointerType === 'mouse' && !free(e)) { const k = edges(e); box.style.cursor = !k.x && !k.y ? 'grab' : !k.y ? 'ew-resize' : !k.x ? 'ns-resize' : k.x === k.y ? 'nwse-resize' : 'nesw-resize'; }
+      return;
+    }
+    const dx = e.clientX - from.x, dy = e.clientY - from.y, b = from.box, k = from.at;
+    if (!from.moved && Math.hypot(dx, dy) < 5) return;
+    from.moved = true;
+    if (!k.x && !k.y) {
+      // It settles at a neat distance from the sides.
+      const all = $('stage').getBoundingClientRect(), settle = (v, end) => (Math.abs(v - GAP) < 9 ? GAP : Math.abs(v - (end - GAP)) < 9 ? end - GAP : v);
+      box.style.cursor = 'grabbing';
+      keep({ x: settle(b.x + dx, all.width - b.w), y: settle(b.y + dy, all.height - b.h), w: b.w, h: b.h });
+      return;
+    }
+    // The other side stays where it is.
+    const w = Math.max(leastWide(), b.w + k.x * dx), h = Math.max(170, b.h + k.y * dy), left = k.x < 0 ? Math.max(4, b.x + b.w - w) : b.x, top = k.y < 0 ? Math.max(4, b.y + b.h - h) : b.y, all = $('stage').getBoundingClientRect();
+    keep({ x: left, y: top, w: k.x < 0 ? b.x + b.w - left : k.x ? Math.min(w, all.width - 4 - left) : b.w, h: k.y < 0 ? b.y + b.h - top : k.y ? Math.min(h, all.height - 4 - top) : b.h });
+  });
+  box.addEventListener('pointerup', (e) => {
+    // A tap on a strip of the twelve notes. A mouse only has to point.
+    if (from && !from.moved && e.pointerType !== 'mouse') { const r = $('tuner-picture').getBoundingClientRect(), k = tuner.laneAt(e.clientX - r.left, e.clientY - r.top); tuner.pick = k === tuner.pick ? -1 : k; }
+  });
+  ['pointerup', 'pointercancel'].forEach((n) => box.addEventListener(n, () => { from = null; box.style.cursor = ''; }));
+  box.addEventListener('dblclick', () => { if (onGrip) change({ [tunerPlace()]: '' }); });
+  // Arrow keys move it, with Shift they resize it.
+  grip.addEventListener('keydown', (e) => {
+    const s = { ArrowUp: [0, -20], ArrowLeft: [-20, 0], ArrowDown: [0, 20], ArrowRight: [20, 0] }[e.key], b = tunerBox();
+    if (!s) return;
+    e.preventDefault();
+    e.stopPropagation();
+    keep(e.shiftKey ? { x: b.x, y: b.y, w: b.w + s[0], h: b.h + s[1] } : { x: b.x + s[0], y: b.y + s[1], w: b.w, h: b.h });
+  });
+})();
+
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (popup) popup.close(); else if (sheetOpen()) closeSheet(); else if (!$('noise').hidden) toggleSounds(); else if (S.clean) toggleClean(); else if (closeRangeMenu()) return; else if (stage.openRange) stage.dropRange(stage.openRange); else stage.selection = null; return; }
+  if (e.key === 'Escape') { if (popup) popup.close(); else if (closeOver()) return; else if (sheetOpen()) closeSheet(); else if (!$('noise').hidden) toggleSounds(); else if (S.clean) toggleClean(); else if (stage.openRange) stage.dropRange(stage.openRange); else stage.selection = null; return; }
   if (sheetOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
   if (document.activeElement && document.activeElement.type === 'text') return;
   const onButton = /^(BUTTON|INPUT)$/.test(document.activeElement && document.activeElement.tagName);
-  const keys = { r: toggleRecording, g: () => change({ graph: !S.graph }), h: toggleClean, m: () => openSettings(), t: toggleSounds, c: openPalettes, l: librarySheet, ' ': () => (file ? togglePlay() : freeze()) };
+  const keys = { r: toggleRecording, g: () => change({ graph: !S.graph }), h: toggleClean, m: () => openSettings(), t: toggleSounds, c: () => openPalettes(), l: librarySheet, ' ': () => (file ? togglePlay() : freeze()) };
   const f = keys[e.key.toLowerCase()];
   if (!f || e.key === ' ' && onButton) return;
   e.preventDefault();
@@ -1213,23 +1467,29 @@ window.addEventListener('drop', (e) => { e.preventDefault(); openFile(e.dataTran
 
 /* ---------- Staying awake ---------- */
 
-let lock = null;
+/*
+ * The screen stays on while there is something to see. A browser may take that back at any
+ * time, or give it only right after a tap, so it is asked for again whenever it is missing.
+ * The apps answer the same question in their own way: see android/src/main/assets/bridge.js.
+ */
+let lock = null, asking = false;
 async function keepAwake() {
-  const want = mic.stream && document.visibilityState === 'visible';
+  const want = S.awake && !away() && !!(mic.stream || player.what);
+  if (asking || !navigator.wakeLock || want === !!lock) return;
+  asking = true;
   try {
-    if (want && !lock && navigator.wakeLock) {
-      lock = await navigator.wakeLock.request('screen');
-      lock.addEventListener('release', () => { lock = null; });
-    } else if (!want && lock) await lock.release();
-  } catch (e) { lock = null; /* low battery mode refuses; nothing to do */ }
+    if (want) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } else await lock.release();
+  } catch (e) { /* refused, for one to save the battery */ }
+  asking = false;
 }
+setInterval(keepAwake, 2000);
+['pointerup', 'keydown'].forEach((n) => window.addEventListener(n, () => setTimeout(keepAwake), true));
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
-  const c = currentContext();
-  if (c && c.state !== 'running' && (mic.stream || player.what)) {
-    if (recording) toast(t('The microphone was interrupted while the page was away'), 4000);
-    c.resume();
-  }
+  if (away()) { pulse.returning = true; return; }
+  const now = performance.now(), c = currentContext();
+  if (recording && now - pulse.sound > 1000) toast(t('The microphone was interrupted while the page was away'), 4000);
+  Object.assign(pulse, { back: now, returning: true, next: 0, tries: 0 });
+  if (c && c.state !== 'running' && (mic.stream || player.what)) c.resume();
   keepAwake();
 });
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', updateRoute);
@@ -1245,11 +1505,11 @@ function hint(text) {
   $('hint').hidden = !text;
 }
 function waitForTap() {
+  let first = true;
   const wake = () => {
-    window.removeEventListener('pointerup', wake, true);
-    window.removeEventListener('keydown', wake, true);
     const c = currentContext();
-    if (mic.stream) { if (c) c.resume(); } else if (!file && !starting) listen();
+    if (mic.stream) { if (c && c.state !== 'running') c.resume(); } else if (first && !file && !starting) listen();
+    first = false;
   };
   window.addEventListener('pointerup', wake, true);
   window.addEventListener('keydown', wake, true);
@@ -1257,10 +1517,15 @@ function waitForTap() {
 
 /* ---------- Every frame ---------- */
 
+let drawn = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  // Sixty times a second is as smooth as this gets; a screen of 120 Hz would cost twice the work.
+  if (now - drawn < 10) return;
+  drawn = now;
   stage.frame(now);
-  placeChip();
+  placeBars();
+  drawShelf();
   drawStrips(now);
   updateTuner(now);
   if (file && player.what === file) updateTransport();
@@ -1274,10 +1539,12 @@ translatePage(document);
 applyEdition();
 window.addEventListener('shop', applyEdition); // Pro was bought, or returned
 applyPalette();
+document.body.classList.toggle('clean', S.clean);
 stage.resize();
 updateRoute();
 stage.setTake(new Take(48000), true);
 hint(t('Waiting for the microphone'));
+if (S.clean) toast(t('Move the mouse or tap to see the buttons'), 3500);
 waitForTap();
 listen();
 requestAnimationFrame(frame);

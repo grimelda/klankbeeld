@@ -5,8 +5,8 @@
  * from low to high, and v through graph, axis and waterfall, away from the newest
  * sound. W and H are the sizes along u and v. On a wide screen the picture lies on
  * its side: new sound comes in at the left, beside the graph, and rolls away to the
- * right, with the high notes at the top. NEWEST_LEFT turns that around. Shapes are drawn in u and v under
- * turned(); text is placed with spot() under flat(), so it stays upright.
+ * right, with the high notes at the top. Shapes are drawn in u and v under turned(); text
+ * is placed with spot() under flat(), so it stays upright.
  */
 import { t } from './i18n.js';
 import { settings as S, change } from './settings.js';
@@ -16,13 +16,13 @@ import { Waterfall, Response, Held, curve, freqAt, xAt } from './render.js';
 import { longAverage, asPower, LineFinder, findShape, Steady } from './features.js';
 
 const KB = self.KB;
-const NEWEST_LEFT = true;
 const AXIS = 22, SIDE_AXIS = 36;
 const SHAPE_SECONDS = 20;        // how far back broad peaks and dips are looked for
 const BAND = 13;                  // width of the highlighter under the cursor
 const HUM_SECONDS = [20, 120];   // steady tones: the time on screen, within these limits
 const CLEAR = 13;                // pixels between the graph and a label above it
-const CHIPS = { w: 170, h: 30 };  // the buttons at the top right of an upright graph
+const CHIP = { w: 130, h: 30 }; // the button at the top of an upright graph, when it is there
+const LEAD = 24;                  // length of the line from a mark to its number
 const CORNER = { w: 288, h: 52 }; // the buttons at the bottom right of a wide screen
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
 
@@ -59,17 +59,19 @@ export class Stage {
   constructor(canvas, hooks) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
-    this.hooks = hooks;          // { onLayout, onHold, onSeek, onRange, onMenu }
+    this.hooks = hooks;          // { onLayout, onHold, onSeek, onRange, onTap, onGraphHold }
     this.waterfall = new Waterfall();
+    this.heldPicture = document.createElement('canvas'); // the held levels, which seldom change
     this.take = null;
     this.live = false;           // is this take still growing?
+    this.covered = 0;            // how much of the far end lies under the tuner
     this.t = 0;                  // the moment at the top of the waterfall
     this.follow = true;          // keep rolling with the newest sound (or the playhead)
     this.behind = 0;             // seconds looked back, while it rolls on
     this.drag = null;            // what the pointer does to a range, repeated while the picture rolls
     this.playing = null;         // function giving the playhead of a file, or null
     this.pins = [];
-    this.difference = false;
+    this.zero = null;            // the pin that the graph measures from
     this.selection = null;       // the range in use, one of take.ranges: { t0, t1, open }
     this.cursor = null;          // { x, y, touch }
     this.base = null;            // the look of a file; null means the live one
@@ -85,6 +87,9 @@ export class Stage {
     this.steady = new Steady();
     this.lines = new LineFinder();
     this.tips = new Map();       // where each label of the graph rests
+    this.places = new Map();     // where each mark and its number are now, on their way
+    this.barePeak = this.bareDip = false; // no room for the Q of each
+    this.bars = [];              // where the bar of each bookmark goes
     this.average = null;
     this.lookedAt = 0;
     this.lift = 0;               // how far the graph has made room above its top
@@ -215,16 +220,14 @@ export class Stage {
   }
 
   // From u and v to a place on the screen, and back.
-  spot(u, v) { return this.side ? { x: NEWEST_LEFT ? v : this.H - v, y: this.W - u } : { x: u, y: v }; }
-  place(x, y) { return this.side ? { x: this.W - y, y: NEWEST_LEFT ? x : this.H - x } : { x: x, y: y }; }
+  spot(u, v) { return this.side ? { x: v, y: this.W - u } : { x: u, y: v }; }
+  place(x, y) { return this.side ? { x: this.W - y, y: x } : { x: x, y: y }; }
   // The same for a movement.
-  move(dx, dy) { return this.side ? { x: -dy, y: NEWEST_LEFT ? dx : -dx } : { x: dx, y: dy }; }
+  move(dx, dy) { return this.side ? { x: -dy, y: dx } : { x: dx, y: dy }; }
   flat(ctx) { const d = this.dpr; ctx.setTransform(d, 0, 0, d, 0, 0); }
   turned(ctx, d) {
     d = d || this.dpr;
-    const w = Math.round(this.W * this.dpr), h = Math.round(this.H * this.dpr);
-    if (!this.side) ctx.setTransform(d, 0, 0, d, 0, 0);
-    else if (NEWEST_LEFT) ctx.setTransform(0, -d, d, 0, 0, w); else ctx.setTransform(0, -d, -d, 0, h, w);
+    if (this.side) ctx.setTransform(0, -d, d, 0, 0, Math.round(this.W * this.dpr)); else ctx.setTransform(d, 0, 0, d, 0, 0);
   }
 
   layout() {
@@ -395,7 +398,7 @@ export class Stage {
   drawTimes(ctx) {
     const step = [0.5, 1, 2, 5, 10, 20, 30].find((s) => S.span / s <= (this.side ? 10 : 6)) || 30;
     const from = this.timeAt(this.H), to = this.t, room = this.side ? 26 : 14;
-    const shown = (v) => v > this.wfTop + room && v < this.H - (S.hums ? (this.side ? 60 : 30) : this.side ? 18 : 8);
+    const shown = (v) => v > this.wfTop + room && v < this.H - (this.side ? 0 : this.covered) - (S.hums ? (this.side ? 60 : 30) : this.side ? 18 : 8);
     if (this.live) {
       // Live: seconds ago. A file: its own clock.
       const now = this.take.end;
@@ -438,11 +441,11 @@ export class Stage {
   /* ----- the graph ----- */
 
   // The levels at the bottom and top edge. The top gives way to loud sound.
-  scale() { return this.difference && this.pins.length ? { top: 24, floor: -24 } : { top: S.top + this.lift, floor: S.floor }; }
+  scale() { return this.zero ? { top: 24, floor: -24 } : { top: S.top + this.lift, floor: S.floor }; }
   gy(db, l) { return (l.top - db) / (l.top - l.floor) * this.graphH; }
 
   drawGraph(ctx, dt) {
-    const H = this.graphH, W = this.W, view = this.view, diff = this.difference && this.pins.length > 0;
+    const H = this.graphH, W = this.W, view = this.view, diff = !!this.zero;
     // As fine as the screen can show: a note is a needle, not a hill.
     const now = this.response.at(this.take, this.t, S.graphMs), n = Math.max(2, Math.floor(W * this.dpr));
     // The raw sound of this moment is always there; smoothing only adds a line on top.
@@ -450,8 +453,10 @@ export class Stage {
     const calm = main && S.graphMs ? curve(now, view, n, 0) : null;
     const spans = S.holds.split(',').filter(Boolean), timed = spans.filter((x) => x !== 'ever').map(Number);
     const held = main && timed.length ? this.held.at(this.take, this.t, timed, dt, S.holdCalm) : [];
-    if (main && spans.length > timed.length && now.max) held.push({ layout: now.layout, noise: now.noise, power: now.max });
-    const lines = held.map((h) => curve(h, view, n, 0));
+    if (main && spans.length > timed.length) held.push(now.max);
+    const key = [this.take.key, now && now.layout.key, view.f0, view.f1, view.linear, n, S.holds].concat(held.map((h) => h.turn)).join('/');
+    if (key !== this.heldKey) { this.heldKey = key; this.heldLines = held.map((h) => curve(h, view, n, 0)); this.heldDrawn = ''; }
+    const lines = this.heldLines;
     // The highest line of all: labels stand above it.
     const over = main && Float32Array.from(main);
     lines.forEach((c) => { for (let x = 0; x < n; x++) if (c[x] > over[x]) over[x] = c[x]; });
@@ -461,7 +466,7 @@ export class Stage {
       let loud = -200;
       [main].concat(lines).forEach((c) => { for (let x = 0; x < n; x++) if (c[x] > loud) loud = c[x]; });
       // Room for a label above it too.
-      const room = Math.min(H * 0.3, this.side ? 70 : 32), need = Math.max(0, (loud * H - room * S.floor) / (H - room) - S.top);
+      const room = Math.min(H * 0.3, this.side ? 84 : 44), need = Math.max(0, (loud * H - room * S.floor) / (H - room) - S.top);
       this.lift = need > this.lift ? need : Math.max(need, this.lift - dt * 6);
     }
     const scale = this.scale(), lut = this.lut();
@@ -490,19 +495,32 @@ export class Stage {
       this.turned(ctx);
     }
 
-    const path = (c, to) => {
-      ctx.beginPath();
-      for (let x = 0; x < n; x++) { const y = Math.min(H + 4, Math.max(-4, this.gy(c[x] + (to || 0), scale))); if (x) ctx.lineTo((x + 0.5) / n * W, y); else ctx.moveTo(0, y); }
+    const path = (c, on) => {
+      const g = on || ctx;
+      g.beginPath();
+      for (let x = 0; x < n; x++) { const y = Math.min(H + 4, Math.max(-4, this.gy(c[x], scale))); if (x) g.lineTo((x + 0.5) / n * W, y); else g.moveTo(0, y); }
     };
-    const stroke = (colour, width) => { ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.lineJoin = 'round'; ctx.stroke(); };
-    const curves = this.pins.map((p) => ({ colour: p.colour, c: curve(p.average, view, n, diff ? 12 : 0, true), shift: this.pins[0].loudness - p.loudness }));
+    const stroke = (colour, width, on) => { const g = on || ctx; g.strokeStyle = colour; g.lineWidth = width; g.lineJoin = 'round'; g.stroke(); };
+    // The pins, brought to one loudness so that their shapes can be compared.
+    const shown = this.pins.filter((p) => p.line && p !== this.zero), base = this.zero || shown[0], pinned = (p) => curve(p.average, view, n, diff ? 12 : 0, true);
+    const curves = shown.map((p) => { const c = pinned(p), by = base.loudness - p.loudness; return { colour: p.colour, label: '#' + p.item.n, c: c.map((v) => v + by) }; });
+    const drawPin = (p, i) => {
+      path(p.c); stroke(p.colour, 1.25);
+      // Which pin this is, on its line.
+      const u = W * (0.3 + 0.12 * i), q = this.spot(u, Math.max(10, this.gy(p.c[Math.floor(u / W * n)], scale) - 9));
+      this.flat(ctx);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '700 11px ' + FONT; ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = this.halo; ctx.strokeText(p.label, q.x, q.y);
+      ctx.fillStyle = p.colour; ctx.fillText(p.label, q.x, q.y);
+      this.turned(ctx);
+    };
 
     if (diff) {
-      // Two pinned sections: the second minus the first. One: the live sound minus it.
-      const a = curves[0];
-      let b = curves[1];
-      if (!b && now) b = { colour: this.line, c: curve(now, view, n, 12, true), shift: this.pins[0].loudness - loudness(now) };
-      if (b) { path(b.c.map((v, i) => v + b.shift - a.c[i])); stroke(b.colour, 1.5); }
+      // One pin is the level line, and the rest is what lies above or below it.
+      const level = pinned(base);
+      if (!curves.length && now) { const c = curve(now, view, n, 12, true), by = base.loudness - loudness(now); curves.push({ colour: this.line, c: c.map((v) => v + by), label: '' }); }
+      curves.forEach((p, i) => { p.c = p.c.map((v, x) => v - level[x]); drawPin(p, i + 1); });
+      drawPin({ colour: base.colour, label: '#' + base.item.n, c: new Float32Array(n) }, 0);
       ctx.restore();
       return;
     }
@@ -512,10 +530,9 @@ export class Stage {
       ctx.lineTo(W, H + 4); ctx.lineTo(0, H + 4); ctx.closePath();
       ctx.fillStyle = `rgba(${this.ink},0.045)`;
       ctx.fill();
-      const soft = this.lineStyle(ctx, this.palette.byPitch ? 0.6 : 0.78), bright = this.lineStyle(ctx, this.palette.byPitch ? 0.82 : 0.92);
-      for (let i = lines.length - 1; i >= 0; i--) { path(lines[i]); ctx.globalAlpha = Math.max(0.17, 0.6 * Math.pow(0.6, i)); stroke(soft, 1); }
-      ctx.globalAlpha = 1;
-      curves.forEach((p) => { path(p.c, p.shift); stroke(p.colour, 1.25); });
+      const bright = this.lineStyle(ctx, this.palette.byPitch ? 0.82 : 0.92);
+      this.drawHeld(ctx, lines, scale, path, stroke);
+      curves.forEach(drawPin);
       path(main); ctx.globalAlpha = calm ? 0.45 : 1; stroke(bright, 1); ctx.globalAlpha = 1;
       if (calm) { path(calm); stroke(this.lineStyle(ctx, 0.95), 1.75); }
       this.drawTones(ctx, over, scale);
@@ -526,7 +543,7 @@ export class Stage {
           if (item.kind === 'dip') return this.gy(slow[at] - 9, scale);
           // The bare line dances around its average; the label rests above its highest.
           const wide = Math.round(16 * this.dpr), tip = Math.max.apply(null, over.subarray(Math.max(0, at - wide), at + wide + 1));
-          return Math.min(this.gy(slow[at] + 8, scale), this.rest(item, this.gy(tip, scale)));
+          return Math.min(this.gy(slow[at] + 8, scale), this.gy(tip, scale));
         });
       }
     }
@@ -540,6 +557,21 @@ export class Stage {
     ctx.restore();
   }
 
+  // The held levels, from a picture that is only made again when they have changed.
+  drawHeld(ctx, lines, scale, path, stroke) {
+    const c = this.heldPicture, d = this.dpr, w = Math.round(this.W * d), h = Math.round(this.graphH * d), key = [w, h, scale.top, scale.floor, S.palette].join('/');
+    if (key !== this.heldDrawn) {
+      this.heldDrawn = key;
+      c.width = w; c.height = h;
+      const g = c.getContext('2d'), soft = this.lineStyle(g, this.palette.byPitch ? 0.6 : 0.78);
+      g.setTransform(d, 0, 0, d, 0, 0);
+      for (let i = lines.length - 1; i >= 0; i--) { path(lines[i], g); g.globalAlpha = Math.max(0.17, 0.6 * Math.pow(0.6, i)); stroke(soft, 1, g); }
+    }
+    this.turned(ctx, 1);
+    ctx.drawImage(c, 0, 0);
+    this.turned(ctx);
+  }
+
   // Where a label above the graph rests: it gives way at once and comes back slowly,
   // so it neither touches the line nor dances along with it.
   rest(id, y) {
@@ -548,6 +580,24 @@ export class Stage {
     this.tips.set(id, { y: at, now: now });
     if (this.tips.size > 200) this.tips.forEach((v, k) => { if (now - v.now > 400) this.tips.delete(k); });
     return at;
+  }
+
+  // Glides on from where the mark or number `id` was to `goal`, a set of values. A place
+  // that has not been shown for a moment starts afresh and fades in.
+  glide(id, goal) {
+    const now = this.last, old = this.places.get(id), p = old && now - old.now < 600 ? old : Object.assign({ show: 0 }, goal);
+    const part = 1 - Math.exp(-this.dt / 0.9);
+    Object.keys(goal).forEach((k) => { p[k] += (goal[k] - p[k]) * part; });
+    p.show += ((goal.hide ? 0 : 1) - p.show) * part;
+    p.now = now;
+    this.places.set(id, p);
+    if (this.places.size > 100) this.places.forEach((v, k) => { if (now - v.now > 600) this.places.delete(k); });
+    return p;
+  }
+  // The number itself changes once in two seconds at most.
+  steadyText(x) {
+    if (!x.text || this.last - x.textAt > 2000) { x.textAt = this.last; x.text = { s: shortHz(x.f), q: x.kind === 'hum' ? '' : 'Q' + (x.q < 9.95 ? +x.q.toFixed(1) : Math.round(x.q)) }; }
+    return x.text;
   }
 
   /*
@@ -586,23 +636,25 @@ export class Stage {
         const at = xAt(this.view, x.f) * this.W;
         if ((x.kind === 'dip') !== down || at < 5 || at > this.W - 5) return;
         // Above the line, what sounds now goes before the broad shape.
-        if (!down && (this.tones || []).some((u) => at + (side ? 6 : 14) > u[0] && at - (side ? 6 : 14) < u[1])) return;
-        const s = shortHz(x.f), q = x.kind === 'hum' ? '' : 'Q' + (x.q < 9.95 ? +x.q.toFixed(1) : Math.round(x.q));
+        const hide = !down && (this.tones || []).some((u) => at + (side ? 6 : 14) > u[0] && at - (side ? 6 : 14) < u[1]);
+        const text = this.steadyText(x), s = text.s, q = text.q;
         ctx.font = '600 10px ' + FONT;
         const first = ctx.measureText(s).width;
         ctx.font = '500 9px ' + FONT;
-        items.push({ x: x, at: at, s: s, q: q, first: first, all: first + (q ? 4 + ctx.measureText(q).width : 0), rank: 100 - i });
+        items.push({ x: x, at: at, hide: hide, s: s, q: q, first: first, all: first + (q ? 4 + ctx.measureText(q).width : 0), rank: 100 - i });
       });
       // Without room for every Q, the frequencies alone.
-      const bare = !side && items.reduce((sum, i) => sum + i.all + 10, 0) > this.W - 60;
+      const need = side ? 0 : items.reduce((sum, i) => sum + i.all + 10, 0) - this.W + 60, key = down ? 'bareDip' : 'barePeak';
+      const bare = this[key] = this[key] ? need > -50 : need > 0;
       items.forEach((i) => { i.wide = bare ? i.first : i.all; i.half = side ? 7 : i.wide / 2 + 5; });
       this.spread(items, side ? 4 : down ? 4 : 44, this.W - 4).forEach((i) => {
-        const long = side ? i.wide : 12, x = i.x, y0 = yAt(i.at, x);
-        const v = down ? Math.min(end - long - 13, y0 + 6) : Math.max(long + 13 + (!side && i.mid + i.half > this.W - CHIPS.w ? CHIPS.h : 0), y0 - CLEAR + 3), y = v + (down ? 1 : -1) * (long / 2 + 7);
-        const alpha = x.alpha * a * (x.kind === 'hum' ? 0.9 : 0.45 + 0.55 * x.sure), p = this.spot(i.mid, y), left = p.x - i.wide / 2;
+        const long = side ? i.wide : 12, x = i.x, y0 = yAt(i.at, x), far = long + LEAD + 5, chip = !side && this.chip && i.mid + i.half > this.W - CHIP.w ? CHIP.h : 0;
+        const within = (v) => (down ? Math.min(end - far - 1, v) : Math.max(far + 1 + chip, v)), goal = within(down ? y0 + 6 : y0 - CLEAR + 3), g = this.glide(kind + x.kind + x.id, { v: goal, aside: i.mid - i.at, hide: i.hide ? 1 : 0 });
+        const v = within(g.v), y = v + (down ? 1 : -1) * (long / 2 + LEAD), alpha = g.show * x.alpha * a * (x.kind === 'hum' ? 0.9 : 0.45 + 0.55 * x.sure), mid = i.at + g.aside, p = this.spot(mid, y), left = p.x - i.wide / 2;
+        if (alpha < 0.02) return;
         this.points.push({ x: i.at, item: x });
         this.mark(ctx, x.kind, i.at, v, alpha);
-        this.lead(ctx, i.at, v + (down ? 3.5 : -3.5), i.mid, y - (down ? 1 : -1) * (long / 2 + 1), alpha);
+        this.lead(ctx, x.kind, i.at, v + (down ? 5 : -5), mid, y - (down ? 1 : -1) * (long / 2 + 2), alpha);
         this.flat(ctx);
         ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
         this.text(ctx, i.s, left, p.y, alpha, 600, 10, this.shades[x.kind]);
@@ -612,12 +664,12 @@ export class Stage {
     });
   }
 
-  // A thin line from a mark to a label that had to move aside.
-  lead(ctx, u0, v0, u1, v1, alpha) {
-    if (Math.abs(u1 - u0) < 4) return;
-    ctx.strokeStyle = `rgba(${this.ink},${alpha * 0.45})`;
-    ctx.lineWidth = 0.75;
-    ctx.beginPath(); ctx.moveTo(u0, v0); ctx.lineTo(u1, v1); ctx.stroke();
+  // A thin curve in the colour of its kind, from a mark to its number.
+  lead(ctx, kind, u0, v0, u1, v1, alpha) {
+    const half = (v0 + v1) / 2;
+    ctx.strokeStyle = `rgba(${this.shades[kind] || this.ink},${alpha * 0.7})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(u0, v0); ctx.bezierCurveTo(u0, half, u1, half, u1, v1); ctx.stroke();
   }
 
   // A line for a steady tone, ^ for a peak and the inverse for a trough, each in its colour.
@@ -646,15 +698,16 @@ export class Stage {
       const at = xAt(this.view, x.f) * this.W;
       if (at < 2 || at > this.W - 2) return;
       ctx.font = '600 11px ' + FONT;
-      const s = shortHz(x.f), w = ctx.measureText(s).width;
+      const s = this.steadyText(x).s, w = ctx.measureText(s).width;
       items.push({ x: x, at: at, s: s, half: side ? 7.5 : w / 2 + 4, rank: 100 - i });
     });
     // On a wide screen the buttons have the corner of the lowest notes.
-    const long = side ? 26 : 12, edge = this.H - 4;
+    const long = side ? 26 : 12, edge = this.H - 4 - this.covered;
+    if (edge < this.wfTop + 60) return;
     this.spread(items, side ? CORNER.h + 4 : 2, this.W - 2).forEach((i) => {
-      const x = i.x, alpha = x.alpha * a, p = this.spot(i.mid, edge - long / 2), v = edge - long - 9;
+      const x = i.x, g = this.glide('edge' + x.kind + x.id, { aside: i.mid - i.at }), mid = i.at + g.aside, alpha = g.show * x.alpha * a, p = this.spot(mid, edge - long / 2), v = edge - long - LEAD;
       this.points.push({ x: i.at, item: x, edge: true });
-      this.lead(ctx, i.at, v + 4, i.mid, edge - long + 1, alpha);
+      this.lead(ctx, x.kind, i.at, v + 5, mid, edge - long, alpha);
       this.mark(ctx, x.kind, i.at, v, alpha);
       this.flat(ctx);
       ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
@@ -687,7 +740,7 @@ export class Stage {
     const list = [];
     for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) list.push({ id: p[i], f: p[i + 1], db: p[i + 2], n: p[i + 5] });
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-    const used = [];
+    const used = [], boxes = [];
     list.sort((a, b) => a.n - b.n || a.f - b.f).forEach((m) => {
       const x = xAt(this.view, m.f) * this.W;
       if (x < 0 || x > this.W || m.f > 8500 || this.isHum(m.f, m.db)) return;
@@ -705,12 +758,17 @@ export class Stage {
       // there it stands beside the needle.
       let left = Math.max(4, Math.min(this.W - all - 4, p.x - all / 2)), top = p.y - CLEAR - 5;
       if (this.side) {
-        left = NEWEST_LEFT ? p.x - CLEAR - all : p.x + CLEAR; top = p.y;
-        if (left < 5 || left + all > this.H - 2) { left = NEWEST_LEFT ? 5 : this.H - 2 - all; top = Math.max(14, p.y - 15); }
+        left = p.x - CLEAR - all; top = p.y;
+        if (left < 5) { left = 5; top = Math.max(14, p.y - 15); }
       } else if (top < 11) { top = 11; left = p.x + 12 + all > this.W ? p.x - 12 - all : p.x + 12; }
+      // Never over another label: then the note alone, or nothing.
+      const free = (from) => !boxes.some((b) => from < b[1] && left + all + 5 > b[0] && Math.abs(top - b[2]) < 17), full = free(left);
+      const from = full || !note ? left : left + w + 7;
+      if (!full && (!note || !free(from))) return;
+      boxes.push([from, left + all + 5, top]);
       this.tones.push(this.side ? [x - 14, x + 18] : [Math.min(x, left) - 6, Math.max(x, left + all) + 6]);
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      this.text(ctx, hz, left, top, alpha, 600, 12);
+      if (full) this.text(ctx, hz, left, top, alpha, 600, 12);
       if (note) this.noteText(ctx, note, left + w + 7, top, alpha, 14);
       this.turned(ctx);
     });
@@ -733,7 +791,7 @@ export class Stage {
       // Beside the note, or on the other side where that is taken. Lying down a note is a
       // line from left to right, so there above or below it comes first.
       const right = p.x + 8, before = p.x - 8 - w, end = this.side ? this.H : this.W;
-      const beside = (this.side && !NEWEST_LEFT ? [before, right] : [right, before]).map((x) => [x, p.y]), over = [[p.x - w / 2, p.y - 17], [p.x - w / 2, p.y + 17]];
+      const beside = [right, before].map((x) => [x, p.y]), over = [[p.x - w / 2, p.y - 17], [p.x - w / 2, p.y + 17]];
       const free = (this.side ? over.concat(beside) : beside.concat(over))
         .map((q) => [q[0] - 3, q[1] - 9, q[0] + w + 3, q[1] + 9])
         .filter((box) => box[0] >= 0 && box[2] <= end + 3 && !boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]));
@@ -748,7 +806,7 @@ export class Stage {
 
   // Bookmarked ranges: they belong to their moment and roll along with it.
   drawSelection(ctx) {
-    this.chip = null;
+    this.bars = [];
     this.take.ranges.forEach((r) => {
       const a = this.yOf(r.t1), b = this.yOf(r.t0), on = r === this.selection;
       if (b < this.wfTop || a > this.H) return;
@@ -761,11 +819,12 @@ export class Stage {
       ctx.fillRect(0, b, this.W, 1);
       ctx.fillRect(0, top, on ? 3 : 2, low - top);
       ctx.fillRect(this.W - (on ? 3 : 2), top, on ? 3 : 2, low - top);
+      // Its label: at the left, or on a wide screen at the top, from its edge.
+      const p = this.side ? this.spot(this.W - 8, top) : this.spot(34, Math.max(this.wfTop + 18, Math.min(this.H - 58, (top + low) / 2)));
+      this.bars.push({ r: r, x: p.x, y: p.y, on: on, size: low - top });
       if (!on) return;
       // A grip on each edge, to drag it.
       (r.open ? [b] : [a, b]).forEach((v) => { ctx.beginPath(); ctx.arc(this.W / 2, v, 6, 0, 7); ctx.fill(); });
-      const p = this.spot(this.side ? this.W - 30 : this.W * 0.28, (top + low) / 2);
-      this.chip = { x: p.x, y: p.y, open: r.open, seconds: r.t1 - r.t0 };
     });
   }
 
@@ -881,14 +940,15 @@ export class Stage {
   }
 
   // The strongest held note, for the tuner. clear: only one that has lasted and stands
-  // out from everything else.
-  tunerNote(clear) {
+  // out from everything else. open: a loud tone that never stops counts too, such as a
+  // tuning tone.
+  tunerNote(clear, open) {
     const p = this.take && this.take.peaksAt(this.t);
     if (!p) return null;
     const power = {}, roots = {};
     for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) {
       power[p[i + 4]] = (power[p[i + 4]] || 0) + Math.pow(10, p[i + 2] / 10);
-      if (p[i + 5] === 1 && p[i + 3] >= (clear ? 2 : 1) && !this.isHum(p[i + 1], p[i + 2])) roots[p[i]] = p[i + 1];
+      if (p[i + 5] === 1 && p[i + 3] >= (clear ? 2 : 1) && (open && p[i + 2] > -60 || !this.isHum(p[i + 1], p[i + 2]))) roots[p[i]] = p[i + 1];
     }
     let best = null;
     Object.keys(roots).forEach((id) => { if (best === null || power[id] > power[best]) best = id; });
@@ -914,8 +974,6 @@ export class Stage {
       this.cursor = null;
     };
 
-    const menu = (e, r) => { this.selection = r; this.hooks.onMenu(r, e.clientX, e.clientY); };
-
     el.addEventListener('pointerdown', (e) => {
       if (!this.take || e.button > 0) return;
       try { el.setPointerCapture(e.pointerId); } catch (err) { /* the pointer is already gone */ }
@@ -927,27 +985,31 @@ export class Stage {
       mode = 'press';
       const old = this.cursor, g = p.y > this.wfTop && !S.clean ? this.grip(p.y, touch) : null;
       start = { x: p.x, y: p.y, f0: this.f0, f1: this.f1, t: this.t, at: this.timeAt(p.y), top: S.top, floor: S.floor, touch: touch, grip: g, end: this.take.end,
-        same: touch && old && Math.hypot(old.x - p.x, old.y - p.y) < 14, menu: this.hooks.onMenu(null) };
+        same: touch && old && Math.hypot(old.x - p.x, old.y - p.y) < 14 };
       if (touch) this.cursor = { x: p.x, y: p.y, touch: true };
-      // Held still: the menu of a range, or by touch the start of a new one.
-      if (touch && p.y > this.wfTop && !S.clean) timer = setTimeout(() => {
+      // Held still: on the graph its averaging, on the waterfall the start of a bookmark, or
+      // the end of the one that runs.
+      if (!S.clean && (p.y > this.wfTop || p.y < this.graphH)) timer = setTimeout(() => {
         if (mode !== 'press') return;
+        mode = 'done';
         this.cursor = null;
         if (navigator.vibrate) navigator.vibrate(12);
-        if (g && !g.r.open) { mode = 'done'; menu(e, g.r); } else select();
+        if (p.y < this.graphH) this.hooks.onGraphHold();
+        else if (this.openRange) this.endRange(this.live ? this.take.end : start.at);
+        else if (g) this.selection = g.r;
+        else if (this.startRange(start.at)) mode = 'held';
       }, 450);
     });
 
-    // Dragging makes a range, or moves the end of the one that is still open. All of
-    // this holds on to moments in time, so it goes on while the picture rolls.
+    // Let go, a bookmark that was just started runs on. Dragged, it covers that stretch.
+    // All of this holds on to moments in time, so it goes on while the picture rolls.
     const select = () => {
-      const from = start.at, open = this.openRange, r = open || this.startRange(from);
+      const from = start.at, r = this.openRange;
       if (!r) { mode = 'done'; return; }
       mode = 'range';
-      const first = open ? r.t0 : from;
       r.open = false;
       this.selection = r;
-      this.drag = () => this.setRangeTo(r, first, this.timeAt(points.size ? Array.from(points.values())[0].y : start.y));
+      this.drag = () => this.setRangeTo(r, from, this.timeAt(points.size ? Array.from(points.values())[0].y : start.y));
     };
     const move = () => {
       const r = start.grip.r, part = start.grip.part, long = r.t1 - r.t0, off0 = r.t0 - start.at;
@@ -980,6 +1042,7 @@ export class Stage {
         return;
       }
       const dx = p.x - start.x, dy = p.y - start.y;
+      if (mode === 'held' && Math.abs(dy) > 12) select();
       if (mode === 'press' && Math.hypot(dx, dy) > 8) {
         clearTimeout(timer);
         const g = start.grip, across = Math.abs(dx) > Math.abs(dy);
@@ -987,11 +1050,10 @@ export class Stage {
         else if (start.y < this.graphH) mode = 'level';
         else if (start.y <= this.wfTop) mode = 'pan';
         else if (g && (g.part !== 'all' || !start.touch && !g.r.open)) move();
-        else if (start.touch) mode = 'rewind'; // a finger scrolls, as everywhere
-        else select();
+        else mode = 'rewind'; // it scrolls, as everywhere
         start.t = this.t;
       }
-      if (start.touch && ['range', 'pinch', 'done'].indexOf(mode) < 0) this.cursor = mode === 'rewind' || mode === 'level' ? null : { x: p.x, y: p.y, touch: true };
+      if (start.touch && ['range', 'pinch', 'done', 'held'].indexOf(mode) < 0) this.cursor = mode === 'rewind' || mode === 'level' ? null : { x: p.x, y: p.y, touch: true };
       if (mode === 'pan') this.panFrom(start, -dx / this.W);
       else if (mode === 'rewind') this.lookBack(start.t + dy * this.dpr * this.px + (this.live && this.follow ? this.take.end - start.end : 0));
       else if (mode === 'level') this.shiftLevels(start, dy);
@@ -1012,25 +1074,16 @@ export class Stage {
       else if (mode === 'pinch') mode = 'done';
     };
 
-    // One click starts a bookmark, a double click ends it.
-    let begun = null;
+    // A tap makes nothing: it picks a bookmark that is there. Twice shows all frequencies.
     const tap = () => {
       const now = performance.now(), below = start.y > this.wfTop && !S.clean, twice = now - lastTap.at < 340 && below === lastTap.below;
-      if (start.menu) return; // it only put the menu away
-      if (twice) {
-        const r = this.openRange;
-        lastTap = { at: 0 };
-        if (!below || !r || r === begun) { if (r && r === begun) this.dropRange(r); this.resetRange(); if (start.touch) this.cursor = null; } else this.endRange(this.live ? this.take.end : start.at);
-        begun = null;
-        return;
-      }
-      lastTap = { at: now, below: below };
-      begun = null;
       if (start.same) this.cursor = null; // tapping the cursor puts it away
+      if (twice) { lastTap = { at: 0 }; this.resetRange(); if (start.touch) this.cursor = null; return; }
+      lastTap = { at: now, below: below };
       if (!below) return;
       const g = start.grip;
-      if (g && !g.r.open) { this.selection = this.selection === g.r ? null : g.r; return; }
-      if (!this.openRange) begun = this.startRange(start.at);
+      if (g) this.selection = this.selection === g.r && !g.r.open ? null : g.r;
+      else { this.selection = this.openRange || null; this.hooks.onTap(); }
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
@@ -1039,7 +1092,7 @@ export class Stage {
       e.preventDefault();
       if (!this.take || S.clean || e.pointerType === 'touch') return;
       const p = at(e), g = p.y > this.wfTop ? this.grip(p.y) : null;
-      if (g) menu(e, g.r); else this.hooks.onMenu(null);
+      if (g) this.selection = g.r;
     });
 
     el.addEventListener('wheel', (e) => {

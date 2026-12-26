@@ -304,7 +304,6 @@ export class Recording {
     this.length = 0;
     this.started = new Date();
     this.blobs = [];
-    this.full = 0;
     this.piece = rate * 10;
     this.buf = new Int16Array(this.piece);
     this.n = 0;

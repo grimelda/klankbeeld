@@ -304,15 +304,15 @@ export function curve(spectrum, view, n, octaves, mean) {
   const layout = spectrum.layout, P = spectrum.power, bins = layout.bins, out = new Float32Array(n);
   const db = (p) => (p > 1e-13 ? 10 * Math.log10(p) : -130);
   if (!octaves) {
+    const { lo, hi, mix } = columns(layout, view, n);
     for (let x = 0; x < n; x++) {
-      if (freqAt(view, x / n) > layout.rate / 2) { out[x] = -130; continue; }
-      const p0 = binAt(layout, freqAt(view, x / n)), p1 = binAt(layout, freqAt(view, (x + 1) / n));
-      const lo = Math.ceil(p0), hi = Math.ceil(p1) - 1;
-      if (hi >= lo) { let v = 0; for (let b = lo; b <= hi; b++) if (P[b] > v) v = P[b]; out[x] = db(v); } else {
+      const b = lo[x];
+      if (b < 0) out[x] = -130;
+      else if (hi[x] >= 0) { let v = 0; for (let k = b; k <= hi[x]; k++) if (P[k] > v) v = P[k]; out[x] = db(v); } else {
         // Zoomed in: a smooth line through the bins, which finds the tip between two.
-        const m = (p0 + p1) / 2, i = Math.max(1, Math.min(bins - 3, Math.floor(m))), u = Math.min(1, Math.max(0, m - i));
-        const a = db(P[i - 1]), b = db(P[i]), c = db(P[i + 1]), d = db(P[i + 2]);
-        out[x] = b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)));
+        const i = Math.max(1, Math.min(bins - 3, b)), u = Math.min(1, Math.max(0, b + mix[x] - i));
+        const a = db(P[i - 1]), c = db(P[i]), d = db(P[i + 1]), e = db(P[i + 2]);
+        out[x] = c + 0.5 * u * (d - a + u * (2 * a - 5 * c + 4 * d - e + u * (3 * (c - d) + e - a)));
       }
     }
     return out;
@@ -333,7 +333,7 @@ export function curve(spectrum, view, n, octaves, mean) {
 
 // The running average behind the graph, for any moment of any take.
 export class Response {
-  constructor() { this.key = ''; this.max = null; }
+  constructor() { this.key = ''; this.max = null; this.turn = 0; }
 
   at(take, t, ms) {
     const s = take.segAt(t);
@@ -343,7 +343,7 @@ export class Response {
     let from = this.i + 1;
     if (key !== this.key || i < this.i || i - this.i > 30) {
       this.power = new Float64Array(bins);
-      if (key !== this.key) this.max = null;
+      if (key !== this.key) this.resetMax();
       this.key = key;
       from = Math.max(s.first, i - (a ? Math.ceil(4 * ms / 1000 / s.dt) : 0));
       this.power.fill(0);
@@ -356,17 +356,17 @@ export class Response {
       for (let b = 0; b < bins; b++) P[b] = P[b] * a + POWER[A[o + b]] * (1 - a);
       // The highest ever is taken from the raw sound, never from the calm line.
       if (!this.max) this.max = new Float64Array(bins);
-      for (let b = 0; b < bins; b++) { const v = POWER[A[o + b]]; if (v > this.max[b]) this.max[b] = v; }
+      for (let b = 0; b < bins; b++) { const v = POWER[A[o + b]]; if (v > this.max[b]) { this.max[b] = v; this.turn++; } }
     }
     this.i = i;
     if (!this.bare || this.bare.length !== bins) this.bare = new Float64Array(bins);
     const r = Take.row(s, i);
     for (let b = 0; b < bins; b++) this.bare[b] = POWER[r[0][r[1] + b]];
-    // power is the calm version, bare the sound of this very moment.
-    return { layout: s.layout, noise: s.noise, power: P, bare: this.bare, max: this.max };
+    // power is the calm version, bare the sound of this very moment. max.turn changes with it.
+    return { layout: s.layout, noise: s.noise, power: P, bare: this.bare, max: { layout: s.layout, noise: s.noise, power: this.max || this.bare, turn: this.turn } };
   }
 
-  resetMax() { this.max = null; }
+  resetMax() { this.max = null; this.turn++; }
 }
 
 const BLOCK = 0.5;           // seconds of sound that are summed up together
@@ -384,7 +384,7 @@ export class Held {
   // Averaging in seconds that suits a span, when longer is calmer.
   static calm(span) { return span < 2 ? 0.05 : span < 5 ? 0.1 : span / 60; }
 
-  // Returns one power spectrum for each span, in the order given.
+  // Returns one power spectrum for each span, in the order given. Its `turn` changes with it.
   at(take, t, spans, dt, calm, budget) {
     const s = take.segAt(t);
     if (!s || s.count <= s.first) return [];
@@ -393,7 +393,7 @@ export class Held {
     if (key !== this.key) { this.key = key; this.kinds.clear(); this.wanted = ''; }
     if (wanted !== this.wanted) {
       this.wanted = wanted;
-      this.lines = spans.map((span) => ({ span: span, window: calm ? Held.calm(span) : 0, blocks: Math.round(span / s.dt / size), now: -1, ready: false, wait: 0,
+      this.lines = spans.map((span) => ({ span: span, window: calm ? Held.calm(span) : 0, blocks: Math.round(span / s.dt / size), now: -1, turn: 0, ready: false, wait: 0,
         top: new Uint8Array(bins), shown: new Float32Array(bins), power: new Float64Array(bins) }));
       this.i = -1;
     }
@@ -416,10 +416,12 @@ export class Held {
       const fall = jump ? 255 : 160 * dt; // in half dB
       for (let k = 0; k < bins; k++) {
         const v = Math.max(h.top[k], h.window ? 0 : current[k], h.shown[k] - fall);
+        if (v === h.shown[k]) continue;
+        h.turn++;
         h.shown[k] = v;
         h.power[k] = POWER[Math.round(v)];
       }
-      return { layout: s.layout, noise: s.noise, power: h.power };
+      return { layout: s.layout, noise: s.noise, power: h.power, turn: h.turn };
     });
   }
 

@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowInsets;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -44,8 +45,8 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.night));
-        web.setKeepScreenOn(true);
         web.addJavascriptInterface(new Files(this), "AndroidFiles");
+        web.addJavascriptInterface(new Screen(), "AndroidScreen");
         shop = new Shop(this, web);
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Requests());
@@ -112,6 +113,12 @@ public final class MainActivity extends Activity {
         if (code != CHOOSE_FILE || chosen == null) return;
         chosen.onReceiveValue(result == RESULT_OK && data != null && data.getData() != null ? new Uri[] { data.getData() } : null);
         chosen = null;
+    }
+
+    /** Keeps the screen on while the page asks for it. Called from bridge.js. */
+    private final class Screen {
+        @JavascriptInterface
+        public void stayOn(boolean on) { runOnUiThread(() -> web.setKeepScreenOn(on)); }
     }
 
     private final class Pages extends WebViewClient {

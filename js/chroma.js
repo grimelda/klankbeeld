@@ -1,0 +1,257 @@
+/*
+ * Which notes sound together, and how far each is from its place, for the tuner that
+ * shows all twelve. It listens in longer looks than the waterfall does (a third to two
+ * thirds of a second), which reads each partial of a chord to within a cent or so.
+ *
+ * Nothing in here knows about the screen, so it runs in the tests as well.
+ */
+import './dsp.js';
+
+const KB = self.KB;
+const LOWEST = 27, HIGHEST = 4400;
+const OVERTONES = 12;
+const TAPS = 12;                  // of the low-pass filter, for each step of the reduction
+
+const FINE = 50;                  // steps in a semitone of the picture of all sound
+export const FOLDED = 12 * FINE;
+// Lower sound gets a longer look. Each look serves two ends: finding partials, for which it
+// is long enough to read a chord to within a cent or so, and the picture of all sound, for
+// which it is just long enough to tell two semitones apart. [samples, partials, picture]
+const LOOKS = [[8192, [LOWEST, 220], [65, 130]], [4096, [220, HIGHEST], [130, 520]], [2048, null, [520, HIGHEST]]];
+const LONG = LOOKS[0][0], SHORT = LOOKS[2][0];
+
+// Follows the sound at a reduced rate, and finds the partials in its last moment.
+export class Chroma {
+  constructor(rate) {
+    this.rate = rate;
+    this.step = Math.max(1, Math.round(rate / 11500));
+    this.low = rate / this.step;
+    const half = this.half = this.step * TAPS, taps = this.taps = new Float32Array(2 * half + 1);
+    let sum = 0;
+    for (let i = -half; i <= half; i++) {
+      const x = Math.PI * i * 0.88 / this.step;
+      sum += taps[i + half] = (i ? Math.sin(x) / x : 1) * (0.5 + 0.5 * Math.cos(Math.PI * i / (half + 1)));
+    }
+    for (let i = 0; i < taps.length; i++) taps[i] /= sum;
+    this.x = new Float32Array(LONG);
+    this.done = -1;               // the newest reduced sample that is in x
+    this.one = new KB.Voice({ rate: this.low, decimations: 0 }, [{ buf: this.x, len: LONG }]);
+    // Twice as many points as samples, so that a peak is read between two bins.
+    this.looks = LOOKS.map((l) => ({ n: l[0], partials: l[1], fold: l[2], fft: new KB.RealFFT(2 * l[0]), x: new Float32Array(2 * l[0]), re: new Float64Array(l[0]), im: new Float64Array(l[0]), db: new Float64Array(l[0]), df: this.low / (2 * l[0]) }));
+  }
+
+  // read(from, count) gives samples at the full rate. to: the moment to look at, in samples.
+  hear(read, to) {
+    const last = Math.floor((to - this.half - 1) / this.step), x = this.x;
+    if (last === this.done) return;
+    const fresh = this.done >= 0 && last > this.done ? Math.min(LONG, last - this.done) : LONG;
+    x.copyWithin(0, fresh);
+    const from = (last - fresh + 1) * this.step - this.half, s = read(from, fresh * this.step + 2 * this.half), taps = this.taps;
+    for (let i = 0; i < fresh; i++) {
+      let v = 0;
+      if (s) for (let k = 0, p = i * this.step; k < taps.length && p < s.length; k++, p++) v += taps[k] * s[p];
+      x[LONG - fresh + i] = v;
+    }
+    this.done = last;
+    // One transform of the bare sound for each look. The windows are applied to that: a
+    // cosine in a window only adds up bins that lie a fixed step apart.
+    this.looks.forEach((L) => { L.x.set(x.subarray(LONG - L.n)); L.fft.complex(L.x, 0, null, L.re, L.im); });
+  }
+
+  // The pitch when one voice or string sounds alone, or 0. ago: seconds before the end of a
+  // short look of fold(), so that it lies on top of that picture.
+  voice(ago) {
+    this.one.back = Math.round(SHORT / 2 + ago * this.low - this.one.size / 2);
+    const v = this.one.read();
+    return v && v.fit > 0.86 && v.db > -80 ? v.f : 0;
+  }
+
+  /*
+   * Everything that sounds, noise as well, with all octaves laid over each other: a level
+   * in dB for each step, from the low side of C to the high side of B. Nothing is picked
+   * out or left out. The energy of each bin goes to the frequency at which its phase really
+   * turns ("reassignment"), so a tone is as thin as it is steady and noise stays grain.
+   */
+  fold(a4) {
+    const out = new Float64Array(FOLDED);
+    this.looks.forEach((L) => {
+      // Under a Hann window, and under its slope, which tells how fast the phase turns. A tone
+      // gives its own level: the window sums to n / 2, and its peak spreads over 3 bins.
+      const R = L.re, I = L.im, from = L.fold[0], to = L.fold[1], scale = 16 / (L.n * L.n) / 3, turn = this.low / (4 * L.n);
+      for (let k = Math.max(2, Math.floor(from / L.df) - 4), end = Math.min(L.n - 3, Math.ceil(to / L.df) + 4); k < end; k++) {
+        const re = 0.5 * R[k] - 0.25 * (R[k - 2] + R[k + 2]), im = 0.5 * I[k] - 0.25 * (I[k - 2] + I[k + 2]), power = re * re + im * im;
+        if (power < 1e-14) continue;
+        const f = k * L.df + ((R[k - 2] - R[k + 2]) * re + (I[k - 2] - I[k + 2]) * im) / power * turn;
+        if (!(f >= from && f < to) || Math.abs(f - k * L.df) > 4 * L.df) continue;
+        const at = (69.5 + 12 * Math.log2(f / a4)) * FINE - 0.5, i = Math.floor(at), u = at - i, p = power * scale;
+        out[((i % FOLDED) + FOLDED) % FOLDED] += p * (1 - u);
+        out[(((i + 1) % FOLDED) + FOLDED) % FOLDED] += p * u;
+      }
+    });
+    return Float32Array.from(out, (p) => 10 * Math.log10(p + 1e-15));
+  }
+
+  // The partials that stand clear of their surroundings: [{ f, db, clear }], low to high.
+  // clear: by how many dB.
+  partials() {
+    const all = [];
+    this.looks.forEach((L) => {
+      if (!L.partials) return;
+      const db = L.db, R = L.re, I = L.im, REACH = 48, from = L.partials[0], to = L.partials[1], a = Math.floor(from / L.df), b = Math.min(L.n - 8, Math.ceil(to / L.df));
+      const lo = Math.max(4, a - REACH), hi = Math.min(L.n - 5, b + REACH), pre = new Float64Array(hi - lo + 2), scale = 4 / Math.pow(0.42 * L.n, 2);
+      // Under a Blackman window, which hides its neighbours least.
+      const under = (v, k) => 0.42 * v[k] - 0.25 * (v[k - 2] + v[k + 2]) + 0.04 * (v[k - 4] + v[k + 4]);
+      for (let k = lo; k <= hi; k++) { const re = under(R, k), im = under(I, k); db[k] = 10 * Math.log10((re * re + im * im) * scale + 1e-15); }
+      let floor = null;
+      // The background: a local average in which loud partials count for little.
+      for (let pass = 0; pass < 3; pass++) {
+        for (let k = lo; k <= hi; k++) pre[k - lo + 1] = pre[k - lo] + (floor ? Math.min(db[k], floor[k - lo] + 4) : db[k]);
+        const next = new Float64Array(hi - lo + 1);
+        for (let k = lo; k <= hi; k++) { const p = Math.max(lo, k - REACH), q = Math.min(hi, k + REACH); next[k - lo] = (pre[q - lo + 1] - pre[p - lo]) / (q - p + 1); }
+        floor = next;
+      }
+      for (let k = a; k <= b; k++) {
+        const y = db[k];
+        if (y < db[k - 1] || y <= db[k + 1] || y < -92 || y < floor[k - lo] + 9) continue;
+        let hidden = false; // a side lobe
+        for (let j = Math.max(lo, k - 16); j <= Math.min(hi, k + 16) && !hidden; j++) hidden = db[j] > y + 50;
+        if (hidden) continue;
+        const off = 0.5 * (db[k - 1] - db[k + 1]) / (db[k - 1] - 2 * y + db[k + 1]), f = (k + off) * L.df;
+        if (f >= from && f < to) all.push({ f: f, db: y - 0.25 * (db[k - 1] - db[k + 1]) * off, clear: y - floor[k - lo] });
+      }
+    });
+    let top = -200;
+    all.forEach((p) => { top = Math.max(top, p.db); });
+    return all.filter((p) => p.db > top - 50).sort((p, q) => q.db - p.db).slice(0, 48).sort((p, q) => p.f - q.f);
+  }
+}
+
+/*
+ * Explains the partials by as few notes as possible. The note that explains most comes
+ * first; its share is taken out, and the rest is looked at again. An overtone that is much
+ * louder than its neighbours has a second note hiding in it, of which the excess stays.
+ *
+ * Gives [{ f, db }], and writes in each partial of `list` which note it belongs to (`of`,
+ * or −1) and as which overtone (`n`).
+ */
+export function findNotes(list, most) {
+  const left = list.map((p) => Math.pow(10, p.db / 20)), notes = [];
+  list.forEach((p) => { p.of = -1; p.n = 0; });
+  if (!list.length) return notes;
+  const loudest = Math.max.apply(null, left);
+
+  const match = (f0) => {
+    const out = [];
+    for (let n = 1, i = 0; n <= OVERTONES && f0 * n < HIGHEST * 1.03; n++) {
+      // Strings stretch their overtones upward a little.
+      const f = f0 * n, lo = f * Math.pow(2, -10 / 1200), hi = f * Math.pow(2, (10 + 2.5 * n) / 1200);
+      while (i < list.length && list[i].f < lo) i++;
+      let best = -1;
+      for (let j = i; j < list.length && list[j].f <= hi; j++) if (best < 0 || left[j] > left[best]) best = j;
+      out.push(best);
+    }
+    return out;
+  };
+
+  let first = 0;
+  while (notes.length < (most || 6)) {
+    let best = null;
+    const attempt = (f0) => {
+      if (f0 < LOWEST || f0 > 4300) return;
+      const m = match(f0), has = (n) => m[n - 1] >= 0 && left[m[n - 1]] > loudest * 0.003;
+      // Small microphones hardly hear the lowest partial of a low note. Without it the odd
+      // ones have to be there, the seventh too: a major chord has all the others.
+      if (!has(1) && !(f0 < 200 && has(2) && has(3) && has(5) && has(7))) return;
+      // Rumble is no bass note: that has overtones.
+      if (f0 < 65 && [2, 3, 4, 5, 6].filter(has).length < 3) return;
+      let score = 0, seen = 0;
+      m.forEach((i, k) => { if (i >= 0) { score += Math.sqrt(left[i]) * Math.pow(0.84, k); if (k < 4) seen++; } });
+      score *= 0.7 + 0.3 * seen / Math.min(4, m.length);
+      if (!best || score > best.score) best = { f0: f0, m: m, score: score };
+    };
+    list.forEach((p, i) => { if (p.clear > 17 && left[i] > loudest * 0.02) { attempt(p.f); attempt(p.f / 2); attempt(p.f / 3); } });
+    if (!best) break;
+    if (!first) first = best.score;
+    const own = best.m.map((i) => (i < 0 ? 0 : left[i])), strong = Math.max.apply(null, own);
+    if (best.score < first * 0.3 || strong < loudest * 0.05) break;
+    // Its lowest partial tells where it is, unless that is hardly there.
+    const base = own[0] > strong * 0.1 ? list[best.m[0]].f : best.f0;
+    let sum = 0, all = 0, power = 0;
+    own.forEach((a, k) => {
+      if (!a) return;
+      // An overtone that lies elsewhere may be that of another note.
+      const f = list[best.m[k]].f / (k + 1);
+      if (k < 4 && Math.abs(1200 * Math.log2(f / base)) < (base < 100 ? 8 : 4)) { const w = a * (k + 1); sum += w * f; all += w; }
+      power += a * a;
+    });
+    const id = notes.length;
+    notes.push({ f: all ? sum / all : base, db: 10 * Math.log10(power) });
+    own.forEach((a, k) => {
+      if (!a) return;
+      const i = best.m[k], near = Math.max(own[k - 1] || 0, own[k + 1] || 0), part = k ? Math.min(a, 1.6 * near) : a;
+      if (list[i].of < 0) { list[i].of = id; list[i].n = k + 1; }
+      left[i] = a - part < 0.35 * a ? 0 : a - part;
+    });
+  }
+  return notes;
+}
+
+/*
+ * One voice that wavers falls apart in a long look. The tracker of the waterfall hears it
+ * better: lead is the pitch it found. Where that and its overtones are nearly all there is,
+ * it is the only note; otherwise it is added when it was missed.
+ */
+export function withVoice(notes, list, lead) {
+  if (!lead) return notes;
+  let own = 0, all = 0, top = -200;
+  list.forEach((p) => {
+    const w = Math.pow(10, p.db / 10), n = Math.max(1, Math.round(p.f / lead));
+    all += w; top = Math.max(top, p.db);
+    if (Math.abs(1200 * Math.log2(p.f / (n * lead))) < Math.max(25, 70 - 4 * n)) own += w;
+  });
+  const near = notes.find((o) => Math.abs(1200 * Math.log2(o.f / lead)) < 60);
+  if (all && own > 0.95 * all) return [{ f: near ? near.f : lead, db: top, sure: true }];
+  if (near) near.sure = true;
+  return near ? notes : notes.concat({ f: lead, db: top - 6, sure: true });
+}
+
+/*
+ * Follows the notes from look to look. A note counts when it is there for a moment, its
+ * pitch glides, and after it stops it stays readable for a while.
+ */
+export class NoteKeeper {
+  constructor() { this.all = new Map(); }
+
+  // skip(f, db): what is no note, such as mains hum.
+  update(t, notes, a4, skip) {
+    notes.forEach((n) => {
+      if (skip && skip(n.f, n.db)) return;
+      let m = 69 + 12 * Math.log2(n.f / a4), key = Math.round(m);
+      // On the border between two notes it stays with the one it was.
+      [key - 1, key + 1].forEach((k) => { const o = this.all.get(k); if (o && t - o.t < 0.3 && Math.abs(m - k) < 0.56) key = k; });
+      const cents = (m - key) * 100, o = this.all.get(key);
+      if (!o || t - o.t > 0.3) { this.all.set(key, { midi: key, cents: cents, db: n.db, t: t, since: t, looks: 1, shown: o ? o.shown : false }); return; }
+      // A pitch that is on its way elsewhere is not a note yet.
+      if (!o.shown && Math.abs(cents - o.cents) > (n.sure ? 20 : 8)) { o.looks = 0; o.since = t; }
+      o.looks++;
+      if (!o.shown && o.looks === 1) o.cents = cents;
+      o.cents += (cents - o.cents) * Math.max(1 / o.looks, 1 - Math.exp(-(t - o.t) / 0.18));
+      o.db += (n.db - o.db) * 0.3;
+      o.t = t;
+      if (o.looks >= 4 && t - o.since > (n.sure ? 0.14 : 0.22)) o.shown = true;
+    });
+    this.all.forEach((o, k) => { if (t - o.t > (o.shown ? 3 : 0.3) || t < o.t - 0.01) this.all.delete(k); });
+  }
+
+  // For each of the twelve, from C, the note to show there: { midi, cents, now, age } or null.
+  lanes(t) {
+    const out = new Array(12).fill(null);
+    this.all.forEach((o) => {
+      if (!o.shown) return;
+      const k = ((o.midi % 12) + 12) % 12, now = t - o.t < 0.25, was = out[k];
+      if (was && (was.now && !now || was.now === now && (now ? was.db > o.db : was.age < t - o.t))) return;
+      out[k] = { midi: o.midi, octave: Math.floor(o.midi / 12) - 1, cents: o.cents, db: o.db, now: now, age: t - o.t };
+    });
+    return out;
+  }
+}

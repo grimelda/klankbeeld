@@ -1,0 +1,162 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+		4B4C00000000000000000001 /* Klankbeeld.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Klankbeeld.app; sourceTree = BUILT_PRODUCTS_DIR; };
+
+		/* Every file in the folder Klankbeeld belongs to the app by itself, except the Info.plist. */
+		4B4C00000000000000000002 /* Klankbeeld */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				4B4C00000000000000000003,
+			);
+			path = Klankbeeld;
+			sourceTree = "<group>";
+		};
+		4B4C00000000000000000003 = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 4B4C00000000000000000006 /* Klankbeeld */;
+		};
+		4B4C00000000000000000004 = {
+			isa = PBXGroup;
+			children = (
+				4B4C00000000000000000011 /* App.xcconfig */,
+				4B4C00000000000000000002 /* Klankbeeld */,
+				4B4C00000000000000000005 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		4B4C00000000000000000005 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				4B4C00000000000000000001 /* Klankbeeld.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+
+		4B4C00000000000000000006 /* Klankbeeld */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4B4C0000000000000000000E;
+			buildPhases = (
+				4B4C00000000000000000007 /* Sources */,
+				4B4C00000000000000000008 /* Resources */,
+				4B4C00000000000000000009 /* Copy the web page */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				4B4C00000000000000000002 /* Klankbeeld */,
+			);
+			name = Klankbeeld;
+			productName = Klankbeeld;
+			productReference = 4B4C00000000000000000001 /* Klankbeeld.app */;
+			productType = "com.apple.product-type.application";
+		};
+		4B4C00000000000000000007 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		4B4C00000000000000000008 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		4B4C00000000000000000009 /* Copy the web page */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Copy the web page";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec sh \"$SRCROOT/copy-web.sh\"\n";
+		};
+
+		4B4C0000000000000000000A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2600;
+			};
+			buildConfigurationList = 4B4C0000000000000000000B;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				nl,
+				Base,
+			);
+			mainGroup = 4B4C00000000000000000004;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4B4C00000000000000000005 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4B4C00000000000000000006 /* Klankbeeld */,
+			);
+		};
+
+		4B4C0000000000000000000B = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4B4C0000000000000000000C /* Debug */,
+				4B4C0000000000000000000D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4B4C0000000000000000000C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ENABLE_TESTABILITY = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		4B4C0000000000000000000D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		4B4C0000000000000000000E = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4B4C0000000000000000000F /* Debug */,
+				4B4C00000000000000000010 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4B4C0000000000000000000F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4B4C00000000000000000011 /* App.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		4B4C00000000000000000010 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4B4C00000000000000000011 /* App.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+		4B4C00000000000000000011 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
+	};
+	rootObject = 4B4C0000000000000000000A /* Project object */;
+}

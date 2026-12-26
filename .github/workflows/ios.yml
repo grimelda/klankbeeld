@@ -1,0 +1,51 @@
+name: iOS app
+
+# Builds the app without signing it, starts it on a simulated iPhone and opens a sound in it.
+on:
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start a simulated iPhone, meanwhile
+        run: |
+          phone=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          echo "phone=$phone" >> "$GITHUB_ENV"
+          xcrun simctl boot "$phone"
+
+      - name: Build for the simulator and for a phone
+        run: |
+          cd ios
+          xcodebuild -version
+          xcodebuild -quiet -scheme Klankbeeld -configuration Debug -sdk iphonesimulator -derivedDataPath "$RUNNER_TEMP/try" build
+          xcodebuild -quiet -scheme Klankbeeld -configuration Release -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/real" CODE_SIGNING_ALLOWED=NO build
+          app="$RUNNER_TEMP/real/Build/Products/Release-iphoneos/Klankbeeld.app"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$(jq -r .version ../package.json)"
+          du -sh "$app"
+
+      - name: Open a sound in it
+        run: |
+          id=io.github.grimelda.klankbeeld
+          xcrun simctl bootstatus "$phone" -b > /dev/null
+          xcrun simctl install "$phone" "$RUNNER_TEMP/try/Build/Products/Debug-iphonesimulator/Klankbeeld.app"
+          xcrun simctl privacy "$phone" grant microphone "$id"
+          SIMCTL_CHILD_CHECK="$(cat ios/check.js)" xcrun simctl launch --console "$phone" "$id" > "$RUNNER_TEMP/log" 2>&1 &
+          for i in $(seq 90); do sleep 1; grep -q '^CHECK' "$RUNNER_TEMP/log" && break; done
+          xcrun simctl io "$phone" screenshot "$RUNNER_TEMP/iphone.png"
+          grep '^CHECK' "$RUNNER_TEMP/log" || tail -50 "$RUNNER_TEMP/log"
+          grep -q '^CHECK ok' "$RUNNER_TEMP/log"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          path: ${{ runner.temp }}/iphone.png
+          archive: false

@@ -5,9 +5,9 @@ name: Android app
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'tests/**']
+    paths-ignore: ['**.md', 'tests/**', 'ios/**', '.github/workflows/ios.yml']
   pull_request:
-    paths-ignore: ['**.md', 'tests/**']
+    paths-ignore: ['**.md', 'tests/**', 'ios/**', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:

@@ -20,7 +20,7 @@ function peaking(f, gain, q) {
 }
 
 function takeOf(seconds, wave) {
-  const config = { rate: RATE, fftSize: 2048, decimations: 4, window: 'blackman-harris', hop: 960, smoothMs: 0, peaks: { minDb: -105, clarity: 16, max: 4, holdMs: 400 } };
+  const config = { rate: RATE, fftSize: 2048, decimations: 4, window: 'blackman-harris', hop: 960, peaks: { minDb: -105, clarity: 16, max: 4, holdMs: 400 } };
   const a = new KB.Analyzer(config), take = new Take(RATE), x = Float32Array.from({ length: seconds * RATE }, (_, i) => wave(i / RATE, i));
   const rows = [], peaks = [];
   a.process(x, (b, p) => { rows.push(b.slice()); peaks.push(p); });
@@ -88,7 +88,7 @@ test('the colour curve never flattens out: every level keeps its own shade', () 
 
 test('held lines keep the loudest of their own time span, also when looking back', async () => {
   const { Held, Response, curve } = await import('../js/render.js');
-  const config = { rate: RATE, fftSize: 2048, decimations: 4, window: 'blackman-harris', hop: 960, smoothMs: 0, peaks: { minDb: -105, clarity: 16, max: 4, holdMs: 400 } };
+  const config = { rate: RATE, fftSize: 2048, decimations: 4, window: 'blackman-harris', hop: 960, peaks: { minDb: -105, clarity: 16, max: 4, holdMs: 400 } };
   const a = new KB.Analyzer(config), take = new Take(RATE), rows = [], peaks = [];
   // A tone of one second, then silence.
   a.process(Float32Array.from({ length: 9 * RATE }, (_, i) => (i > RATE && i < 2 * RATE ? 0.1 * Math.sin(2 * Math.PI * 1000 * i / RATE) : 0)), (b, p) => { rows.push(b.slice()); peaks.push(p); });
@@ -139,7 +139,7 @@ test('smoothing never reaches the raw line or the highest level', async () => {
     const take = { key: 'a', version: 1, segAt: () => seg }, r = new Response();
     let now;
     for (let i = 0; i < 4; i++) now = r.at(take, i * 0.02, 1000);
-    assert.ok(now.max[0] > 1000 * now.bare[0] && now.power[0] > now.bare[0] && now.power[0] < now.max[0] / 5);
+    assert.ok(now.max.power[0] > 1000 * now.bare[0] && now.power[0] > now.bare[0] && now.power[0] < now.max.power[0] / 5);
   } finally { Take.row = row; Take.rowIndex = index; }
 });
 
@@ -203,4 +203,19 @@ test('hums that only just show are found in the middle and the treble too', () =
   const tones = [490, 1010, 2930, 5600], hums = findHums(takeOf(25, (t) => 0.001 * noise() + tones.reduce((s, f) => s + 0.00006 * Math.sin(2 * Math.PI * f * t), 0)));
   for (const f of tones) assert.ok(hums.some((h) => Math.abs(h.f / f - 1) < 0.005), f + ' Hz missing in ' + hums.map((h) => h.f.toFixed(1)));
   assert.ok(findHums(takeOf(25, () => 0.001 * noise())).length <= 1);
+});
+
+test('the mark of a peak glides to its new place, and stays the same mark', () => {
+  const s = new Steady(), at = (f) => [{ kind: 'peak', f, db: -40, gain: 6, q: 2, sure: 1, rank: 9, strong: true }];
+  for (let i = 0; i < 4; i++) s.update(at(1000));
+  let before = s.list[0].f, step = 0;
+  for (let i = 0; i < 600; i++) {
+    if (i % 30 === 0) s.update(at(1100));
+    s.fade(1 / 60);
+    step = Math.max(step, s.list[0].f - before);
+    before = s.list[0].f;
+  }
+  assert.equal(s.list.length, 1);
+  assert.ok(step < 1, 'jumped by ' + step + ' Hz');
+  assert.ok(Math.abs(before - 1100) < 5, 'ended at ' + before);
 });
