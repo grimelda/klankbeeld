@@ -86,7 +86,7 @@
   const WAIT = 5;                   // looks that decide afterwards which chord it was
   const CHANGE = 0.7;               // how much better another chord must be, summed over the looks
   const UNDER = 0.1;                // what a root counts less that is not in the bass
-  const PLAIN = 0.72;               // what a chord has to score to be one
+  const PLAIN = 0.72, MUSIC = 0.65; // what a chord has to score to be one, and with a beat, when it is music for sure
 
   // Which chord sounds in each look. A change must pay off over a few looks, so a passing
   // note or a knock does not make a new chord (the method of Viterbi, with a short memory).
@@ -95,8 +95,10 @@
 
     // c: how strong each of the twelve notes is, bass: the same for the lowest ones.
     // Returns the state WAIT looks ago.
-    look(c, bass) {
-      let all = 0, top = 0, deep = 0, plain = PLAIN, clearest = 0;
+    look(c, bass, beat) {
+      let all = 0, top = 0, deep = 0, clearest = 0;
+      const least = beat ? MUSIC : PLAIN;
+      let plain = least;
       for (let p = 0; p < 12; p++) { all += c[p] * c[p]; top = Math.max(top, c[p]); deep = Math.max(deep, bass[p]); }
       all = Math.sqrt(all);
       const old = this.sum, sum = new Float64Array(STATES + 1), from = new Uint8Array(STATES + 1);
@@ -111,7 +113,7 @@
           score = all > 0.3 && there ? fit / all / Math.sqrt(tones.length) - K[2] + 0.12 * bass[r] : 0.4;
           // The bass decides between chords that share their notes, not whether there is one.
           const off = UNDER * (deep - bass[r]);
-          if (score > clearest) { clearest = score; plain = PLAIN - off; }
+          if (score > clearest) { clearest = score; plain = least - off; }
           score -= off;
         }
         const stay = old[s] - old[best], keep = stay > -CHANGE;
@@ -296,7 +298,7 @@
     }
 
     chordAt(t, c, low, tell) {
-      const s = this.chords.look(c, low);
+      const s = this.chords.look(c, low, this.bpm > 0);
       if (s !== this.chord) { this.chord = s; tell('chord', [t - WAIT * STEP, s === NONE ? '' : LETTERS[s % 12] + KINDS[Math.floor(s / 12)][0]]); }
     }
   }
