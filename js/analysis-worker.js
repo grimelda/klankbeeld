@@ -32,8 +32,9 @@ self.onmessage = function (e) {
   music.push(m.samples, function (kind, a) {
     if (kind !== 'note') { song.push({ kind: kind, t: a[0] + late, value: a[1] }); return; }
     // The name of a short note goes beside its later part, that of a long one travels along.
-    const long = a[4] - a[3] >= 3;
-    marks.push(a[0], a[1], a[2], long ? 2 : 1, a[3] + late, 1, 1, (long ? a[4] : a[3] + 0.6 * (a[4] - a[3])) + late);
+    // Overtones are named once.
+    const long = !a[5] && a[4] - a[3] >= 3;
+    marks.push(a[0], a[1], a[2], long ? 2 : 1, a[3] + late, a[5] ? 2 : 1, 1, (long ? a[4] : a[3] + 0.6 * Math.min(2, a[4] - a[3])) + late);
   });
   busy += performance.now() - begin;
   heard += m.samples.length / analyzer.config.rate * 1000;

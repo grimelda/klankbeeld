@@ -1,7 +1,7 @@
 /* Every setting, its explanation, and where it is kept between visits. */
 import { t, PLAY } from './i18n.js';
 
-export const VERSION = '2.1'; // the same as in package.json and sw.js; a test checks it
+export const VERSION = '2.2'; // the same as in package.json and sw.js; a test checks it
 
 const hz = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' Hz';
 const ms = (v) => (v >= 1000 ? (v / 1000).toFixed(1) + ' s' : Math.round(v) + ' ms');
@@ -38,7 +38,7 @@ export const DEFS = [
   { group: 'Labels' },
   { id: 'hums', label: 'Peaks on the waterfall', def: true, toggle: true, help: 'Marks what stays, at the end of the waterfall: | a steady tone, ∧ a broad peak, ∨ a trough. Hold its button on the picture for a list with gain and Q.' },
   { id: 'steady', label: 'Peaks on the graph', def: true, toggle: true, help: 'The same marks on the graph, with the Q to dial in on an equalizer. Fainter is less certain.' },
-  { id: 'notes', label: 'Notes on the waterfall', def: true, toggle: true, help: 'Names each note, and how far it is out of tune. A note that goes on keeps its name at the front of the waterfall.' },
+  { id: 'notes', label: 'Notes on the waterfall', def: true, toggle: true, help: 'Names each note, and how far it is out of tune. A note that goes on keeps its name at the front of the waterfall. Overtones are fainter.' },
   { id: 'chords', label: 'Chords', def: true, toggle: true, help: 'Names the chord that the notes form together, along the time axis. It takes about a second, and shows nothing when it is not sure.' },
   { id: 'tempo', label: 'Tempo', def: true, toggle: true, help: 'Beats per minute, at the front of the waterfall. It needs about five seconds of a steady beat.' },
   { id: 'graphNotes', label: 'Notes on the graph', def: true, toggle: true, help: 'Adds the note to the frequency.' },

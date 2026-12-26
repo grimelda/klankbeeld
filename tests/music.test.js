@@ -9,10 +9,10 @@ const random = () => { seed = seed + 0x6D2B79F5 | 0; let v = Math.imul(seed ^ se
 const sound = (seconds) => new Float32Array(RATE * seconds);
 const pitch = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
 
-function tone(x, midi, from, to, level) {
+function tone(x, midi, from, to, level, fall = 1.4) {
   for (let h = 1; h <= 6; h++) {
     const w = 2 * Math.PI * pitch(midi) * h / RATE;
-    for (let i = Math.round(from * RATE); i < to * RATE; i++) x[i] += level / Math.pow(h, 1.4) * Math.sin(w * i + h) * Math.min(1, (i / RATE - from) / 0.01, (to - i / RATE) / 0.02);
+    for (let i = Math.round(from * RATE); i < to * RATE; i++) x[i] += level / Math.pow(h, fall) * Math.sin(w * i + h) * Math.min(1, (i / RATE - from) / 0.01, (to - i / RATE) / 0.02);
   }
 }
 function drum(x, bpm) {
@@ -47,6 +47,24 @@ test('chords are named after their notes and bass, through a drum', () => {
   drum(x, 100);
   const heard = hear(x);
   assert.deepEqual([1.5, 4.5, 7.5, 10].map(heard.at), song.map((c) => c[0]));
+});
+
+test('a loud solo with strong overtones leaves the chords in place', () => {
+  const x = sound(12), song = [['Dm7', [38, 53, 57, 60]], ['G7', [43, 53, 59, 62]], ['Cmaj7', [36, 52, 59, 67]], ['Am', [45, 57, 60, 64]]];
+  song.forEach((c, i) => c[1].forEach((m, k) => tone(x, m, i * 3, i * 3 + 3, k ? 0.05 : 0.1)));
+  [69, 72, 77, 74, 71, 74, 67, 65, 76, 74, 72, 67, 69, 72, 76, 71].forEach((m, i) => tone(x, m, i * 0.75, i * 0.75 + 0.7, 0.12, 0.4));
+  const heard = hear(x);
+  assert.deepEqual([1.8, 4.8, 7.8, 10.8].map(heard.at), song.map((c) => c[0]));
+});
+
+test('high lines are named too, and overtones are told from notes', () => {
+  const x = sound(4);
+  tone(x, 57, 0, 4, 0.1, 0.5); tone(x, 60, 0, 4, 0.1, 0.5); tone(x, 98, 0, 4, 0.05); // D7 on its own
+  const notes = [...hear(x).notes.values()], find = (m) => notes.find((n) => Math.abs(n[1] / pitch(m) - 1) < 0.01);
+  assert.equal(find(57)[5], false);
+  assert.equal(find(98)[5], false);
+  assert.ok(notes.some((n) => n[5]), 'an overtone is named');
+  assert.ok(notes.every((n) => !n[5] || n[1] > pitch(71)), 'only from C5 up');
 });
 
 test('the tempo of a drum, at different speeds', () => {

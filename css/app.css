@@ -60,6 +60,8 @@ body.tuning:not(.side) #live { bottom: calc(var(--tuner) + 10px); }
 /* The buttons for the picture, bottom right. */
 #corner { position: absolute; right: calc(6px + var(--right)); bottom: 6px; display: flex; gap: 3px; } #corner .icon { background: var(--panel); opacity: .85; margin: 0; } /* Held upright they stack, above the labels of what stays. When the waterfall is low, a second column starts. */
 body:not(.side) #corner { flex-flow: column-reverse wrap-reverse; } body.hums:not(.side) #corner { bottom: 40px; } body:not(.side) #corner .icon { width: 38px; height: 38px; border-radius: 11px; }
+/* Recording with only the waterfall in sight. While it runs the button stays, with the time. */
+body:not(.clean) #take { display: none; } #take { flex-direction: column; } #take i { width: 17px; height: 17px; border-radius: 50%; background: #ee4b45; transition: border-radius .2s; } #take.on i { width: 13px; height: 13px; border-radius: 3px; } #take b { font-size: 10px; line-height: 10px; font-weight: 600; font-variant-numeric: tabular-nums; } #take.on b { margin-top: 4px; }
 #tune { position: relative; } #tune-kind { position: absolute; right: 5px; bottom: 5px; font-size: 10px; line-height: 10px; font-weight: 700; } #tune.on svg { transform: translateX(-3px); }
 #corner #hums, #corner #tune, #corner #notes { opacity: .5; } #corner #piece.on { color: var(--accent); } #corner #hums.on, #corner #tune.on, #corner #notes.on { opacity: .85; color: var(--accent); }
 .tones { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } .tones td, .tones th { text-align: left; padding: 3px 8px 3px 0; font-weight: 500; font-size: 13px; } .tones th { opacity: .6; font-size: 12px; }
@@ -118,11 +120,11 @@ body.side .bar.short { padding: 0; } body.side .strip .label { height: 28px; } b
 #record i { width: 42px; height: 42px; border-radius: 21px; background: #ee4b45; transition: all .18s; }
 #record.on i { width: 22px; height: 22px; border-radius: 5px; }
 
-body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #corner .icon:not(#eye):not(#palette):not(#tune), body.clean #offer, body.clean .tools, body.clean #bars { display: none !important; }
+body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #corner .icon:not(#eye):not(#palette):not(#tune):not(#take), body.clean #offer, body.clean .tools, body.clean #bars { display: none !important; }
 body.clean #corner { bottom: calc(6px + var(--bottom)); }
 /* The buttons lie on top here, and go when nobody moves. */
-body.clean #corner { z-index: 2; transition: opacity .3s; } body.clean #corner .icon { background: var(--panel); opacity: .8; }
-body.clean.idle #corner, body.clean.idle #live, body.clean.idle #tuner-edge, body.clean.idle #tuner-foot { opacity: 0; pointer-events: none; } body.clean.idle { cursor: none; } body.clean.idle canvas { cursor: none !important; }
+body.clean #corner { z-index: 2; } body.clean #corner .icon { background: var(--panel); opacity: .8; transition: opacity .3s; }
+body.clean.idle #corner .icon:not(#take.on), body.clean.idle #live, body.clean.idle #tuner-edge, body.clean.idle #tuner-foot { opacity: 0; pointer-events: none; } body.clean.idle { cursor: none; } body.clean.idle canvas { cursor: none !important; }
 
 #hint { position: absolute; left: 24px; right: 24px; top: 58%; margin: 0; text-align: center; font-size: 14px; color: rgba(var(--ink), .55); pointer-events: none; }
 

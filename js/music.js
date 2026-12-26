@@ -12,11 +12,12 @@
   const STEP = 0.1;                 // seconds between two looks
   const LONG = 8192, SHORT = 4096;  // samples of a look, at about 12 kHz
   const SPLIT = 300;                // Hz: below it the long look counts, above it the short one
-  const LOW = 28, HIGH = 96;        // the notes that are looked at, E1 to C7
+  const LOW = 28, HIGH = 108;       // the notes that are looked at, E1 to C8
   const NOTES = HIGH - LOW + 1;
   const AROUND = 3;                 // looks before and after that must agree
   const CLEAR = 14;                 // dB by which a note has to stand out to begin
-  const TOP = 72;                   // the highest note that is named here, C5
+  const TOP = 72;                   // C5: from here up overtones are named too
+  const FULL = 22;                  // dB: clearer than this does not count for more
 
   const middle = function (v) { const a = Array.from(v).sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
 
@@ -32,7 +33,7 @@
       this.len = LONG;              // starts from silence
       this.heard = 0;               // samples, at the reduced rate
       this.a = new Float32Array(8192); this.b = new Float32Array(8192);
-      this.looks = [[LONG, 0, SPLIT], [SHORT, SPLIT, 2300]].map(function (l) {
+      this.looks = [[LONG, 0, SPLIT], [SHORT, SPLIT, 4400]].map(function (l) {
         const w = new Float64Array(l[0]);
         for (let i = 0; i < l[0]; i++) w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / l[0]);
         const df = rate / l[0], lo = Math.max(3, Math.floor(Math.max(l[1], 26) / df)), hi = Math.min(l[0] / 2 - 3, Math.ceil(l[2] / df));
@@ -76,6 +77,33 @@
     }
   }
 
+  /* ---------- Overtones ---------- */
+
+  const OWN = 0.27, HIGHER = 0.64;  // how much of a line must be played by itself to be a note; from C5 up most are overtones
+
+  // Where the overtones of a note lie, in semitones above it, and how clear each one is
+  // compared with the note itself. Strings, pianos and horns all come near enough.
+  const AT = new Uint8Array(12), PART = new Float32Array(12);
+  for (let n = 0; n < 12; n++) { AT[n] = Math.round(12 * Math.log2(n + 1)); PART[n] = Math.pow(0.75, n); }
+
+  /*
+   * What was played, given all that is heard: the smallest set of notes that, together with
+   * their overtones, explains h. So a loud horn does not add a chord of its own overtones
+   * (non-negative matrix factorisation, with the notes known beforehand).
+   */
+  function played(h) {
+    const y = h.map(function (v) { return Math.min(1.2, v / FULL); }), a = new Float32Array(NOTES).fill(0.3), made = new Float32Array(NOTES);
+    // How well a note with its overtones covers x.
+    const cover = function (x, k) { let v = 0; for (let n = 0; n < 12 && k + AT[n] < NOTES; n++) v += PART[n] * x[k + AT[n]]; return v; };
+    const want = y.map(function (_, k) { return cover(y, k); });
+    for (let round = 0; round < 30; round++) {
+      made.fill(0);
+      for (let k = 0; k < NOTES; k++) for (let n = 0; n < 12 && k + AT[n] < NOTES; n++) made[k + AT[n]] += a[k] * PART[n];
+      for (let k = 0; k < NOTES; k++) a[k] *= want[k] / (cover(made, k) + 1e-6);
+    }
+    return a;
+  }
+
   /* ---------- Chords ---------- */
 
   // The tones of a chord above its root, and how much it takes to be believed: of two that
@@ -84,9 +112,9 @@
   const KINDS = [['', [0, 4, 7], 0], ['m', [0, 3, 7], 0], ['7', [0, 4, 7, 10], 0.03], ['m7', [0, 3, 7, 10], 0.03], ['maj7', [0, 4, 7, 11], 0.03], ['sus4', [0, 5, 7], 0.07], ['7sus4', [0, 5, 7, 10], 0.05], ['dim', [0, 3, 6], 0.05]];
   const STATES = 12 * KINDS.length, NONE = STATES;
   const WAIT = 5;                   // looks that decide afterwards which chord it was
-  const CHANGE = 0.7;               // how much better another chord must be, summed over the looks
+  const CHANGE = 1;                 // how much better another chord must be, summed over the looks
   const UNDER = 0.1;                // what a root counts less that is not in the bass
-  const PLAIN = 0.72, MUSIC = 0.65; // what a chord has to score to be one, and with a beat, when it is music for sure
+  const PLAIN = 0.68, MUSIC = 0.65; // what a chord has to score to be one, and with a beat, when it is music for sure
 
   // Which chord sounds in each look. A change must pay off over a few looks, so a passing
   // note or a knock does not make a new chord (the method of Viterbi, with a short memory).
@@ -203,7 +231,7 @@
   /*
    * push(samples, tell) calls tell(kind, ...) for what is found, with times in seconds
    * from the first sample:
-   *   note: [id, f, db, from, to] while it sounds, again and again
+   *   note: [id, f, db, from, to, whether it is an overtone] while it sounds, again and again
    *   chord: [from, name], once for each change; an empty name for none
    *   tempo: [at, beats per minute], when it changes; 0 for none
    */
@@ -256,13 +284,11 @@
       if (this.past.length < 2 * AROUND + 1) return;
       const t = now - AROUND * STEP, past = this.past, h = new Float32Array(NOTES);
       for (let k = 0; k < NOTES; k++) h[k] = middle(past.map(function (x) { return x.v[k]; }));
-      // Overtones: the third, fifth and sixth lie at other notes than the one that makes them.
-      const own = Float32Array.from(h);
-      for (let k = 0; k < NOTES; k++) [[19, 0.7], [28, 0.6], [31, 0.5]].forEach(function (o) { if (k + o[0] < NOTES) own[k + o[0]] = Math.max(0, own[k + o[0]] - o[1] * own[k]); });
-      this.follow(t, own, past, tell);
+      const own = played(h);
+      this.follow(t, h, own, past, tell);
       const c = new Float32Array(12), low = new Float32Array(12);
       for (let k = 0; k < NOTES; k++) {
-        const m = k + LOW, v = Math.min(1, own[k] / 22);
+        const m = k + LOW, v = Math.min(1, own[k]);
         c[m % 12] += v * (m < 48 ? 0.8 : m < 77 ? 1 : 0.4);
         if (m < 56) low[m % 12] = Math.max(low[m % 12], v * (m < 48 ? 1 : 0.7));
       }
@@ -271,21 +297,24 @@
     }
 
     /*
-     * A note sounds while it stands clear in most looks around it. h: how clearly, without
-     * the overtones of lower notes. High up the tracker does better.
+     * A note sounds while it stands clear in most looks around it. h: how clearly, own: how
+     * much of that was played, the rest are overtones. From C5 up the clearest overtone of
+     * each stretch is followed too: it is what a line up there is.
      */
-    follow(t, h, past, tell) {
-      const now = past[AROUND], on = this.sounding;
-      for (let k = 0; k <= TOP - LOW; k++) {
-        const s = on.get(k), db = middle(past.map(function (x) { return x.db[k]; })), peak = h[k] >= (h[k - 1] || 0) && h[k] >= h[k + 1];
+    follow(t, h, own, past, tell) {
+      const now = past[AROUND], on = this.sounding, half = function (k) { return middle(past.map(function (x) { return x.v[k]; })); };
+      const best = function (k) { for (let i = Math.max(0, k - 4); i <= Math.min(NOTES - 1, k + 4); i++) if (h[i] > h[k]) return false; return true; };
+      for (let k = 0; k < NOTES; k++) {
+        const s = on.get(k), db = middle(past.map(function (x) { return x.db[k]; })), peak = h[k] >= (h[k - 1] || 0) && h[k] >= (h[k + 1] || 0);
+        const over = s ? s.over : own[k] < (k + LOW < TOP ? OWN : HIGHER);
         // Deep rumble is no note: that has overtones. Beside a voice that is alone its own pitch is enough.
-        const real = s || h[k] > CLEAR && !(t < this.alone + 0.4) && (k + LOW > 40 || [12, 19, 24].some(function (o) { return middle(past.map(function (x) { return x.v[k + o]; })) > 9; }));
-        if (real && h[k] > 6 && peak && db > -80) {
-          const n = s || { id: this.nextId++, from: t, to: t, f: 0, looks: 0, db: db };
+        const starts = !s && peak && !(t < this.alone + 0.4) && (!over ? h[k] > CLEAR && (k + LOW > 40 || [12, 19, 24].some(function (o) { return half(k + o) > 9; })) : k + LOW >= TOP && h[k] > FULL && best(k));
+        if ((s || starts) && h[k] > 6 && (over || own[k] > OWN / 3) && peak && db > -80) {
+          const n = s || { id: this.nextId++, from: t, to: t, f: 0, looks: 0, db: db, over: over };
           if (now.f[k]) { n.looks++; n.f += (now.f[k] - n.f) / Math.min(n.looks, 12); }
           n.to = t; n.db += (db - n.db) * 0.3;
           on.set(k, n);
-          if (n.looks > 3 && t - n.from > 0.45) tell('note', [n.id, n.f, n.db, n.from, n.to]);
+          if (n.looks > 3 && t - n.from > 0.45) tell('note', [n.id, n.f, n.db, n.from, n.to, n.over]);
         } else if (s && t - s.to > (s.to - s.from > 3 ? 1.5 : 0.35)) on.delete(k);
       }
     }
