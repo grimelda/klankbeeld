@@ -212,10 +212,10 @@ onChange((ids) => {
   if (has('language')) applyLanguage();
   if (has('palette')) applyPalette();
   if (has('pro')) applyEdition();
+  if (has('clean')) document.body.classList.toggle('clean', S.clean);
   if (has('graph') || has('graphSize') || has('clean')) stage.layout();
   if (has('hums')) placeControls();
-  if (has('clean')) document.body.classList.toggle('clean', S.clean);
-  if (['tunerOn', 'tunerView', 'tunerPart', 'a4'].some(has)) placeControls();
+  if (['tunerOn', 'tunerView', 'tunerWide', 'tunerTall', 'a4'].some(has)) placeControls();
   if (has('scale') && stage.take) {
     const whole = stage.f0 <= stage.minFreq() + 21 && stage.f1 >= stage.maxFreq() * 0.99;
     if (whole) stage.resetRange(); else stage.setRange(stage.f0, stage.f1);
@@ -1036,27 +1036,43 @@ function applyPalette() {
 
 const tuner = new Tuner($('tuner-picture'), stage);
 
-// Over the waterfall, in the middle of the room that the other things leave.
+// Over the end of the waterfall, unless it was put somewhere else.
 const tunerPitch = $('tuner-pitch').querySelector('input'), pitchDef = DEFS.find((d) => d.id === 'a4');
 ['min', 'max', 'step'].forEach((k, i) => { tunerPitch[k] = pitchDef.range[i]; });
 const tunerKind = () => (S.tunerView === 'notes' ? t('Tuner: twelve notes') : t('Tuner: dial'));
+const GAP = 14; // between the tuner and what is around it
+const tunerPlace = () => (stage.side ? 'tunerWide' : 'tunerTall');
+// The box of the tuner in the picture: { x, y, w, h }.
+function tunerBox() {
+  const side = stage.side, W = side ? stage.H : stage.W, H = side ? stage.W : stage.H, kept = S[tunerPlace()].split(' ').map(Number);
+  if (kept.length === 4 && kept.every((v) => v >= 0 && v <= 1) && kept[2] && kept[3]) return fitTuner({ x: kept[0] * W, y: kept[1] * H, w: kept[2] * W, h: kept[3] * H });
+  // Only the waterfall: the buttons go away, so it can use their place.
+  const low = S.clean ? GAP + Math.max(0, (parseFloat(getComputedStyle($('corner')).bottom) || 0) - 6) : side ? 62 : GAP;
+  if (side) { const w = Math.min(W / 2, stage.wfH - 2 * GAP); return fitTuner({ x: W - GAP - w, y: 18, w: w, h: H - 18 - low }); }
+  const small = W < 600, edge = small ? 12 : Math.max(66, W * 0.09), h = H / 2;
+  return fitTuner({ x: edge, y: H - low - h, w: W - edge - (small && !S.clean ? 56 : edge), h: h });
+}
+const leastWide = () => (stage.side ? 320 : 240);
+// Not too small to read, and never out of the picture.
+function fitTuner(b) {
+  const W = stage.side ? stage.H : stage.W, H = stage.side ? stage.W : stage.H, w = Math.min(W - 8, Math.max(leastWide(), b.w)), h = Math.min(H - 8, Math.max(170, b.h));
+  return { x: Math.max(4, Math.min(W - 4 - w, b.x)), y: Math.max(4, Math.min(H - 4 - h, b.y)), w: w, h: h };
+}
 function placeTuner() {
-  const box = $('tuner'), side = stage.side, style = box.style, low = S.clean ? 14 : side ? 62 : 14;
+  const box = $('tuner'), side = stage.side, b = tunerBox();
   if (box.hidden === S.tunerOn) tuner.reset();
   box.hidden = !S.tunerOn;
   document.body.classList.toggle('tuning', S.tunerOn);
-  let long = Math.round(S.tunerPart * (stage.H || 0));
-  if (side) {
-    long = Math.min(long, stage.wfH - 36);
-    Object.assign(style, { left: stage.wfTop + (stage.wfH - long) / 2 + 'px', right: 'auto', width: long + 'px', top: '18px', height: 'auto' });
-  } else {
-    // Held upright the buttons have a column at the right.
-    const small = stage.W < 600, edge = Math.max(66, stage.W * 0.09);
-    Object.assign(style, { left: (small ? 12 : edge) + 'px', right: (small ? S.clean ? 12 : 56 : edge) + 'px', width: 'auto', top: 'auto', height: long + 'px' });
-  }
-  style.bottom = 'calc(' + low + 'px + ' + (S.clean ? 'var(--bottom)' : '0px') + ')';
-  document.body.style.setProperty('--tuner', long + low + 'px');
-  stage.covered = S.tunerOn && !side ? long + low : 0;
+  Object.assign(box.style, { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px' });
+  // At the end of the waterfall, the labels there move aside.
+  const far = stage.H - (side ? b.x + b.w : b.y + b.h), wide = (side ? b.h : b.w) / stage.W;
+  stage.covered = S.tunerOn && far < 70 && wide > 0.6 ? stage.H - (side ? b.x : b.y) : 0;
+  document.body.style.setProperty('--tuner', (side || !stage.covered ? 92 : stage.covered) + 'px');
+  // The notes at the bottom keep clear of the buttons.
+  const c = $('corner').getBoundingClientRect(), r = box.getBoundingClientRect(), under = S.clean && S.tunerOn && c.left < r.right && c.right > r.left && c.bottom > r.bottom - 30 && c.top < r.bottom;
+  $('tuner-foot').style.paddingRight = under ? r.right - c.left + 2 + 'px' : '';
+  $('tuner-foot').style.paddingLeft = side && S.tunerView === 'notes' ? tuner.sizes(b.h / 12, true).head + 2 + 'px' : '';
+  $('tune-kind').textContent = !S.tunerOn ? '' : S.tunerView === 'notes' ? '12' : 'D';
   tunerPitch.value = S.a4;
   $('tuner-pitch').querySelector('output').textContent = S.a4 + ' Hz';
   $('tuner-a4').textContent = 'A4 = ' + S.a4;
@@ -1270,9 +1286,8 @@ tunerPitch.addEventListener('input', () => change({ a4: +tunerPitch.value }));
 $('tuner-pitch').addEventListener('dblclick', () => change({ a4: defaultOf('a4') }));
 window.addEventListener('pointerdown', (e) => { if (!$('tuner-pitch').contains(e.target) && e.target !== $('tuner-a4')) showPitch(false); }, true);
 // Pointing at a note, or tapping it, gives its strip more contrast.
-$('tuner-picture').addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') tuner.pick = tuner.laneAt(e.offsetX, e.offsetY); });
+$('tuner-picture').addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons) tuner.pick = tuner.laneAt(e.offsetX, e.offsetY); });
 $('tuner-picture').addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') tuner.pick = -1; });
-$('tuner-picture').addEventListener('click', (e) => { if (e.pointerType === 'mouse') return; const k = tuner.laneAt(e.offsetX, e.offsetY); tuner.pick = k === tuner.pick ? -1 : k; });
 $('offer').addEventListener('click', () => setTuner(S.tunerView));
 $('piece').addEventListener('click', () => {
   // Starts a bookmark at this moment; the next tap ends it.
@@ -1348,21 +1363,61 @@ handle($('axis-time'), {
   ['pointerup', 'pointercancel'].forEach((n) => d.addEventListener(n, () => { from = null; }));
 })();
 
-// The edge of the tuner: drag to resize, or all the way out to close.
+// The tuner can be dragged anywhere, and resized at its edges and corners.
 (() => {
-  const d = $('tuner-edge');
-  let from = 0; // the size it had
-  const end = () => { from = 0; };
-  d.addEventListener('pointerdown', (e) => { from = S.tunerPart; d.setPointerCapture(e.pointerId); });
-  d.addEventListener('pointermove', (e) => {
-    if (!from) return;
-    const b = $('tuner').getBoundingClientRect(), all = $('stage').getBoundingClientRect(), part = stage.side ? Math.abs(b.left + b.right - 2 * e.clientX) / all.width : (b.bottom - e.clientY) / all.height;
-    if (part < 0.12) { change({ tunerPart: from }); end(); setTuner(''); } else change({ tunerPart: Math.round(Math.min(0.9, Math.max(0.25, part)) * 1000) / 1000 });
+  const box = $('tuner'), grip = $('tuner-edge');
+  let from = null, onGrip = false;
+  const free = (e) => e.target !== grip && e.target.closest('button, label'); // these have their own use
+  // Which edges are under the pointer: x and y are −1 for left and top, 1 for right and bottom, 0 for none.
+  const edges = (e) => {
+    const r = box.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, near = e.pointerType === 'mouse' ? 8 : 16, corner = near + 12;
+    if (e.target === grip) return stage.side ? { x: -1, y: 0 } : { x: 0, y: -1 };
+    const at = (v, size, by) => (v < by ? -1 : v > size - by ? 1 : 0), ex = at(x, r.width, near), ey = at(y, r.height, near), cx = at(x, r.width, corner), cy = at(y, r.height, corner);
+    return cx && cy ? { x: cx, y: cy } : { x: ex, y: ey };
+  };
+  const keep = (b) => {
+    const all = $('stage').getBoundingClientRect();
+    b = fitTuner(b);
+    change({ [tunerPlace()]: [b.x / all.width, b.y / all.height, b.w / all.width, b.h / all.height].map((v) => Math.round(v * 1e4) / 1e4).join(' ') });
+  };
+  box.addEventListener('pointerdown', (e) => {
+    if (e.button || free(e)) return;
+    onGrip = e.target === grip;
+    from = { x: e.clientX, y: e.clientY, at: edges(e), box: tunerBox(), moved: false };
+    box.setPointerCapture(e.pointerId);
   });
-  ['pointerup', 'pointercancel'].forEach((n) => d.addEventListener(n, end));
-  d.addEventListener('keydown', (e) => {
-    const s = { ArrowUp: 1, ArrowLeft: 1, ArrowDown: -1, ArrowRight: -1 }[e.key];
-    if (s) { e.preventDefault(); change({ tunerPart: Math.min(0.9, Math.max(0.25, S.tunerPart + s * 0.05)) }); }
+  box.addEventListener('pointermove', (e) => {
+    if (!from) {
+      if (e.pointerType === 'mouse' && !free(e)) { const k = edges(e); box.style.cursor = !k.x && !k.y ? 'grab' : !k.y ? 'ew-resize' : !k.x ? 'ns-resize' : k.x === k.y ? 'nwse-resize' : 'nesw-resize'; }
+      return;
+    }
+    const dx = e.clientX - from.x, dy = e.clientY - from.y, b = from.box, k = from.at;
+    if (!from.moved && Math.hypot(dx, dy) < 5) return;
+    from.moved = true;
+    if (!k.x && !k.y) {
+      // It settles at a neat distance from the sides.
+      const all = $('stage').getBoundingClientRect(), settle = (v, end) => (Math.abs(v - GAP) < 9 ? GAP : Math.abs(v - (end - GAP)) < 9 ? end - GAP : v);
+      box.style.cursor = 'grabbing';
+      keep({ x: settle(b.x + dx, all.width - b.w), y: settle(b.y + dy, all.height - b.h), w: b.w, h: b.h });
+      return;
+    }
+    // The other side stays where it is.
+    const w = Math.max(leastWide(), b.w + k.x * dx), h = Math.max(170, b.h + k.y * dy), left = k.x < 0 ? Math.max(4, b.x + b.w - w) : b.x, top = k.y < 0 ? Math.max(4, b.y + b.h - h) : b.y, all = $('stage').getBoundingClientRect();
+    keep({ x: left, y: top, w: k.x < 0 ? b.x + b.w - left : k.x ? Math.min(w, all.width - 4 - left) : b.w, h: k.y < 0 ? b.y + b.h - top : k.y ? Math.min(h, all.height - 4 - top) : b.h });
+  });
+  box.addEventListener('pointerup', (e) => {
+    // A tap on a strip of the twelve notes. A mouse only has to point.
+    if (from && !from.moved && e.pointerType !== 'mouse') { const r = $('tuner-picture').getBoundingClientRect(), k = tuner.laneAt(e.clientX - r.left, e.clientY - r.top); tuner.pick = k === tuner.pick ? -1 : k; }
+  });
+  ['pointerup', 'pointercancel'].forEach((n) => box.addEventListener(n, () => { from = null; box.style.cursor = ''; }));
+  box.addEventListener('dblclick', () => { if (onGrip) change({ [tunerPlace()]: '' }); });
+  // Arrow keys move it, with Shift they resize it.
+  grip.addEventListener('keydown', (e) => {
+    const s = { ArrowUp: [0, -20], ArrowLeft: [-20, 0], ArrowDown: [0, 20], ArrowRight: [20, 0] }[e.key], b = tunerBox();
+    if (!s) return;
+    e.preventDefault();
+    e.stopPropagation();
+    keep(e.shiftKey ? { x: b.x, y: b.y, w: b.w + s[0], h: b.h + s[1] } : { x: b.x + s[0], y: b.y + s[1], w: b.w, h: b.h });
   });
 })();
 

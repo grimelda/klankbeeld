@@ -26,7 +26,8 @@ Everything stays on your device.
   bend into a note counts as the note it became. The cents are raised beside it, in amber
   with a + for sharp and in blue with a − for flat. Whistling is followed too. Hold one
   clear note and a small button offers the tuner.
-- **Tuner** in a popup over the waterfall; drag its edge to make it larger. The dial shows one
+- **Tuner** in a popup over the end of the waterfall; drag it anywhere, and resize it at its
+  edges. A double click on the small grip puts it back. The dial shows one
   note, with a scope of the sound itself behind it. The scope zooms in on one wave of the note
   and draws it where the needle points: in the middle when it is in tune. It runs the way the
   waterfall does, and so the dial lies on its side on a wide screen. *Twelve notes* is a

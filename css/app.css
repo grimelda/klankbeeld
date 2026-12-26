@@ -43,14 +43,15 @@ body.side #divider::after { left: 5px; top: 26px; width: 4px; height: 36px; }
 body.side .strip .head { right: auto; top: 58px !important; bottom: 0; width: 2px; height: auto; }
 
 #offer { background: var(--panel); color: rgb(var(--ink)); box-shadow: inset 0 0 0 1px rgba(var(--ink), .3); font-weight: 500; animation: come .3s; } #offer b { color: var(--accent); margin-left: 5px; } @keyframes come { 0% { opacity: 0; } }
-/* The tuner is a popup over the far end of the waterfall, and can be made larger. The buttons keep their column beside it. */
-#tuner { position: absolute; z-index: 1; display: flex; flex-direction: column; overflow: hidden; border-radius: 16px; background: var(--paper); box-shadow: 0 0 0 1px rgba(var(--ink), .2), 0 8px 28px rgba(0,0,0,.4); }
-body:not(.side) #tuner { padding-top: 22px; } /* for the handle and the x */
-#tuner-close { position: absolute; z-index: 2; right: 2px; top: 2px; min-width: 32px; width: 32px; height: 30px; margin: 0; opacity: .65; } body.side #tuner-close { background: var(--paper); border-radius: 11px; } body:not(.side) #tuner-close { top: -2px; } #tuner-close:hover { opacity: 1; } #tuner-close svg { width: 14px; height: 14px; }
-#tuner-foot { flex: none; display: flex; justify-content: space-between; padding: 0 6px; } #tuner-foot button { height: 30px; padding: 0 8px; font-size: 11.5px; font-variant-numeric: tabular-nums; color: rgba(var(--ink), .55); } #tuner-foot button:hover, #tuner-a4[aria-expanded=true] { color: rgb(var(--ink)); }
-#tuner-pitch { position: absolute; z-index: 2; left: 8px; bottom: 34px; display: flex; align-items: center; gap: 10px; width: min(300px, 100% - 16px); height: 44px; padding: 0 14px; border-radius: 14px; background: var(--panel); box-shadow: inset 0 0 0 1px rgba(var(--ink), .16); font-size: 12.5px; font-variant-numeric: tabular-nums; } #tuner-pitch[hidden] { display: none; } #tuner-pitch input { flex: 1; min-width: 0; height: 30px; } #tuner-pitch output { min-width: 44px; text-align: right; }
+/* The tuner is a popup over the end of the waterfall, that can be dragged and resized. */
+#tuner { position: absolute; z-index: 1; overflow: hidden; border-radius: 16px; background: var(--paper); box-shadow: 0 0 0 1px rgba(var(--ink), .2), 0 8px 28px rgba(0,0,0,.4); touch-action: none; user-select: none; -webkit-user-select: none; }
+/* What is written over the picture is faint until it is pointed at. */
+#tuner-close, #tuner-foot button { color: rgba(var(--ink), .6); } #tuner-foot button { color: rgba(var(--ink), .78); text-shadow: 0 0 2px var(--paper), 0 0 2px var(--paper), 0 0 3px var(--paper), 0 0 4px var(--paper); } #tuner-close:hover, #tuner-foot button:hover, #tuner-a4[aria-expanded=true] { color: rgb(var(--ink)); }
+#tuner-close { position: absolute; z-index: 2; right: 0; top: 0; min-width: 28px; width: 28px; height: 24px; margin: 0; } #tuner-close svg { width: 10px; height: 10px; transform: translate(1px, -1px); filter: drop-shadow(0 0 1px var(--paper)); }
+#tuner-foot { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; padding: 0 8px 5px; pointer-events: none; transition: opacity .3s; } #tuner-foot button { height: 26px; padding: 0 8px; font-size: 11.5px; font-variant-numeric: tabular-nums; pointer-events: auto; }
+#tuner-pitch { position: absolute; z-index: 2; left: 8px; bottom: 34px; display: flex; align-items: center; gap: 10px; cursor: default; width: min(300px, 100% - 16px); height: 44px; padding: 0 14px; border-radius: 14px; background: var(--panel); box-shadow: inset 0 0 0 1px rgba(var(--ink), .16); font-size: 12.5px; font-variant-numeric: tabular-nums; } #tuner-pitch[hidden] { display: none; } #tuner-pitch input { flex: 1; min-width: 0; height: 30px; } #tuner-pitch output { min-width: 44px; text-align: right; }
 .pro #tuner-pitch input { accent-color: var(--brass); }
-#tuner-picture { flex: 1; display: block; width: 100%; min-height: 0; height: 0; }
+#tuner-picture { display: block; width: 100%; height: 100%; }
 #tuner-edge { position: absolute; z-index: 1; left: 50%; top: 0; width: 88px; height: 12px; margin-left: -44px; cursor: row-resize; touch-action: none; }
 #tuner-edge::after { content: ""; position: absolute; left: 28px; top: 3px; width: 32px; height: 3px; border-radius: 2px; background: rgba(var(--ink), .4); }
 body.side #tuner-edge { left: 0; top: 50%; width: 12px; height: 88px; margin: -44px 0 0; cursor: ew-resize; } body.side #tuner-edge::after { left: 3px; top: 28px; width: 3px; height: 32px; }
@@ -59,6 +60,7 @@ body.tuning:not(.side) #live { bottom: calc(var(--tuner) + 10px); }
 /* The buttons for the picture, bottom right. */
 #corner { position: absolute; right: calc(6px + var(--right)); bottom: 6px; display: flex; gap: 3px; } #corner .icon { background: var(--panel); opacity: .85; margin: 0; } /* Held upright they stack, above the labels of what stays. When the waterfall is low, a second column starts. */
 body:not(.side) #corner { flex-flow: column-reverse wrap-reverse; } body.hums:not(.side) #corner { bottom: 40px; } body:not(.side) #corner .icon { width: 38px; height: 38px; border-radius: 11px; }
+#tune { position: relative; } #tune-kind { position: absolute; right: 5px; bottom: 5px; font-size: 10px; line-height: 10px; font-weight: 700; } #tune.on svg { transform: translateX(-3px); }
 #corner #hums, #corner #tune, #corner #notes { opacity: .5; } #corner #piece.on { color: var(--accent); } #corner #hums.on, #corner #tune.on, #corner #notes.on { opacity: .85; color: var(--accent); }
 .tones { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } .tones td, .tones th { text-align: left; padding: 3px 8px 3px 0; font-weight: 500; font-size: 13px; } .tones th { opacity: .6; font-size: 12px; }
 .tools { position: absolute; z-index: 3; display: flex; background: var(--panel); border-radius: 22px; padding: 0 6px; box-shadow: inset 0 0 0 1px rgba(var(--ink), .16); }
@@ -105,7 +107,6 @@ body.side .bar { flex-direction: column; height: auto; padding: 0 4px; } body.si
 
 body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #corner .icon:not(#eye):not(#palette):not(#tune), body.clean #offer, body.clean .tools, body.clean #bars { display: none !important; }
 body.clean #corner { bottom: calc(6px + var(--bottom)); }
-body.clean #tuner-foot { position: absolute; left: 0; right: 0; bottom: 0; transition: opacity .3s; } body.clean:not(.side) #tuner-foot { right: 50px; }
 /* The buttons lie on top here, and go when nobody moves. */
 body.clean #corner { z-index: 2; transition: opacity .3s; } body.clean #corner .icon { background: var(--panel); opacity: .8; }
 body.clean.idle #corner, body.clean.idle #live, body.clean.idle #tuner-edge, body.clean.idle #tuner-foot { opacity: 0; pointer-events: none; } body.clean.idle { cursor: none; } body.clean.idle canvas { cursor: none !important; }

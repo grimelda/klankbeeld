@@ -106,7 +106,7 @@ export class Tuner {
 
     // As large as fits: the arc across, the note inside it. The dial faces the edge where new
     // sound comes in: up on an upright screen, and on a wide one to the left, with sharp at the top.
-    const lying = this.stage.side, w = lying ? this.h : this.w, h = lying ? this.w : this.h, pad = lying ? 36 : 25;
+    const lying = this.stage.side, w = lying ? this.h : this.w, h = lying ? this.w : this.h, pad = lying ? 36 : 28;
     const r = Math.max(60, Math.min((w / 2 - 28) / Math.sin(SWEEP) - 8, (h - pad - 10) / 1.07, 420)), across = w / 2;
     this.drawScope(ctx, dt, sound, live ? { f: (n || note).f, midi: note.midi, cents: this.angle / SWEEP * 50 } : null, r, tuned);
     const along = pad + r + Math.max(0, (h - pad - 10 - r * 1.07) / (lying ? 4 : 2));
@@ -274,6 +274,12 @@ export class Tuner {
     }
   }
 
+  // Of the names and cents, and of the head that holds them. top: room for the small cross.
+  sizes(lane, lying) {
+    const size = Math.max(10, Math.min(24, lane * (lying ? 0.62 : 0.42))), small = Math.min(size, lying ? 15 : 13), top = lane > 60 ? 7 : 15;
+    return { size: size, small: small, top: top, head: Math.round(lying ? size * 1.95 + small * 2.1 + 20 : top + size + small + 13) };
+  }
+
   /*
    * The sound runs the way the waterfall does: to the right on a wide screen, with C at the
    * bottom, and down on an upright one, with C at the left. Here `a` goes along with time
@@ -282,12 +288,12 @@ export class Tuner {
   drawNotes(ctx, now, sound) {
     this.hear(sound);
     const lying = this.stage.side, d = this.d, long = lying ? this.w : this.h, wide = lying ? this.h : this.w, lane = wide / 12;
-    const size = Math.max(10, Math.min(24, lane * (lying ? 0.62 : 0.42))), head = Math.round(lying ? size * 5.1 + 14 : size * 2.9 + 16);
+    const { size, small, top, head } = this.sizes(lane, lying);
     const strip = Math.max(3, lane * 0.13), across = (k, cents) => (k + 0.5 + cents / 100) * lane;
     const lanes = this.keeper.lanes(this.stage.t);
 
     // The sound is painted once and then moved along, like the waterfall.
-    const roll = this.roll, rl = Math.max(1, Math.round((long - head) * d)), rc = Math.round(wide * d), key = [rl, rc, lying, S.palette].join('/'), px = SPEED * d;
+    const roll = this.roll, rl = Math.max(1, Math.round((long - head + 8) * d)), rc = Math.round(wide * d), key = [rl, rc, lying, S.palette].join('/'), px = SPEED * d;
     const g = roll.getContext('2d');
     if (key !== this.key) { this.key = key; this.tints = null; [roll, this.sharp].forEach((c) => { c.width = lying ? rl : rc; c.height = lying ? rc : rl; }); this.painted = 0; }
     // The newest comes first, so time runs backwards on the roll.
@@ -325,13 +331,13 @@ export class Tuner {
       const o = lanes[k], c = across(k, 0), fade = !o ? 0 : o.now ? 1 : Math.max(0, 0.6 * (1 - o.age / 3)), on = o && o.now;
       const letter = KB.note(S.a4 * Math.pow(2, (k - 9) / 12), S.a4).letter, weight = on ? 700 : 500;
       ctx.font = weight + ' ' + size + 'px ' + FONT;
-      const w = ctx.measureText(letter).width, x = lying ? 9 : c - w / 2 - (o && fade > 0 ? size * 0.18 : 0), y = lying ? wide - c : size * 0.5 + 7;
+      const w = ctx.measureText(letter).width, x = lying ? 9 : c - w / 2 - (o && fade > 0 ? size * 0.18 : 0), y = lying ? wide - c : top + size * 0.5;
       this.text(letter, x, y, size, weight, on ? this.ink(1) : this.ink(0.42 + 0.3 * fade));
       if (!o || fade <= 0) continue;
       ctx.globalAlpha = fade;
       this.text(String(o.octave), x + w + 1, y + size * 0.28, size * 0.66, 500, this.ink(0.75));
-      if (lying) this.value(o.cents, head - 13 - size * 0.62, y, size, this.shade(o.cents, 1));
-      else this.value(o.cents, c + 3, y + size * 1.25, Math.min(size, 13), this.shade(o.cents, 1));
+      if (lying) this.value(o.cents, head - 11 - small * 0.62, y, small, this.shade(o.cents, 1));
+      else this.value(o.cents, c + 3, top + size + small * 0.5 + 3, small, this.shade(o.cents, 1));
       // Where it is now, at the start of its line.
       const at = across(k, o.cents), dot = Math.max(2, Math.min(4.5, lane * 0.12));
       ctx.fillStyle = this.shade(o.cents, 1);

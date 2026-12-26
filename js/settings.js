@@ -86,7 +86,9 @@ export const DEFS = [
   { id: 'clean', def: false, hidden: true, own: true },
   { id: 'tunerOn', def: false, hidden: true, own: true },
   { id: 'tunerView', def: 'dial', hidden: true, own: true, options: [['dial', 'Dial'], ['notes', 'Twelve notes']] },
-  { id: 'tunerPart', def: 0.5, hidden: true, own: true, limits: [0.25, 0.9] }, // part of the screen
+  // Where the tuner was put, as parts of the picture: left, top, width, height. Empty: at the end of the waterfall.
+  { id: 'tunerWide', def: '', hidden: true, own: true },
+  { id: 'tunerTall', def: '', hidden: true, own: true },
   { id: 'device', def: '', hidden: true, own: true },
   { id: 'sink', def: '', hidden: true, own: true },
   { id: 'seenHints', def: 0, hidden: true, own: true }

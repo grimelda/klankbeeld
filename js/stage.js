@@ -400,7 +400,7 @@ export class Stage {
   drawTimes(ctx) {
     const step = [0.5, 1, 2, 5, 10, 20, 30].find((s) => S.span / s <= (this.side ? 10 : 6)) || 30;
     const from = this.timeAt(this.H), to = this.t, room = this.side ? 26 : 14;
-    const shown = (v) => v > this.wfTop + room && v < this.H - this.covered - (S.hums ? (this.side ? 60 : 30) : this.side ? 18 : 8);
+    const shown = (v) => v > this.wfTop + room && v < this.H - (this.side ? 0 : this.covered) - (S.hums ? (this.side ? 60 : 30) : this.side ? 18 : 8);
     if (this.live) {
       // Live: seconds ago. A file: its own clock.
       const now = this.take.end;

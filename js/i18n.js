@@ -18,7 +18,7 @@ export const NL = {
   'Drag to resize the response graph': 'Sleep om de grafiek groter of kleiner te maken',
   'Live': 'Live', 'Show only the waterfall': 'Toon alleen de waterval', 'Only the waterfall (H)': 'Alleen de waterval (H)',
   'Peaks and troughs: tap to show or hide, hold for the list': 'Pieken en dalen: tik om te tonen of te verbergen, houd vast voor de lijst',
-  'Drag to resize the tuner': 'Sleep om het stemapparaat groter of kleiner te maken', 'Dial': 'Wijzer', 'Double-click for 440 Hz': 'Dubbelklik voor 440 Hz', 'Twelve notes': 'Twaalf noten', 'Close the tuner': 'Stemapparaat sluiten',
+  'Drag to resize. Double-click to put it back': 'Sleep om de grootte te veranderen. Dubbelklik om het terug te zetten', 'Drag to resize the tuner': 'Sleep om het stemapparaat groter of kleiner te maken', 'Dial': 'Wijzer', 'Double-click for 440 Hz': 'Dubbelklik voor 440 Hz', 'Twelve notes': 'Twaalf noten', 'Close the tuner': 'Stemapparaat sluiten',
   'Play or sing a note': 'Speel of zing een noot', 'Open the tuner?': 'Stemapparaat openen?',
   'Bookmark: tap to start, tap again to end': 'Bladwijzer: tik om te beginnen, tik nog eens om te stoppen', 'Back to live': 'Terug naar live',
   'Note names on the waterfall': 'Nootnamen op de waterval', 'No note names on the waterfall': 'Geen nootnamen op de waterval',
