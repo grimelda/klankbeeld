@@ -208,6 +208,10 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
 .compact .more { display: block; margin: 0 0 2px auto; padding: 5px 0; font-size: 12px; color: var(--accent); }
 /* What a setting does, beside its name for as long as it is wanted. */
 #tip { position: fixed; z-index: 5; width: max-content; max-width: min(268px, 100vw - 16px); padding: 8px 11px; border-radius: 10px; font-size: 12.5px; line-height: 1.4; white-space: pre-line; pointer-events: none; color: var(--paper); background: rgb(var(--ink)); box-shadow: 0 4px 18px rgba(0,0,0,.4); animation: come .15s; }
+/* A few words with a switch that was just used. */
+#note { position: fixed; z-index: 5; width: min(272px, 100vw - 16px); padding: 11px 13px 12px; border-radius: 14px; font-size: 13px; line-height: 1.45; background: var(--panel); box-shadow: 0 0 0 1px rgba(var(--ink), .26), 0 8px 28px rgba(0,0,0,.5); animation: come .2s; }
+#note p { margin: 0 22px 0 0; text-wrap: balance; } #note .cross { position: absolute; right: 2px; top: 2px; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; color: rgba(var(--ink), .6); } #note .cross svg { width: 14px; height: 14px; }
+#note .acts { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 9px 0 0; } #note a { font-weight: 600; color: var(--accent); } #note .offer { margin: 0; }
 /* A sheet on top of the settings, which stay in sight around it. */
 .over { position: absolute; z-index: 1; left: 0; right: 0; top: 0; bottom: 0; padding: 44px 8px calc(8px + var(--bottom)); background: rgba(0,0,0,.45); border-radius: inherit; }
 .over section { display: flex; flex-direction: column; max-height: 100%; border-radius: 14px; background: var(--panel); box-shadow: 0 0 0 1px rgba(var(--ink), .24), 0 10px 36px rgba(0,0,0,.5); }
@@ -263,7 +267,7 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
  */
 body.pro { --brass: #d6b87c; --trim: linear-gradient(115deg, #8d6f3e, #e9d3a0 22%, #a98650 46%, #f2e2bb 63%, #94753f 82%, #cfb074); --fill: linear-gradient(#ecd9ad, #c8a566); --rings: rgba(214,184,124,.05); }
 body.pro.light { --brass: #80601f; --trim: linear-gradient(115deg, #6d5120, #b8954f 22%, #7d6029 46%, #c7a661 63%, #6d5120 82%, #9b7b3c); --fill: linear-gradient(#d8b974, #b8924a); --rings: rgba(128,96,31,.07); }
-.pro #sheet, .pro #popup { border: 1px solid transparent; background:
+.pro #sheet, .pro #popup, .pro #note { border: 1px solid transparent; background:
   repeating-radial-gradient(circle at 100% 0, var(--rings) 0 1px, transparent 1px 9px) padding-box,
   linear-gradient(var(--panel), var(--panel)) padding-box, var(--trim) border-box; }
 .pro #sheet { border-bottom: 0; }
@@ -277,7 +281,7 @@ body.pro.light { --brass: #80601f; --trim: linear-gradient(115deg, #6d5120, #b89
 .pro .row { border-top-color: transparent; background: linear-gradient(90deg, rgba(var(--ink), .1), transparent 85%) 0 0 / 100% 1px no-repeat; }
 .pro h3 + .row { background: none; }
 .pro #sheet .row.focus { background: rgba(var(--ink), .06); }
-.pro .row output, .pro .item .act, .pro .intro a { color: var(--brass); }
+.pro .row output, .pro .item .act, .pro .intro a, .pro #note a { color: var(--brass); }
 .pro .tags button[aria-pressed=true], .pro .choices button.on { background: var(--fill); color: #1c1407; }
 .pro .choices button { border-radius: 14px; padding: 4px 12px; }
 .pro .row input[type=range], .pro #seek { accent-color: var(--brass); }

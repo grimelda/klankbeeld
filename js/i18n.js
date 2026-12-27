@@ -174,6 +174,11 @@ export const NL = {
   'Extra measurements for the bass. More shows finer bass that reacts more slowly. Each adds a little work.': 'Extra metingen voor de lage tonen. Meer toont fijner laag dat trager reageert. Elke kost een beetje werk.', 'Bass: steps of {0}, in {1}.': 'Laag: stappen van {0}, in {1}.',
   'Flat top reads levels best, Blackman-Harris separates loud from quiet, Hann draws thinner lines. All take the same work.': 'Flat-top leest niveaus het best, Blackman-Harris scheidt hard van zacht, Hann tekent dunnere lijnen. Ze kosten allemaal evenveel werk.',
   'Time between two measurements. Longer is coarser and saves battery.': 'Tijd tussen twee metingen. Langer is grover en spaart de batterij.', '{0} times per second.': '{0} keer per seconde.',
+  // ui.js: the note with the Pro look
+  'Thank you for supporting the development of silly sound systems :)': 'Bedankt dat je de ontwikkeling van silly sound systems steunt :)',
+  'Looking good :) Please consider supporting the development of Klankbeeld.': 'Staat goed :) Overweeg om de ontwikkeling van Klankbeeld te steunen.',
+  'Please consider upgrading. You support the development, and unlock a simple visual upgrade :)': 'Overweeg een upgrade. Je steunt de ontwikkeling, en krijgt er een simpele visuele upgrade voor :)',
+  'Buy us a coffee': 'Trakteer ons op een koffie', 'Contribute on GitHub': 'Werk mee op GitHub', 'Close': 'Sluit',
   // main.js: labels of bookmarks and pins
   'Bookmark': 'Bladwijzer', 'Rename': 'Hernoemen', '{0} is running. Press and hold again to end it.': '{0} loopt. Houd nog eens ingedrukt om hem te stoppen.', '{0} is in the Library': '{0} staat in het Archief',
   'Its line on the graph': 'Zijn lijn op de grafiek', '{0} is on the graph': '{0} staat op de grafiek', '{0} is off the graph': '{0} staat niet meer op de grafiek',

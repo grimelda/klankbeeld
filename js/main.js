@@ -10,7 +10,7 @@ import { SOUNDS } from './sounds.js';
 import { Microphone, Player, TestSound, inputGain, setInputGain, audioContext, currentContext, bufferFrom, cleanName, kindOf, decode, devices, canChooseOutput, setOutput, playCheckTone, judgeCheck, CHECK, tip } from './audio.js';
 import { save, download, readNotes, fitLook, fileName, clean, LABELS } from './files.js';
 import { Tuner } from './tuner.js';
-import { $, el, icon, setIcon, toast, tapAndHold, openSheet, closeSheet, openOver, closeOver, sheetOpen, settingRow, moreOptions, settingsSheet, paletteSheet } from './ui.js';
+import { $, el, icon, setIcon, toast, tapAndHold, openSheet, closeSheet, openOver, closeOver, closeNote, sheetOpen, settingRow, moreOptions, settingsSheet, paletteSheet } from './ui.js';
 
 const KB = self.KB;
 
@@ -1473,7 +1473,7 @@ handle($('axis-time'), {
 })();
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (popup) popup.close(); else if (closeOver()) return; else if (sheetOpen()) closeSheet(); else if (!$('noise').hidden) toggleSounds(); else if (S.clean) toggleClean(); else if (stage.openRange) stage.dropRange(stage.openRange); else stage.selection = null; return; }
+  if (e.key === 'Escape') { if (closeNote()) return; if (popup) popup.close(); else if (closeOver()) return; else if (sheetOpen()) closeSheet(); else if (!$('noise').hidden) toggleSounds(); else if (S.clean) toggleClean(); else if (stage.openRange) stage.dropRange(stage.openRange); else stage.selection = null; return; }
   if (sheetOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
   if (document.activeElement && document.activeElement.type === 'text') return;
   const onButton = /^(BUTTON|INPUT)$/.test(document.activeElement && document.activeElement.tagName);
