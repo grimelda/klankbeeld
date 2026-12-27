@@ -1129,7 +1129,7 @@ function setTuner(view) {
   toast(!view ? t('Tuner hidden') : view === 'notes' ? t('Twelve note tuner opened') : t('Dial tuner opened'), 1200);
 }
 
-// The sound that is on screen, for the tuner: what was heard, or the open file.
+// The sound for the tuner: what is heard, or the open file.
 let fileSound = null;
 function soundOnScreen() {
   const take = stage.take;

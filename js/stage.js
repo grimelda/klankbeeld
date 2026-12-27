@@ -69,6 +69,7 @@ export class Stage {
     this.live = false;           // is this take still growing?
     this.covered = 0;            // how much of the far end lies under the tuner
     this.t = 0;                  // the moment at the top of the waterfall
+    this.heard = 0;              // the newest moment of live sound, wherever the waterfall is; of a file, the same as t
     this.follow = true;          // keep rolling with the newest sound (or the playhead)
     this.behind = 0;             // seconds looked back, while it rolls on
     this.drag = null;            // what the pointer does to a range, repeated while the picture rolls
@@ -89,6 +90,7 @@ export class Stage {
     this.held = new Held();
     this.steady = new Steady();
     this.lines = new LineFinder();
+    this.hums = [];              // those in the live sound: { f, db }
     this.tips = new Map();       // where each label of the graph rests
     this.places = new Map();     // where each mark and its number are now, on their way
     this.barePeak = this.bareDip = false; // no room for the Q of each
@@ -107,7 +109,7 @@ export class Stage {
     this.behind = 0;
     this.selection = null;
     this.drag = null;
-    this.t = live ? take.end : 0;
+    this.t = this.heard = live ? take.end : 0;
     this.base = null;            // the look of a file; null means the live one
     this.fresh();
     this.waterfall.invalidate();
@@ -256,17 +258,19 @@ export class Stage {
     const ctx = this.ctx, take = this.take, d = this.dpr;
     if (!this.W || !take) return;
 
-    if (this.follow) {
-      if (this.live) {
-        // Looking back rolls on just the same, some seconds later.
-        this.behind = Math.min(this.behind, Math.max(0, take.end - take.begins - 0.5));
-        const goal = take.end - 0.02 - this.behind;
-        this.t += dt;
-        const off = goal - this.t;
-        if (Math.abs(off) > 0.4) this.t = goal; else this.t += off * Math.min(1, dt * 6);
-        this.t = Math.min(this.t, take.end);
-      } else if (this.playing) this.t = Math.min(take.end, this.playing());
-    } else if (this.live) this.t = Math.max(this.t, Math.min(take.end, take.begins + 0.5));
+    if (this.live) {
+      const goal = take.end - 0.02;
+      this.heard += dt;
+      const off = goal - this.heard;
+      if (Math.abs(off) > 0.4) this.heard = goal; else this.heard += off * Math.min(1, dt * 6);
+      this.heard = Math.min(this.heard, take.end);
+      // Looking back rolls on just the same, some seconds later.
+      this.behind = Math.min(this.behind, Math.max(0, take.end - take.begins - 0.5));
+      this.t = this.follow ? this.heard - this.behind : Math.max(this.t, Math.min(take.end, take.begins + 0.5));
+    } else {
+      if (this.follow && this.playing) this.t = Math.min(take.end, this.playing());
+      this.heard = this.t;
+    }
 
     if ((S.steady || S.hums) && now - this.lookedAt > 250) {
       this.lookedAt = now;
@@ -277,6 +281,8 @@ export class Stage {
         this.shape = this.average ? findShape(this.average, hums) : [];
       }
       this.steady.update(hums.concat(this.shape));
+      // Further back there may be others. The tuner keeps to those of the live sound.
+      if (this.heard - this.t < 1) this.hums = this.steady.list.filter((x) => x.kind === 'hum' && x.times >= 3).map((x) => ({ f: x.f, db: x.db }));
     }
     if (this.drag) this.drag();
     take.ranges.forEach((r) => { if (r.open) r.t1 = Math.max(r.t0, this.live ? take.end : this.t); });
@@ -733,7 +739,9 @@ export class Stage {
   }
 
   // Part of what always sounds, and not a note played over it.
-  isHum(f, db) { return S.hums && this.steady.list.some((x) => x.kind === 'hum' && x.times >= 3 && db < x.db + 12 && Math.abs(x.f / f - 1) < 0.02); }
+  isHum(f, db) { return this.isIn(this.steady.list.filter((x) => x.kind === 'hum' && x.times >= 3), f, db); }
+  isLiveHum(f, db) { return this.isIn(this.hums, f, db); }
+  isIn(hums, f, db) { return S.hums && hums.some((x) => db < x.db + 12 && Math.abs(x.f / f - 1) < 0.02); }
 
   // The frequency of each tone that sounds now, beside the tip of its needle, and its
   // note after it for who wants that.
@@ -1013,16 +1021,16 @@ export class Stage {
     return KB.toDb(Math.max(r[0][r[1] + lo], r[0][r[1] + hi]));
   }
 
-  // The strongest held note, for the tuner. clear: only one that has lasted and stands
+  // The strongest held note in the live sound, for the tuner. clear: only one that has lasted and stands
   // out from everything else. open: a loud tone that never stops counts too, such as a
   // tuning tone.
   tunerNote(clear, open) {
-    const p = this.take && this.take.peaksAt(this.t);
+    const p = this.take && this.take.peaksAt(this.heard);
     if (!p) return null;
     const power = {}, roots = {};
     for (let i = 0; i < p.length; i += KB.PEAK_FIELDS) {
       power[p[i + 4]] = (power[p[i + 4]] || 0) + Math.pow(10, p[i + 2] / 10);
-      if (p[i + 5] === 1 && p[i + 3] >= (clear ? 2 : 1) && (open && p[i + 2] > -60 || !this.isHum(p[i + 1], p[i + 2]))) roots[p[i]] = p[i + 1];
+      if (p[i + 5] === 1 && p[i + 3] >= (clear ? 2 : 1) && (open && p[i + 2] > -60 || !this.isLiveHum(p[i + 1], p[i + 2]))) roots[p[i]] = p[i + 1];
     }
     let best = null;
     Object.keys(roots).forEach((id) => { if (best === null || power[id] > power[best]) best = id; });
