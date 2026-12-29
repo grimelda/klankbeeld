@@ -9,16 +9,15 @@ side by side:
 | For | GitHub and F-Droid | Google Play |
 | App id | `io.github.grimelda.klankbeeld` | `io.github.grimelda.soundfall` |
 | Name | Klankbeeld | Soundfall, and Klankbeeld in Dutch (`res/values-nl/strings.xml`) |
-| Pro looks | A choice in the settings | Each a one-time purchase |
-| Settings mention | Ko-fi and GitHub | The Dutch name, GitHub, privacy and the upgrade |
-| Libraries | None | Google Play Billing |
-| Internet | No permission | Only for the purchase; the page itself stays offline |
+| Asks for support | With links to Ko-fi and GitHub | In words only, without links |
 
-A Pro look (Brass, Tube glow or Pearl) is only a finer finish, never a feature: see
-the end of `css/app.css`, and `js/dress.js` for the names on the picture.
-What differs is in `src/klankbeeld` and `src/soundfall`; the page itself notices the shop
-that Soundfall adds (`js/edition.js`). Google Play does not allow links that lead to another
-way to pay, so keep Ko-fi out of Soundfall.
+Both are free, have no libraries and no permission to use the internet. The three Pro looks
+(Brass, Tube glow and Pearl) are a finer finish, never a feature, and a choice in the settings
+of both: see the end of `css/app.css`, and `js/dress.js` for the names on the picture.
+
+What differs is in `android/build.gradle` and `src/*/res`; the page asks the app which of the two
+it is (`PLAY` in `js/i18n.js`). Google Play does not allow links that can lead to another way to
+pay, not even through GitHub, so Soundfall has no link to either.
 
 | Saved from the page | Ends up in |
 | --- | --- |
@@ -37,9 +36,7 @@ goes up by itself. Open the file on a phone to install it over the previous one.
 
 Soundfall is on the page of each run under
 [Actions](https://github.com/grimelda/klankbeeld/actions/workflows/android.yml), as an `.aab`
-for the Play Console and an `.apk` to try. For the Pro looks to be for sale, make three
-one-time products in the Play Console, `look_brass`, `look_tube` and `look_pearl`, and give each
-a price. Until then, and outside Google Play, the buttons say that Google Play cannot be reached.
+for the Play Console and an `.apk` to try.
 
 Google Play asks for a privacy policy: that is `privacy.html` in the folder above. Keep it true
 when something changes in what the app stores or sends.

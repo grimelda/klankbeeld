@@ -2,7 +2,7 @@
  * What a Pro look does to the names on the picture: their letters, colours, and how a note
  * makes its entrance. The menus and buttons are dressed in css/app.css.
  */
-import { worn } from './edition.js';
+import { settings } from './settings.js';
 
 const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, "Noto Serif", Georgia, serif';
 const MONO = 'ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace';
@@ -18,7 +18,7 @@ const all = {};
 Object.keys(DRESS).forEach((id) => ['dark', 'light'].forEach((side) => { all[id + side] = Object.assign({ id: id, font: DRESS[id].font }, DRESS[id][side]); }));
 
 // The dress of now, or null without a Pro look.
-export const dressFor = (light) => all[worn() + (light ? 'light' : 'dark')] || null;
+export const dressFor = (light) => all[settings.look + (light ? 'light' : 'dark')] || null;
 
 export function inkOf(ctx, dress, y, height) {
   const g = ctx.createLinearGradient(0, y - height / 2, 0, y + height / 2), n = dress.ink.length - 1;
