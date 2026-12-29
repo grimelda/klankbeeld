@@ -10,7 +10,7 @@ import { SOUNDS, SWEEPS } from './sounds.js';
 import { Microphone, Player, TestSound, inputGain, setInputGain, audioContext, currentContext, bufferFrom, cleanName, kindOf, decode, devices, canChooseOutput, setOutput, playCheckTone, judgeCheck, CHECK, tip } from './audio.js';
 import { save, download, readNotes, fitLook, fileName, clean, LABELS } from './files.js';
 import { Tuner } from './tuner.js';
-import { $, el, icon, setIcon, toast, tapAndHold, openSheet, closeSheet, openOver, closeOver, closeNote, sheetOpen, settingRow, moreOptions, settingsSheet, paletteSheet } from './ui.js';
+import { $, el, icon, setIcon, toast, tapAndHold, explainIcons, openSheet, closeSheet, openOver, closeOver, closeNote, sheetOpen, settingRow, moreOptions, settingsSheet, paletteSheet } from './ui.js';
 
 const KB = self.KB;
 
@@ -103,6 +103,9 @@ function isAbsence(x) {
 
 function checkPulse() {
   const now = performance.now();
+  // Another microphone behind the same stream is opened anew, for its own rate and a visible
+  // break. A recording is finished first.
+  if (mic.swapped && !recording && !starting && !away()) { listen(mic.info().deviceId); return; }
   if (away() || starting || file || !pulse.any || !mic.stream && !pulse.lost) return;
   const quiet = now - Math.max(pulse.any, pulse.back), silent = now - Math.max(pulse.sound, pulse.back);
   if (!(pulse.lost || quiet > 1000 || silent > 1500) || now < pulse.next || pulse.tries >= 8) return;
@@ -118,9 +121,10 @@ async function reviveMic() {
   pulse.lost = false;
   try {
     // Sound that is being played keeps its context, at first.
-    const anew = !player.what || pulse.tries > 2;
+    const anew = !player.what || pulse.tries > 2, before = currentContext();
     if (anew) player.stop();
     const rate = await Promise.race([mic.start(S.device, S.rate, anew), new Promise((r, no) => setTimeout(() => no(new Error('no answer')), 6000))]);
+    if (currentContext() !== before) player.stop();
     applyGain();
     pulse.any = pulse.sound = performance.now();
     if (!liveTake || rate !== liveTake.rate) {
@@ -171,7 +175,9 @@ let tidy = 0;
 let gain = 1, tooLoud = -1e9; // the input gain, as a factor
 function applyGain() { const i = mic.info(); gain = i ? Math.pow(10, inputGain(i.name) / 20) : 1; }
 function onSamples(x) {
-  if (!liveTake || isAbsence(x)) return;
+  if (!liveTake) return;
+  KB.dropGarbage(x);
+  if (isAbsence(x)) return;
   if (gain !== 1) {
     let peak = 0;
     for (let i = 0; i < x.length; i++) { x[i] *= gain; if (Math.abs(x[i]) > peak) peak = Math.abs(x[i]); }
@@ -697,6 +703,7 @@ function makeBar(r) {
   const bar = makeLabel(item, [play, pinned, act('save', t('Save'), (i) => { keep(i); savePopup(i); })], iconButton('close', t('Remove'), () => stage.dropRange(r)),
     () => { stage.selection = r; return !r.open && !bar.box.classList.contains('short'); });
   bar.play = play; bar.pin = pinned;
+  pinned.classList.add('pinning'); // pins are not in sight in fullscreen
   bar.box.firstChild.appendChild(stop);
   $('bars').appendChild(bar.box);
   return bar;
@@ -704,12 +711,12 @@ function makeBar(r) {
 // The bars roll along with the picture. Where a bookmark is too short for its buttons, only
 // its number is there, until it is picked.
 function placeBars() {
-  const list = S.clean ? [] : stage.bars, seen = new Set(list.map((b) => b.r));
+  const list = stage.bars, seen = new Set(list.map((b) => b.r));
   bars.forEach((bar, r) => { if (!seen.has(r)) { bar.box.remove(); bars.delete(r); } });
   list.forEach((b) => {
     const r = b.r;
     if (!bars.has(r)) bars.set(r, makeBar(r));
-    const bar = bars.get(r), name = r.item ? nameOf(r.item) : '#' + r.n + ' ' + t('Bookmark'), short = !b.on && b.size < (stage.side ? 130 : 36), pinned = r.item && pinOf(r.item);
+    const bar = bars.get(r), name = r.item ? nameOf(r.item) : '#' + r.n + ' ' + t('Bookmark'), short = !b.on && (S.clean || b.size < (stage.side ? 130 : 36)), pinned = r.item && pinOf(r.item);
     const text = short ? '#' + r.n : name, long = short ? '' : (r.t1 - r.t0).toFixed(1) + ' s', type = 'label bar' + (r.open ? ' open' : '') + (short ? ' short' : '') + (b.on ? ' on' : '');
     if (bar.name.textContent !== text) bar.name.textContent = text;
     if (bar.long.textContent !== long) bar.long.textContent = long;
@@ -1028,8 +1035,7 @@ function updateLabels() {
   $('notes').setAttribute('aria-pressed', String(S.notes));
   $('tune').classList.toggle('on', S.tunerOn);
   $('tune').setAttribute('aria-pressed', String(S.tunerOn));
-  $('tune').title = S.tunerOn ? tunerKind() : t('Tuner');
-  $('tune').setAttribute('aria-label', $('tune').title);
+  $('tune').setAttribute('aria-label', S.tunerOn ? tunerKind() : t('Tuner'));
   $('hums').classList.toggle('on', S.hums);
   $('hums').setAttribute('aria-pressed', String(S.hums));
   ['record', 'take'].forEach((id) => {
@@ -1241,7 +1247,7 @@ async function loadSettings(f) {
 
 // The steady tones of the sound on screen, as a list from low to high.
 function humSheet() {
-  const list = stage.hums(), body = el('div', { class: 'compact' });
+  const list = stage.steadyList(), body = el('div', { class: 'compact' });
   const cells = (h) => [{ hum: t('Tone'), peak: t('Peak'), dip: t('Trough') }[h.kind], formatHz(h.f, h.kind === 'hum'), h.kind === 'hum' ? KB.note(h.f, S.a4).name + ' ' + centsMark(h.cents) : 'Q ' + h.q.toFixed(1), (h.gain > 0 ? '+' : '−') + Math.abs(Math.round(h.gain)) + ' dB'];
   body.appendChild(el('p', {}, [list.length ? t('Tones that are always there, broad peaks and troughs, in the sound now on screen. A higher Q is narrower.') : t('None found yet. It takes about ten seconds of sound.')]));
   if (list.length) {
@@ -1318,7 +1324,7 @@ let idle = 0;
 function wake() {
   document.body.classList.remove('idle');
   clearTimeout(idle);
-  idle = setTimeout(() => document.body.classList.add('idle'), 2500);
+  idle = setTimeout(() => { if ((document.activeElement || {}).type !== 'text') document.body.classList.add('idle'); }, 2500);
 }
 ['pointermove', 'pointerdown', 'keydown'].forEach((n) => window.addEventListener(n, wake, { capture: true, passive: true }));
 wake();
@@ -1362,6 +1368,30 @@ $('piece').addEventListener('click', () => {
   // Starts a bookmark at this moment; the next tap ends it.
   if (stage.openRange) stage.endRange();
   else if (!stage.startRange(stage.t)) toast(t('There is no sound there yet'));
+});
+
+const recordHelp = () => (recording ? [t('Stop recording'), t('Then you can name it and save it.'), 'R'] : [t('Record'), t('Records the sound with its waterfall. Press again to stop, and save it as MP3 or WAV.'), 'R']);
+explainIcons({
+  route: () => [t('Sound in and out'), t('Choose the microphone and the output, and check whether the sound is unfiltered.')],
+  sounds: () => [t('Test sounds'), t('Noise and sweeps, to test a speaker, a microphone or a room.'), 'T'],
+  menu: () => [t('Settings'), t('Input, picture, labels, recording, language and analysis.'), 'M'],
+  live: () => [t('Back to live'), t('Returns to the sound of this moment.')],
+  palette: () => [t('Colours'), t('Choose the colours of the waterfall.'), 'C'],
+  piece: () => (stage.openRange ? [t('End this bookmark'), t('Then you can play, pin or save it.')] : [t('Bookmark'), t('Marks a stretch of sound from now on. Press again to end it, then play, pin or save it.')]),
+  notes: () => [t('Note names'), t('Names the notes on the waterfall, and how far they are out of tune. Press to show or hide.')],
+  tune: () => [S.tunerOn ? tunerKind() : t('Tuner'), t('Shows how far a note is out of tune. Each press goes on to the next: dial, twelve notes, off.')],
+  hums: () => [t('Peaks and troughs'), t('Marks steady tones, broad peaks and troughs. Press to show or hide, hold for the list.')],
+  take: recordHelp,
+  record: recordHelp,
+  eye: () => (S.clean ? [t('Show everything'), t('Brings back the graph, the axes and the buttons.'), 'H'] : [t('Only the waterfall'), t('Hides everything else. The buttons come back when you move or tap.'), 'H']),
+  open: () => [t('Open'), t('Opens a sound file, such as MP3, WAV, M4A, FLAC or OGG.')],
+  marks: () => [t('Library'), t('Your recordings and bookmarks of this visit, to play, name and save.'), 'L'],
+  freeze: () => (file || !mic.stream ? [t('Listen'), t('Listens to the microphone.')] : stage.follow ? [t('Freeze'), t('Holds the picture still, while listening goes on. Press again to go back to live.'), t('Space')] : [t('Frozen'), t('Press to go back to live.'), t('Space')]),
+  graph: () => [t('Graph'), t('The level of each frequency at this moment. Press to show or hide.'), 'G'],
+  version: () => [t('Version {0}', VERSION)],
+  'tuner-a4': () => [t('Reference pitch'), t('The pitch that all notes are measured from. 440 Hz is the standard.')],
+  'tuner-kind': () => [tunerKind(), t('Press to switch between the dial and the twelve notes.')],
+  'tuner-close': () => [t('Close the tuner')]
 });
 
 // Where the pointer is on the picture, in u and v.
@@ -1599,7 +1629,6 @@ requestAnimationFrame(frame);
  * Right after opening, with nothing to lose, it loads by itself.
  */
 $('version').textContent = VERSION;
-$('version').title = t('Version {0}', VERSION);
 $('version').addEventListener('click', () => { if ($('version').className === 'new') location.reload(); });
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   const old = navigator.serviceWorker.controller;

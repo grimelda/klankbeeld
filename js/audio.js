@@ -56,7 +56,14 @@ export class Microphone {
     // Asked again meanwhile: this answer came too late.
     if (turn !== this.turn) { stream.getTracks().forEach((t) => t.stop()); throw new Error('late'); }
     this.stream = stream;
+    // A context keeps the rate it was made with. One from a Bluetooth headset in call quality
+    // would cut the treble of the next microphone, so then a new one is made, at the
+    // microphone's own rate if the system still offers less.
+    const poor = () => !rate && ctx && ctx.sampleRate < 44100;
+    if (poor()) await dropContext();
     let c = await audioContext(rate || 0);
+    const track = stream.getAudioTracks()[0], own = Math.min(48000, (track.getSettings && track.getSettings().sampleRate) || 0);
+    if (poor() && own > c.sampleRate) c = await audioContext(own);
     try { this.source = c.createMediaStreamSource(stream); } catch (e) {
       // Some browsers refuse a rate that differs from the microphone's.
       c = await audioContext(0);
@@ -75,7 +82,8 @@ export class Microphone {
     }
     this.source.connect(this.node);
     this.node.connect(this.mute);
-    this.track = stream.getAudioTracks()[0];
+    this.track = track;
+    this.opened = track.label;
     this.track.onended = () => { if (this.stream === stream) { this.stop(); this.onEnd(); } };
     this.rate = c.sampleRate;
     return this.rate;
@@ -87,6 +95,9 @@ export class Microphone {
     this.stream = null;
     try { this.source.disconnect(); this.node.disconnect(); this.mute.disconnect(); } catch (e) { /* the context was closed */ }
   }
+
+  // Whether the browser has put another microphone behind the same stream.
+  get swapped() { return !!this.stream && !!this.opened && !!this.track.label && this.track.label !== this.opened; }
 
   // What is known about the input: name, kind, rate, and what the browser does to it.
   info() {

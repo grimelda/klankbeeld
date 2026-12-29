@@ -226,3 +226,22 @@ test('a whistled tune gets a name for each note, also with a waver or a drift', 
   }, quick)).filter((m) => m[5] === 1).sort((a, b) => a[7] - b[7]).map((m) => KB.note(m[1]).name);
   assert.deepEqual(n, ['F6', 'G♯6', 'A6', 'E6', 'C7']);
 });
+
+test('garbage from a microphone switch becomes silence, and leaves no trace in the picture', () => {
+  for (const bad of [1e20, -1e6, Infinity, NaN]) {
+    const x = Float32Array.from({ length: 1024 }, () => 0.01);
+    x[700] = bad;
+    assert.ok(KB.dropGarbage(x).every((v) => v === 0), 'kept ' + bad);
+  }
+  const loud = Float32Array.from({ length: 1024 }, (_, i) => 1.5 * Math.sin(i));
+  assert.deepEqual(KB.dropGarbage(loud.slice()), loud);
+
+  const a = new KB.Analyzer(config()), piece = () => Float32Array.from({ length: 1024 }, () => 0.001 * noise());
+  let top = 0;
+  for (let i = 0; i < 150; i++) {
+    const x = piece();
+    if (i === 50) x.fill(1e20, 300);
+    a.process(KB.dropGarbage(x), (bytes) => { for (const b of bytes) if (b > top) top = b; });
+  }
+  assert.ok(KB.toDb(top) < -50, 'reaches ' + KB.toDb(top) + ' dB');
+});

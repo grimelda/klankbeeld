@@ -5,7 +5,7 @@
  */
 export const NL = {
   // index.html
-  'Sound in and out': 'Geluid in en uit', 'Colours': 'Kleuren', 'Colours (C)': 'Kleuren (C)', 'Settings': 'Instellingen', 'Settings (M)': 'Instellingen (M)',
+  'Sound in and out': 'Geluid in en uit', 'Colours': 'Kleuren', 'Settings': 'Instellingen',
   'Spectrum and waterfall of the sound': 'Spectrum en waterval van het geluid',
   'Reset highest': 'Hoogste wissen',
   'Level range: drag, or use the arrow keys': 'Niveaubereik: sleep, of gebruik de pijltjestoetsen',
@@ -15,7 +15,7 @@ export const NL = {
   'Time on screen: drag, or use the arrow keys': 'Tijd in beeld: sleep, of gebruik de pijltjestoetsen',
   'Drag to stretch time. Double-click to reset': 'Sleep om de tijd te rekken. Dubbelklik om te herstellen',
   'Drag to resize the response graph': 'Sleep om de grafiek groter of kleiner te maken',
-  'Live': 'Live', 'Show only the waterfall': 'Toon alleen de waterval', 'Only the waterfall (H)': 'Alleen de waterval (H)',
+  'Live': 'Live', 'Show only the waterfall': 'Toon alleen de waterval', 
   'Peaks and troughs: tap to show or hide, hold for the list': 'Pieken en dalen: tik om te tonen of te verbergen, houd vast voor de lijst',
   'Drag to resize. Double-click to put it back': 'Sleep om de grootte te veranderen. Dubbelklik om het terug te zetten', 'Drag to resize the tuner': 'Sleep om het stemapparaat groter of kleiner te maken', 'Dial': 'Wijzer', 'Double-click for 440 Hz': 'Dubbelklik voor 440 Hz', 'Twelve notes': 'Twaalf noten', 'Close the tuner': 'Stemapparaat sluiten',
   'Play or sing a note': 'Speel of zing een noot', 'Open the tuner?': 'Stemapparaat openen?',
@@ -23,7 +23,7 @@ export const NL = {
   'Note names on the waterfall': 'Nootnamen op de waterval', 'No note names on the waterfall': 'Geen nootnamen op de waterval',
   'New version: tap to load': 'Nieuwe versie: tik om te laden', 'Version {0}': 'Versie {0}',
   'Save this sound': 'Dit geluid bewaren', 'Pinned sections': 'Vastgezette stukken', 'Play': 'Afspelen', 'Pause': 'Pauze', 'Position': 'Positie',
-  'Open': 'Open', 'Library': 'Archief', 'Record': 'Opnemen', 'Record (R)': 'Opnemen (R)', 'Freeze': 'Bevries', 'Graph': 'Grafiek', 'Close': 'Sluiten',
+  'Open': 'Open', 'Library': 'Archief', 'Record': 'Opnemen', 'Freeze': 'Bevries', 'Graph': 'Grafiek', 'Close': 'Sluiten',
 
   // main.js: listening and files
   'The microphone was disconnected': 'De microfoon is losgekoppeld',
@@ -69,7 +69,7 @@ export const NL = {
   ' or ': ' of ',
   'The browser reports no echo cancellation, noise reduction or automatic gain. The system or the microphone itself could still do something, which the check below can hear.': 'De browser meldt geen echo-onderdrukking, ruisonderdrukking of automatische versterking. Het systeem of de microfoon zelf kan nog wel iets doen; dat hoort de controle hieronder.',
   'There is no treble at all in this sound, which points to a call-quality connection.': 'Dit geluid heeft helemaal geen hoge tonen. Dat wijst op een verbinding met telefoonkwaliteit.',
-  'Test sounds': 'Testgeluiden', 'Test sounds (T)': 'Testgeluiden (T)', 'Volume': 'Volume', 'Pink': 'Roze', 'Brown': 'Bruin', 'White': 'Wit', 'Rain': 'Regen',
+  'Test sounds': 'Testgeluiden', 'Volume': 'Volume', 'Pink': 'Roze', 'Brown': 'Bruin', 'White': 'Wit', 'Rain': 'Regen',
   'Noise': 'Ruis', 'Sweep': 'Sweep', 'Sub': 'Sub', 'Low': 'Laag', 'Mid': 'Midden', 'High': 'Hoog', 'Full': 'Alles', 'Sweep from {0} to {1}': 'Sweep van {0} tot {1}',
   'Input gain': 'Ingangsversterking', 'Too loud for this input gain. Lower it in the settings.': 'Te hard voor deze ingangsversterking. Zet hem lager bij de instellingen.',
   'playing': 'speelt', 'silent': 'stil', 'filtered': 'gefilterd', 'unfiltered': 'ongefilterd', 'unknown': 'onbekend',
@@ -98,6 +98,32 @@ export const NL = {
   'None found yet. It takes about ten seconds of sound.': 'Nog geen gevonden. Er is ongeveer tien seconden geluid nodig.',
   'Tone': 'Toon', 'Peak': 'Piek', 'Trough': 'Dal', 'Peaks and troughs': 'Pieken en dalen', 'Peaks and troughs shown': 'Pieken en dalen zichtbaar', 'Peaks and troughs hidden': 'Pieken en dalen verborgen',
   'Steady tone at {0}, {1}': 'Vaste toon op {0}, {1}', 'Trough at {0}, {1}, Q {2}': 'Dal op {0}, {1}, Q {2}', 'Peak at {0}, {1}, Q {2}': 'Piek op {0}, {1}, Q {2}',
+
+  // main.js: what each icon is and does
+  'Then you can name it and save it.': 'Daarna kun je hem een naam geven en bewaren.',
+  'Records the sound with its waterfall. Press again to stop, and save it as MP3 or WAV.': 'Neemt het geluid op, met de waterval erbij. Druk nog eens om te stoppen, en bewaar het als MP3 of WAV.',
+  'Choose the microphone and the output, and check whether the sound is unfiltered.': 'Kies de microfoon en de uitgang, en controleer of het geluid ongefilterd is.',
+  'Noise and sweeps, to test a speaker, a microphone or a room.': 'Ruis en sweeps, om een luidspreker, microfoon of ruimte te testen.',
+  'Input, picture, labels, recording, language and analysis.': 'Ingang, beeld, labels, opname, taal en analyse.',
+  'Returns to the sound of this moment.': 'Gaat terug naar het geluid van dit moment.',
+  'Choose the colours of the waterfall.': 'Kies de kleuren van de waterval.',
+  'Then you can play, pin or save it.': 'Daarna kun je hem afspelen, vastzetten of bewaren.',
+  'Marks a stretch of sound from now on. Press again to end it, then play, pin or save it.': 'Markeert een stuk geluid vanaf nu. Druk nog eens om het te stoppen; daarna kun je het afspelen, vastzetten of bewaren.',
+  'Names the notes on the waterfall, and how far they are out of tune. Press to show or hide.': 'Noemt de noten op de waterval, en hoe ver ze ernaast zitten. Druk om te tonen of te verbergen.',
+  'Shows how far a note is out of tune. Each press goes on to the next: dial, twelve notes, off.': 'Toont hoe ver een noot ernaast zit. Elke druk gaat een stap verder: wijzer, twaalf noten, uit.',
+  'Marks steady tones, broad peaks and troughs. Press to show or hide, hold for the list.': 'Merkt vaste tonen, brede pieken en dalen. Druk om te tonen of te verbergen, houd vast voor de lijst.',
+  'Show everything': 'Toon alles',
+  'Brings back the graph, the axes and the buttons.': 'Haalt de grafiek, de assen en de knoppen terug.',
+  'Only the waterfall': 'Alleen de waterval',
+  'Hides everything else. The buttons come back when you move or tap.': 'Verbergt al het andere. De knoppen komen terug als je beweegt of tikt.',
+  'Opens a sound file, such as MP3, WAV, M4A, FLAC or OGG.': 'Opent een geluidsbestand, zoals MP3, WAV, M4A, FLAC of OGG.',
+  'Your recordings and bookmarks of this visit, to play, name and save.': 'Je opnames en bladwijzers van dit bezoek, om af te spelen, te benoemen en te bewaren.',
+  'Listens to the microphone.': 'Luistert naar de microfoon.',
+  'Holds the picture still, while listening goes on. Press again to go back to live.': 'Zet het beeld stil, terwijl het luisteren doorgaat. Druk nog eens om terug te gaan naar live.',
+  'Press to go back to live.': 'Druk om terug te gaan naar live.',
+  'Space': 'Spatie',
+  'The level of each frequency at this moment. Press to show or hide.': 'Het niveau van elke frequentie op dit moment. Druk om te tonen of te verbergen.',
+  'Press to switch between the dial and the twelve notes.': 'Druk om te wisselen tussen de wijzer en de twaalf noten.',
 
   // audio.js
   'The microphone only works on a secure (https) page.': 'De microfoon werkt alleen op een beveiligde pagina (https).',

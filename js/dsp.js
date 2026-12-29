@@ -188,6 +188,17 @@
     return { taps: TAPS, mid: mid, centre: 0.5 / total, side: side.map(function (v) { return v / total; }) };
   })();
 
+  /*
+   * While a microphone is switched, a browser can hand over a piece of memory that is no
+   * sound at all, with values up to billions of times full scale. One such piece would
+   * paint everything white for seconds. Real sound stays near 1, so a piece that goes far
+   * beyond (12 dB), or holds something that is no number, becomes silence.
+   */
+  KB.dropGarbage = function (x) {
+    for (let i = 0; i < x.length; i++) if (!(Math.abs(x[i]) <= 4)) return x.fill(0);
+    return x;
+  };
+
   class Halver {
     constructor() {
       this.size = 32;
