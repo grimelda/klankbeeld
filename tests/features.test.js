@@ -186,6 +186,15 @@ test('plain noise and a melody have no broad peaks or troughs', () => {
   assert.ok(strong(found).length <= 2, mark(found));
 });
 
+test('a narrow trough is found when the sound around it comes and goes', () => {
+  // As in a quiet room with some rustling: most moments hold nothing that high.
+  const notch = peaking(14870, -20, 12), loud = [0.02, 0.003, 0.03, 0.008];
+  const found = findShape(listen(20, (t) => notch((t % 2.5 < 0.8 ? loud[Math.floor(t / 2.5) % 4] : 5e-7) * noise())), []);
+  const x = strong(found).find((y) => y.kind === 'dip' && Math.abs(y.f / 14870 - 1) < 0.005);
+  assert.ok(x, 'missing in ' + mark(found));
+  assert.equal(strong(found)[0], x);
+});
+
 test('never more than eight peaks and troughs are shown, and three when none is clear', () => {
   const shown = (strong, weak) => {
     const s = Object.create(Steady.prototype);
