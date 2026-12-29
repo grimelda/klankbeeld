@@ -112,7 +112,7 @@ body.side .bar.short { padding: 0; } body.side .strip .label { height: 28px; } b
 #dock { flex: none; display: flex; align-items: center; justify-content: space-around; padding: 6px calc(8px + var(--right)) calc(6px + var(--bottom)) calc(8px + var(--left)); }
 #dock > * { max-width: 84px; } #dock { position: relative; }
 #dock #version { position: absolute; left: calc(10px + var(--left)); bottom: calc(4px + var(--bottom)); max-width: none; font-size: 10px; line-height: 14px; font-variant-numeric: tabular-nums; color: rgba(var(--ink), .42); } #dock #version.new { color: var(--accent); font-size: 11px; }
-.icon.label { flex: 1; height: 52px; flex-direction: column; }
+.icon.icon.label { display: flex; flex: 1; height: 52px; flex-direction: column; } /* before the labels of bookmarks, which stand upright on a wide screen */
 .icon.label span { font-size: 11px; margin-top: 3px; }
 .icon.on { color: var(--accent); }
 .icon:disabled, #record:disabled { opacity: .35; }
@@ -251,7 +251,7 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
 }
 @media (max-height: 460px) {
   #bar { height: calc(38px + var(--top)); } #dock { padding-top: 0; padding-bottom: var(--bottom); }
-  .icon.label { height: 44px; } .icon.label span { display: none; } #record { width: 44px; height: 44px; } #record i { width: 30px; height: 30px; }
+  .icon.icon.label { height: 44px; } .icon.label span { display: none; } #record { width: 44px; height: 44px; } #record i { width: 30px; height: 30px; }
   .strip { height: 60px; } body.side .strip { height: auto; }
 }
 @media (max-width: 759px) { body.docked.docked #toast { position: fixed; bottom: calc(52% + 10px); } }
@@ -262,7 +262,8 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
 .offer .cost { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--accent); }
 
 /*
- * The Pro looks: the same menus with a finer finish. The picture itself is left alone.
+ * The Pro looks: a finer finish for the menus, buttons and icons. What they do to the names
+ * on the picture is in js/dress.js; the picture itself is left alone.
  * Each look sets its colour (--shine), its edge (--trim), what is chosen (--fill, with
  * --on-fill on top) and the pattern of its panels (--weave), and then a few things of its own.
  */
@@ -281,7 +282,7 @@ body.pearl.light { --shine: #6a4f9e; --trim: linear-gradient(115deg, #d98bb2, #9
 /* The pattern lies over the panel and under what is on it. */
 .pro #sheet::before, .pro #popup::before, .pro #note::before { content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: 0; bottom: 0; border-radius: inherit; pointer-events: none; background: var(--weave); }
 .pro #sheet, .pro #popup, .pro #note { isolation: isolate; }
-.pro #sheet, .pro #popup, .pro #note { --accent: var(--shine); }
+body.pro { --accent: var(--shine); }
 .pro #sheet { border-bottom: 0; }
 .pro #sheet-head { position: relative; padding-top: 5px; padding-bottom: 4px; }
 .pro #sheet-head::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 0; height: 1px; background: var(--trim); opacity: .55; }
@@ -305,12 +306,29 @@ body.pearl.light { --shine: #6a4f9e; --trim: linear-gradient(115deg, #d98bb2, #9
 .pro #palette-chip { box-shadow: 0 0 0 1.5px var(--shine); }
 .pro .pots button[aria-pressed=true] i { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--shine); }
 .pro .swatches canvas { box-shadow: 0 0 0 1px var(--shine); }
+/* Around the picture: the edges of what floats on it, and the lines under and over it. */
+.pro #tuner { border: 1px solid transparent; background: linear-gradient(var(--paper), var(--paper)) padding-box, var(--trim) border-box; box-shadow: 0 8px 28px rgba(0,0,0,.4); }
+.pro #toast span, .pro #offer { border: 1px solid transparent; box-shadow: none; background: linear-gradient(var(--panel), var(--panel)) padding-box, var(--trim) border-box; }
+.pro #live { background: var(--fill); color: var(--on-fill); }
+.pro #corner .icon { border: 1px solid rgba(var(--ink), .1); }
+.pro #corner .icon.on { border-color: transparent; background: linear-gradient(var(--panel), var(--panel)) padding-box, var(--trim) border-box; }
+.pro #bar { position: relative; } .pro #bar::after, .pro #dock::before { content: ""; position: absolute; left: 0; right: 0; height: 1px; background: var(--trim); opacity: .5; pointer-events: none; }
+.pro #bar::after { bottom: 0; } .pro #dock::before { top: 0; }
+/* Icons: what can be switched shines when it is on, the rest always. */
+.brass { --stroke: url(#stroke-brass); } .brass.light { --stroke: url(#stroke-brass-light); } .pearl { --stroke: url(#stroke-pearl); } .pearl.light { --stroke: url(#stroke-pearl-light); } .tube { --stroke: var(--shine); }
+.pro :is(#menu, #open, #marks, #piece, #sounds) svg, .pro :is(#bar, #dock, #corner) .icon.on svg { stroke: var(--stroke); }
+.pro #notes.on svg ellipse { fill: var(--stroke); }
+
 /* Tube glow: headings like type on an amplifier, and whatever is on is lit from inside. */
 .tube #sheet h2 { font: 600 15px/1.4 ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace; letter-spacing: .08em; color: var(--shine); text-shadow: 0 0 14px rgba(255,130,50,.65); }
 .tube.light #sheet h2 { text-shadow: none; }
 .tube #sheet h3 { font-family: ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace; letter-spacing: .1em; }
 .tube #sheet-head::after { opacity: 1; background: linear-gradient(90deg, transparent, #ff8a3c 20%, #ffd9a0 50%, #ff8a3c 80%, transparent); box-shadow: 0 0 10px 1px rgba(255,120,40,.55); }
 .tube .tags button[aria-pressed=true], .tube .row input[type=checkbox]:checked, .tube #popup .save { box-shadow: 0 0 12px rgba(255,125,45,.5), inset 0 0 0 1px rgba(255,225,180,.55); }
+.tube :is(#bar, #dock, #corner) .icon.on svg { filter: drop-shadow(0 0 4px rgba(255,120,40,.85)); }
+.tube .icon.label span, .tube #route-text { font-family: ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace; } .tube .icon.label span { font-size: 10px; letter-spacing: .02em; } .tube #route-text { font-size: 11.5px; }
+.brass .icon.label span, .brass #route-text { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Noto Serif", Georgia, serif; } .brass .icon.label span { font-size: 12px; } .brass #route-text { font-size: 13px; }
+.pearl .icon.label span { font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", Nunito, system-ui, sans-serif; font-weight: 600; } body.pearl #corner .icon { border-radius: 22px; } .pearl #tuner { border-radius: 24px; }
 .tube #record { box-shadow: 0 0 16px rgba(255,115,40,.45); }
 /* Pearl: rounder, with the colours of the inside of a shell. */
 .pearl #sheet h2 { font: 600 18px/1.3 ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", Nunito, system-ui, sans-serif; color: transparent; background: var(--trim); -webkit-background-clip: text; background-clip: text; }

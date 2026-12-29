@@ -1,7 +1,7 @@
 /*
  * Which edition this is. Klankbeeld is the page itself and the app from GitHub or F-Droid.
  * In Soundfall, the app from Google Play, Android offers a shop that sells the Pro looks one
- * by one: see android/src/soundfall. A look is only a finer finish, drawn in css/app.css;
+ * by one: see android/src/soundfall. A look is only a finer finish, see css/app.css and js/dress.js;
  * every edition can do the same.
  */
 import { settings, find } from './settings.js';
@@ -15,9 +15,12 @@ export const look = () => (owns(settings.look) ? settings.look : 'off');
 export const price = (id) => shop.price(id);
 export const buy = (id) => shop.buy(id);
 
-// Dresses the menus. With an id they try that look on, whether it was bought or not.
+let on = 'off';
+export const worn = () => on;
+
+// Dresses the app. With an id it tries that look on, whether it was bought or not.
 export function applyLook(id) {
-  const now = id || look();
+  const now = on = id || look();
   document.body.classList.toggle('pro', now !== 'off');
   LOOKS.forEach((l) => document.body.classList.toggle(l[0], l[0] === now));
 }

@@ -14,8 +14,8 @@ side by side:
 | Libraries | None | Google Play Billing |
 | Internet | No permission | Only for the purchase; the page itself stays offline |
 
-A Pro look (Brass, Tube glow or Pearl) is only a finer finish of the menus, at the end of
-`css/app.css`, never a feature.
+A Pro look (Brass, Tube glow or Pearl) is only a finer finish, never a feature: see
+the end of `css/app.css`, and `js/dress.js` for the names on the picture.
 What differs is in `src/klankbeeld` and `src/soundfall`; the page itself notices the shop
 that Soundfall adds (`js/edition.js`). Google Play does not allow links that lead to another
 way to pay, so keep Ko-fi out of Soundfall.

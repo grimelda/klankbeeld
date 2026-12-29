@@ -231,7 +231,7 @@ export function settingsSheet(info, focusId, actions) {
     updates.push(() => {
       const bought = LOOKS.filter((l) => owns(l[0])).length;
       offer.hidden = bought === LOOKS.length;
-      note.textContent = bought ? t('Thank you for your support.') : t('Finer finishes for the menus; everything else is the same. Buying one encourages active development. Feature ideas and feedback are welcome on GitHub!');
+      note.textContent = bought ? t('Thank you for your support.') : t('Finer finishes for the app; everything else is the same. Buying one encourages active development. Feature ideas and feedback are welcome on GitHub!');
     });
   } else {
     body.appendChild(el('p', { class: 'intro' }, [t('Klankbeeld (Dutch: “sound image”) is a project by'), ' ', link('https://sillysystems.org', 'Silly Sound Systems'), '. ',

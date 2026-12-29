@@ -10,6 +10,7 @@ import { t } from './i18n.js';
 import { settings as S } from './settings.js';
 import { colourAt, pitchColour, css, tone } from './palettes.js';
 import { formatHz } from './stage.js';
+import { inkOf } from './dress.js';
 import { Scope } from './scope.js';
 import { Chroma, FOLDED, findNotes, withVoice, NoteKeeper } from './chroma.js';
 
@@ -105,14 +106,18 @@ export class Tuner {
     if (S.tunerView === 'notes') this.drawNotes(ctx, now, sound); else this.drawDial(ctx, now, dt, sound);
   }
 
-  text(s, x, y, size, weight, colour, align) {
-    const ctx = this.ctx;
-    ctx.font = weight + ' ' + size + 'px ' + FONT;
+  // own: a letter of a note, which a Pro look has its own shape and colour for.
+  text(s, x, y, size, weight, colour, align, own) {
+    const ctx = this.ctx, dress = own && this.stage.dress;
+    ctx.font = dress ? this.stage.face(weight, size) : weight + ' ' + size + 'px ' + FONT;
     ctx.textAlign = align || 'left';
     ctx.textBaseline = 'middle';
     if (this.halo) { ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = this.stage.halo; ctx.strokeText(s, x, y); }
-    ctx.fillStyle = colour;
+    // Green, for in tune, goes before the colour of the look.
+    ctx.fillStyle = dress && colour ? colour : dress ? inkOf(ctx, dress, y, size * 0.8) : colour || this.ink(0.95);
+    if (dress && dress.glow) { ctx.shadowColor = colour || `rgba(${dress.glow},0.8)`; ctx.shadowBlur = Math.min(40, size * 0.35) * this.d; }
     ctx.fillText(s, x, y);
+    ctx.shadowBlur = 0;
     return ctx.measureText(s).width;
   }
   // Cents, which hang on their sign: it stays where it is, and so does each digit.
@@ -181,15 +186,15 @@ export class Tuner {
     ctx.globalAlpha = a;
     const tip = at(this.angle, r + 3), foot = q - r * 0.055, side = Math.max(2.5, r * 0.017) / foot, b0 = at(this.angle - side, foot), b1 = at(this.angle + side, foot);
     ctx.beginPath(); ctx.moveTo(...tip); ctx.lineTo(...b0); ctx.lineTo(...b1); ctx.closePath();
-    ctx.fillStyle = ctx.strokeStyle = tuned ? `rgb(${this.green})` : this.ink(1); ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.fill(); ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle = tuned ? `rgb(${this.green})` : this.stage.dress ? `rgb(${this.stage.dress.line})` : this.ink(1); ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.fill(); ctx.stroke();
 
     // The note, with the octave low beside it, and what to do.
-    const size = Math.min(170, r * 0.4), y = cy - r * 0.43, main = tuned ? `rgb(${this.green})` : this.ink(0.95);
+    const size = Math.min(170, r * 0.4), y = cy - r * 0.43, main = tuned ? `rgb(${this.green})` : '';
     // Each part has its own place, so nothing moves when another part gets wider.
-    ctx.font = '600 ' + size + 'px ' + FONT;
+    ctx.font = this.stage.face(600, size);
     const edge = cx + ctx.measureText('G').width / 2 + size * 0.05;
-    this.text(note.letter[0], cx, y, size, 600, main, 'center');
-    if (note.letter[1]) this.text(note.letter[1], edge, y - size * 0.24, size * 0.5, 600, main);
+    this.text(note.letter[0], cx, y, size, 600, main, 'center', true);
+    if (note.letter[1]) this.text(note.letter[1], edge, y - size * 0.24, size * 0.5, 600, main, 'left', true);
     this.text(String(note.octave), edge, y + size * 0.3, size * 0.36, 500, this.ink(0.7));
     const line = Math.max(16, Math.min(38, r * 0.15)), y1 = y + size * 0.5 + line * 0.72;
     this.value(this.shown, cx + line * 0.3, y1, line, this.shade(tuned ? 0 : this.shown, 1));
@@ -393,9 +398,9 @@ export class Tuner {
     for (let k = 0; k < 12; k++) {
       const o = lanes[k], c = across(k, 0), fade = !o ? 0 : o.now ? 1 : Math.max(0, 0.6 * (1 - o.age / 3)), on = o && o.now;
       const letter = KB.note(S.a4 * Math.pow(2, (k - 9) / 12), S.a4).letter, weight = on ? 700 : 500;
-      ctx.font = weight + ' ' + size + 'px ' + FONT;
+      ctx.font = this.stage.face(weight, size);
       const w = ctx.measureText(letter).width, x = lying ? SIDE : c - w / 2 - (o && fade > 0 ? size * 0.18 : 0), y = lying ? wide - c : top + size * 0.5;
-      this.text(letter, x, y, size, weight, on ? this.ink(1) : this.ink(0.42 + 0.3 * fade));
+      this.text(letter, x, y, size, weight, on ? this.stage.dress ? '' : this.ink(1) : this.ink(0.42 + 0.3 * fade), 'left', on);
       if (!o || fade <= 0) continue;
       ctx.globalAlpha = fade;
       this.text(String(o.octave), x + w + 1, y + size * 0.28, size * 0.66, 500, this.ink(0.75));

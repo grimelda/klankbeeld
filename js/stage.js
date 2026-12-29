@@ -13,6 +13,7 @@ import { settings as S, change } from './settings.js';
 import { getPalette, colourAt, pitchColour, css, makeLut, hueOf, LUT_SIZE } from './palettes.js';
 import { Take } from './take.js';
 import { Waterfall, Response, Held, curve, freqAt, xAt } from './render.js';
+import { dressFor, inkOf, entrance, ENTRANCE } from './dress.js';
 import { longAverage, asPower, LineFinder, findShape, Steady } from './features.js';
 
 const KB = self.KB;
@@ -28,6 +29,7 @@ const ROOM = 6, WIDE = 26;        // pixels that a note name keeps free around i
 const AGAIN = 130;                // pixels before the same name comes back
 const CORNER = { w: 288, h: 52 }; // the buttons at the bottom right of a wide screen
 const FONT = '-apple-system, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif';
+const still = self.matchMedia ? self.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 
 // The middle and width of the colour curve in dB. Live sound uses a fixed one, so
 // that colours never jump; a file is looked at once and gets its own.
@@ -287,6 +289,7 @@ export class Stage {
     if (this.drag) this.drag();
     take.ranges.forEach((r) => { if (r.open) r.t1 = Math.max(r.t0, this.live ? take.end : this.t); });
     this.dt = dt;
+    this.dress = dressFor(this.palette.light);
     this.points = [];
     this.steady.fade(dt);
 
@@ -317,6 +320,17 @@ export class Stage {
     this.drawCursor(ctx);
   }
 
+  // The letters of notes, chords and tempo, which a Pro look has its own for.
+  face(weight, size) { return weight + ' ' + size + 'px ' + (this.dress ? this.dress.font : FONT); }
+
+  song(ctx, s, x, y, alpha, size) {
+    ctx.font = this.face(600, size);
+    ctx.lineJoin = 'round'; ctx.lineWidth = 2.5; ctx.strokeStyle = this.halo;
+    ctx.globalAlpha = Math.min(1, alpha * 3); ctx.strokeText(s, x, y);
+    ctx.globalAlpha = alpha; ctx.fillStyle = this.dress ? inkOf(ctx, this.dress, y, size) : `rgb(${this.ink})`; ctx.fillText(s, x, y);
+    ctx.globalAlpha = 1;
+  }
+
   text(ctx, s, x, y, alpha, weight, size, colour) {
     ctx.font = (weight || 500) + ' ' + (size || 11) + 'px ' + FONT;
     ctx.lineJoin = 'round';
@@ -332,13 +346,15 @@ export class Stage {
   /*
    * A note as musicians write it: bold letter, small octave below, cents above
    * in the colour for sharp or flat. Returns the width; with alpha 0 it only measures.
+   * glow is how brightly a dressed letter shines, from 0 to 1.
    */
-  noteText(ctx, note, x, y, alpha, size, over) {
+  noteText(ctx, note, x, y, alpha, size, over, glow) {
     const mark = centsMark(note.cents), small = Math.round(size * 0.72);
-    const part = (s, weight, px, at, dy, colour) => {
-      ctx.font = weight + ' ' + px + 'px ' + FONT;
+    const dress = this.dress, part = (s, weight, px, at, dy, colour, own) => {
+      ctx.font = own ? this.face(weight, px) : weight + ' ' + px + 'px ' + FONT;
       const w = ctx.measureText(s).width;
       if (alpha > 0) {
+        if (own && dress && dress.glow && over) { ctx.lineJoin = 'round'; ctx.lineWidth = 9 + 6 * (glow || 0); ctx.strokeStyle = `rgba(${dress.glow},${0.2 + 0.4 * (glow || 0)})`; ctx.strokeText(s, at, y + dy); }
         ctx.lineJoin = 'round'; ctx.lineWidth = over ? 3.5 : 2; ctx.strokeStyle = this.halo; ctx.strokeText(s, at, y + dy);
         ctx.fillStyle = colour;
         ctx.fillText(s, at, y + dy);
@@ -348,7 +364,7 @@ export class Stage {
     ctx.save();
     ctx.globalAlpha = alpha * 0.85; // the sound stays in sight behind it
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    const ink = `rgb(${this.ink})`, letter = part(note.letter, 600, size, x, 0, ink) + 0.5;
+    const ink = dress && alpha > 0 ? inkOf(ctx, dress, y, size) : `rgb(${this.ink})`, letter = part(note.letter, 600, size, x, 0, ink, true) + 0.5;
     const octave = part(String(note.octave), 400, small, x + letter, size * 0.32, ink);
     const cents = mark ? part(mark, 600, small, x + letter + 1, -size * 0.38, this.centsColour(note.cents)) : 0;
     ctx.restore();
@@ -802,7 +818,7 @@ export class Stage {
       list.forEach((x, i) => {
         const end = x.end;
         if (!x.value || end < from) return;
-        ctx.font = '600 13px ' + FONT;
+        ctx.font = this.face(600, 13);
         const w = ctx.measureText(x.value).width, long = side ? w : 14, v = this.yOf(x.t), next = i + 1 < list.length ? this.yOf(end) : this.wfTop;
         // It reads from where it begins, and stays in sight as long as it sounds.
         const at = Math.max(next + long + 5, Math.min(v - 4, this.H - 6 - (side ? 0 : this.covered)));
@@ -813,7 +829,7 @@ export class Stage {
         const p = this.spot(side ? CORNER.h + 12 : 40, side ? at : at - 7);
         this.flat(ctx);
         ctx.textAlign = side ? 'right' : 'left';
-        this.text(ctx, x.value, p.x, p.y, a, 600, 13);
+        this.song(ctx, x.value, p.x, p.y, a, 13);
         this.names.push(side ? [p.x - w, p.y - 9, p.x, p.y + 9] : [p.x, p.y - 9, p.x + w, p.y + 9]);
         this.turned(ctx);
       });
@@ -823,7 +839,7 @@ export class Stage {
       const p = side ? this.spot(this.W - 14, this.wfTop + 8) : this.spot(this.W - 8, this.wfTop + 14);
       this.flat(ctx);
       ctx.textAlign = side ? 'left' : 'right';
-      this.text(ctx, bpm + ' BPM', p.x, p.y, a, 600, 12);
+      this.song(ctx, bpm + ' BPM', p.x, p.y, a, 12);
       this.turned(ctx);
     }
   }
@@ -868,11 +884,25 @@ export class Stage {
       const box = free[0];
       box.note = m; box.y = y;
       boxes.push(box);
-      if (!m.shown) m.shown = this.shown = (this.shown || 0) + 1;
+      if (!m.shown) {
+        m.shown = this.shown = (this.shown || 0) + 1;
+        if (m.born === undefined) m.born = this.live && this.t - m.t < 1 && !still.matches ? performance.now() : 0;
+      }
       this.flat(ctx);
-      this.noteText(ctx, n, box[0] + room, box[1] + 9 + room, Math.min(1, S.strength * (m.n === 1 ? 1.4 : 0.9)), 13, true);
+      this.enter(ctx, m, n, box[0] + room, box[1] + 9 + room, w, Math.min(1, S.strength * (m.n === 1 ? 1.4 : 0.9)), 13);
       this.turned(ctx);
     });
+  }
+
+  // A name on the waterfall. In a Pro look it makes an entrance when the note is recognised.
+  enter(ctx, m, note, x, y, w, alpha, size) {
+    const k = this.dress && m.born ? (performance.now() - m.born) / ENTRANCE : 1;
+    if (k >= 1) { this.noteText(ctx, note, x, y, alpha, size, true); return; }
+    const mid = x + w / 2, by = entrance(ctx, this.dress, mid, y, w, Math.max(0, k));
+    ctx.save();
+    ctx.translate(mid, y); ctx.scale(by.size, by.size); ctx.translate(-mid, -y);
+    this.noteText(ctx, note, x, y, Math.min(1, alpha + (1 - alpha) * (1 - k)), size, true, by.glow);
+    ctx.restore();
   }
 
   // At the front of the waterfall, beside its line.
