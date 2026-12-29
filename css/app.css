@@ -67,8 +67,8 @@ body:not(.clean) #take { display: none; } #take { flex-direction: column; } #tak
 .tones { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } .tones td, .tones th { text-align: left; padding: 3px 8px 3px 0; font-weight: 500; font-size: 13px; } .tones th { opacity: .6; font-size: 12px; }
 .tools { position: absolute; z-index: 3; display: flex; background: var(--panel); border-radius: 22px; padding: 0 6px; box-shadow: inset 0 0 0 1px rgba(var(--ink), .16); }
 .tools button { height: 36px; padding: 0 11px; font-size: 13px; font-weight: 500; }
-#noise { top: calc(46px + var(--top)); right: calc(8px + var(--right)); align-items: center; flex-wrap: wrap; max-width: calc(100% - 16px); border-radius: 16px; } #noise button { height: 28px; margin: 5px 2px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(var(--ink), .24); } #noise button[aria-pressed=true] { color: var(--paper); background: var(--accent); box-shadow: none; }
-#noise input { width: 96px; margin: 0 8px; }
+#noise { top: calc(46px + var(--top)); right: calc(8px + var(--right)); align-items: center; flex-wrap: wrap; max-width: min(344px, calc(100% - 16px)); border-radius: 16px; } #noise button { height: 28px; padding: 0 9px; margin: 5px 2px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(var(--ink), .24); } #noise button[aria-pressed=true] { color: var(--paper); background: var(--accent); box-shadow: none; }
+#noise div { display: flex; align-items: center; } #noise span { width: 46px; padding-left: 6px; font-size: 12px; opacity: .6; } #noise input { flex: 1; min-width: 96px; margin: 6px 8px; }
 #live { display: flex; align-items: center; gap: 4px; } #live[hidden] { display: none; } #live svg { width: 16px; height: 16px; } body:not(.side) #live svg { transform: rotate(90deg); }
 #toast { position: absolute; z-index: 2; left: 16px; right: 16px; bottom: 104px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .25s; }
 #toast span { display: inline-block; max-width: 420px; padding: 9px 16px; border-radius: 18px; background: var(--panel); box-shadow: inset 0 0 0 1px rgba(var(--ink), .14); font-size: 13.5px; }

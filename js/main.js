@@ -6,7 +6,7 @@ import { getPalette, colourAt, css, wheelOf, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
 import { Stage, PIN_COLOURS, centsMark, formatHz, formatDb, formatTime, loudness } from './stage.js';
 import { paintBlock } from './render.js';
-import { SOUNDS } from './sounds.js';
+import { SOUNDS, SWEEPS } from './sounds.js';
 import { Microphone, Player, TestSound, inputGain, setInputGain, audioContext, currentContext, bufferFrom, cleanName, kindOf, decode, devices, canChooseOutput, setOutput, playCheckTone, judgeCheck, CHECK, tip } from './audio.js';
 import { save, download, readNotes, fitLook, fileName, clean, LABELS } from './files.js';
 import { Tuner } from './tuner.js';
@@ -889,7 +889,7 @@ function inputState() {
 }
 
 function updateRoute() {
-  const dot = $('route-dot'), i = inputState(), playing = testSound.kind ? soundName(testSound.kind).toLowerCase() : player.what ? t('playing') : t('silent');
+  const dot = $('route-dot'), i = inputState(), playing = testSound.kind ? (SWEEPS[testSound.kind] ? t('Sweep') + ' ' : '').toLowerCase() + soundName(testSound.kind).toLowerCase() : player.what ? t('playing') : t('silent');
   dot.className = '';
   let text = t('Not listening');
   if (file) text = t('In: {0}', file.name);
@@ -936,8 +936,8 @@ async function routeSheet(over) {
     body.appendChild(el('p', {}, [i.why]));
     if (i.kind === 'bluetooth' || i.state !== 'unfiltered') body.appendChild(el('p', {}, [t('Tip: {0}', tip(i.kind))]));
     body.appendChild(el('h3', {}, [t('Is my sound unfiltered?')]));
-    const out = el('p', {}, [t('Plays two tones and listens for changes. Use the speaker, in a quiet room.')]);
-    const go = el('button', { type: 'button', disabled: !!recording, onclick: () => runCheck(go, out) }, [t('Start the 10-second check')]);
+    const out = el('p', {}, [checkText()]);
+    const go = el('button', { type: 'button', disabled: !!recording, onclick: () => runCheck(go, out) }, [t('Start the check, with a beep')]);
     body.appendChild(out);
     body.appendChild(el('div', { class: 'choices' }, [go]));
   }
@@ -953,15 +953,29 @@ async function routeSheet(over) {
   (over ? openOver : openSheet)(t('Sound in and out'), body);
 }
 
+const checkText = () => t('This beeps for about {0} seconds: a loud tone and a soft one, to hear what the microphone makes of them. Use the speaker, in a quiet room. A second click stops it.', Math.round(CHECK.loud + CHECK.soft));
+let checking = null, silentFrom = 0; // the check that is beeping now, and when the last sound stopped
 async function runCheck(button, out) {
+  if (checking && checking.button === button) { checking = null; return; }
   if (!liveTake || !mic.stream) return;
+  const turn = checking = { button: button };
+  if (player.what || testSound.kind) silentFrom = performance.now();
   player.stop();
-  button.disabled = true;
-  button.textContent = t('Listening…');
-  const take = liveTake, t0 = take.end;
   testSound.stop();
-  await playCheckTone();
-  await new Promise((r) => setTimeout(r, 400));
+  button.textContent = t('Stop the beep');
+  // The tone is compared with the second before it, which has to be quiet.
+  await new Promise((r) => setTimeout(r, Math.max(0, silentFrom + 1500 - performance.now())));
+  const take = liveTake, t0 = take.end;
+  // Closing the sheet stops it too.
+  const heard = await playCheckTone(() => checking === turn && button.isConnected && !!mic.stream);
+  silentFrom = performance.now();
+  if (heard) await new Promise((r) => setTimeout(r, 400));
+  if (!heard || checking !== turn) {
+    if (checking === turn) checking = null;
+    if (!checking) { button.textContent = t('Start the check, with a beep'); out.textContent = checkText(); }
+    return;
+  }
+  checking = null;
   // The highest tone level near the check frequency, averaged over a stretch.
   verdict = judgeCheck((a, b) => {
     let sum = 0, n = 0;
@@ -977,7 +991,6 @@ async function runCheck(button, out) {
   });
   updateRoute();
   out.textContent = verdict.text + (verdict.result === 'filtered' ? ' ' + tip(mic.info() ? mic.info().kind : '') : '');
-  button.disabled = false;
   button.textContent = t('Check again');
 }
 
@@ -1259,7 +1272,7 @@ $('sounds').addEventListener('click', toggleSounds);
 
 /* ---------- Test sounds ---------- */
 
-const soundName = (kind) => ({ pink: t('Pink'), brown: t('Brown'), white: t('White'), rain: t('Rain') })[kind];
+const soundName = (kind) => ({ pink: t('Pink'), brown: t('Brown'), white: t('White'), rain: t('Rain'), sub: t('Sub'), low: t('Low'), mid: t('Mid'), high: t('High'), full: t('Full') })[kind];
 function drawSounds() {
   const box = $('noise');
   $('sounds').classList.toggle('on', !!testSound.kind);
@@ -1269,7 +1282,12 @@ function drawSounds() {
 function toggleSounds() {
   const box = $('noise');
   if (!box.firstChild) {
-    SOUNDS.forEach((kind) => box.appendChild(el('button', { type: 'button', value: kind, onclick: () => { if (testSound.kind === kind) testSound.stop(); else { player.stop(); testSound.play(kind); } } }, [soundName(kind)])));
+    const button = (kind) => {
+      const s = SWEEPS[kind], range = s && t('Sweep from {0} to {1}', s[0] + ' Hz', s[1] + ' Hz');
+      return el('button', { type: 'button', value: kind, title: range || '', onclick: () => { if (testSound.kind === kind) testSound.stop(); else { player.stop(); testSound.play(kind); if (range) toast(range); } } }, [soundName(kind)]);
+    };
+    box.appendChild(el('div', {}, [el('span', {}, [t('Noise')])].concat(SOUNDS.map(button))));
+    box.appendChild(el('div', {}, [el('span', {}, [t('Sweep')])].concat(Object.keys(SWEEPS).map(button))));
     box.appendChild(el('input', { type: 'range', min: '0', max: '1', step: '0.01', value: String(testSound.volume), 'aria-label': t('Volume'), title: t('Volume'), oninput: (e) => testSound.setVolume(+e.target.value) }));
   }
   box.hidden = !box.hidden;
