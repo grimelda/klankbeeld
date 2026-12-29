@@ -127,8 +127,8 @@ export const NL = {
   'Enjoying it? Buy us': 'Blij mee? Trakteer ons op', 'a coffee': 'een koffie', ', or contribute': ', of werk mee', 'via GitHub': 'via GitHub',
   'Pro look': 'Pro-uiterlijk', 
   '{0} is called {1} in Dutch, which means “sound image”.': '{1} heet in andere talen {0}.', 'See how it is made on GitHub.': 'Bekijk op GitHub hoe het is gemaakt.',
-  'Upgrade to Pro': 'Upgrade naar Pro', 'This is Pro. Thank you for your support.': 'Dit is Pro. Bedankt voor je steun.',
-  'A finer finish for the menus; everything else is the same. Buying it encourages active development. Feature ideas and feedback are welcome on GitHub!': 'Een fijnere afwerking van de menu’s; verder is alles hetzelfde. Met je aankoop moedig je actieve ontwikkeling aan. Ideeën en feedback zijn welkom op GitHub!',
+  'Unlock a Pro look': 'Ontgrendel een Pro-uiterlijk', 'Thank you for your support.': 'Bedankt voor je steun.',
+  'Finer finishes for the menus; everything else is the same. Buying one encourages active development. Feature ideas and feedback are welcome on GitHub!': 'Fijnere afwerkingen voor de menu’s; verder is alles hetzelfde. Met je aankoop moedig je actieve ontwikkeling aan. Ideeën en feedback zijn welkom op GitHub!',
   'Picture': 'Beeld', 'Labels': 'Labels', 'Analysis': 'Analyse', 'Language': 'Taal', 'Automatic': 'Automatisch', 
   'Brightness': 'Helderheid', 
   'Contrast': 'Contrast', 
@@ -179,7 +179,8 @@ export const NL = {
   // ui.js: the note with the Pro look
   'Thank you for supporting the development of silly sound systems :)': 'Bedankt dat je de ontwikkeling van silly sound systems steunt :)',
   'Looking good :) Please consider supporting the development of Klankbeeld.': 'Staat goed :) Overweeg om de ontwikkeling van Klankbeeld te steunen.',
-  'Please consider upgrading. You support the development, and unlock a simple visual upgrade :)': 'Overweeg een upgrade. Je steunt de ontwikkeling, en krijgt er een simpele visuele upgrade voor :)',
+  'Please consider unlocking {0}. You support the development, and get a simple visual upgrade :)': 'Overweeg om {0} te ontgrendelen. Je steunt de ontwikkeling, en krijgt er een simpele visuele upgrade voor :)',
+  'Unlock {0}': 'Ontgrendel {0}', 'Standard': 'Standaard', 'Brass': 'Messing', 'Tube glow': 'Buizengloed', 'Pearl': 'Parelmoer',
   'Buy us a coffee': 'Trakteer ons op een koffie', 'Contribute on GitHub': 'Werk mee op GitHub', 'Close': 'Sluit',
   // main.js: labels of bookmarks and pins
   'Bookmark': 'Bladwijzer', 'Rename': 'Hernoemen', '{0} is running. Press and hold again to end it.': '{0} loopt. Houd nog eens ingedrukt om hem te stoppen.', '{0} is in the Library': '{0} staat in het Archief',

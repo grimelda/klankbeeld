@@ -1,16 +1,32 @@
 /*
  * Which edition this is. Klankbeeld is the page itself and the app from GitHub or F-Droid.
- * In Soundfall, the app from Google Play, Android offers a shop to upgrade to Pro:
- * see android/src/soundfall. Pro is only a finer finish; every edition can do the same.
+ * In Soundfall, the app from Google Play, Android offers a shop that sells the Pro looks one
+ * by one: see android/src/soundfall. A look is only a finer finish, drawn in css/app.css;
+ * every edition can do the same.
  */
-import { settings } from './settings.js';
+import { settings, find } from './settings.js';
 
 const shop = self.AndroidShop;
+export const LOOKS = find('look').options.filter((o) => o[0] !== 'off');
 
-// Whether the Pro look can be switched on: always, except in Soundfall before it is bought.
-export const ownsPro = () => !shop || shop.isPro();
-export const isPro = () => ownsPro() && settings.pro;
-export const price = () => shop.price();
-export const upgrade = () => shop.buy();
+const owned = () => (shop ? shop.owned().split(',') : LOOKS.map((l) => l[0]));
+export const owns = (id) => id === 'off' || owned().indexOf(id) >= 0;
+export const look = () => (owns(settings.look) ? settings.look : 'off');
+export const price = (id) => shop.price(id);
+export const buy = (id) => shop.buy(id);
 
-export function applyEdition() { document.body.classList.toggle('pro', isPro()); }
+// Dresses the menus. With an id they try that look on, whether it was bought or not.
+export function applyLook(id) {
+  const now = id || look();
+  document.body.classList.toggle('pro', now !== 'off');
+  LOOKS.forEach((l) => document.body.classList.toggle(l[0], l[0] === now));
+}
+
+let known = LOOKS.filter((l) => owns(l[0]));
+// The look that was bought since the last time, if any.
+export function justBought() {
+  const before = known;
+  known = LOOKS.filter((l) => owns(l[0]));
+  const added = known.filter((l) => before.indexOf(l) < 0);
+  return added.length ? added[added.length - 1][0] : null;
+}

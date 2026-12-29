@@ -9,12 +9,13 @@ side by side:
 | For | GitHub and F-Droid | Google Play |
 | App id | `io.github.grimelda.klankbeeld` | `io.github.grimelda.soundfall` |
 | Name | Klankbeeld | Soundfall, and Klankbeeld in Dutch (`res/values-nl/strings.xml`) |
-| Pro look | A switch in the settings | A one-time purchase, then a switch |
+| Pro looks | A choice in the settings | Each a one-time purchase |
 | Settings mention | Ko-fi and GitHub | The Dutch name, GitHub and the upgrade |
 | Libraries | None | Google Play Billing |
 | Internet | No permission | Only for the purchase; the page itself stays offline |
 
-Pro is only a finer finish of the menus (`body.pro` in `css/app.css`), never a feature.
+A Pro look (Brass, Tube glow or Pearl) is only a finer finish of the menus, at the end of
+`css/app.css`, never a feature.
 What differs is in `src/klankbeeld` and `src/soundfall`; the page itself notices the shop
 that Soundfall adds (`js/edition.js`). Google Play does not allow links that lead to another
 way to pay, so keep Ko-fi out of Soundfall.
@@ -36,9 +37,9 @@ goes up by itself. Open the file on a phone to install it over the previous one.
 
 Soundfall is on the page of each run under
 [Actions](https://github.com/grimelda/klankbeeld/actions/workflows/android.yml), as an `.aab`
-for the Play Console and an `.apk` to try. For the upgrade to work, make a one-time product
-with the id `pro` in the Play Console and give it a price; until then, and outside Google
-Play, the button says that Google Play cannot be reached.
+for the Play Console and an `.apk` to try. For the Pro looks to be for sale, make three
+one-time products in the Play Console, `look_brass`, `look_tube` and `look_pearl`, and give each
+a price. Until then, and outside Google Play, the buttons say that Google Play cannot be reached.
 
 `fastlane/metadata` in the folder above holds the texts and pictures for F-Droid.
 

@@ -1,6 +1,6 @@
 /* Klankbeeld: ties the microphone, the analysis, the picture and the files together. */
 import { t, setLanguage, translatePage } from './i18n.js';
-import { applyEdition } from './edition.js';
+import { applyLook, justBought } from './edition.js';
 import { VERSION, settings as S, change, onChange, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS } from './settings.js';
 import { getPalette, colourAt, css, wheelOf, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
@@ -209,7 +209,7 @@ onChange((ids) => {
   const has = (id) => ids.indexOf(id) >= 0;
   if (has('language')) applyLanguage();
   if (has('palette')) applyPalette();
-  if (has('pro')) applyEdition();
+  if (has('look')) applyLook();
   if (has('awake')) keepAwake();
   if (has('clean')) document.body.classList.toggle('clean', S.clean);
   if (has('graph') || has('graphSize') || has('clean')) stage.layout();
@@ -1562,8 +1562,13 @@ if (window.ResizeObserver) new ResizeObserver(() => stage.resize()).observe($('s
 window.addEventListener('resize', () => stage.resize());
 document.documentElement.lang = setLanguage(S.language);
 translatePage(document);
-applyEdition();
-window.addEventListener('shop', applyEdition); // Pro was bought, or returned
+applyLook();
+// A look was bought, or returned.
+window.addEventListener('shop', () => {
+  const id = justBought();
+  if (id) { change({ look: id }); toast(t('Thank you for supporting the development of silly sound systems :)'), 5000); }
+  applyLook();
+});
 applyPalette();
 openView();
 nameView();
