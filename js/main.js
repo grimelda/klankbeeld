@@ -697,6 +697,7 @@ function makeBar(r) {
   const bar = makeLabel(item, [play, pinned, act('save', t('Save'), (i) => { keep(i); savePopup(i); })], iconButton('close', t('Remove'), () => stage.dropRange(r)),
     () => { stage.selection = r; return !r.open && !bar.box.classList.contains('short'); });
   bar.play = play; bar.pin = pinned;
+  pinned.classList.add('pinning'); // pins are not in sight in fullscreen
   bar.box.firstChild.appendChild(stop);
   $('bars').appendChild(bar.box);
   return bar;
@@ -704,12 +705,12 @@ function makeBar(r) {
 // The bars roll along with the picture. Where a bookmark is too short for its buttons, only
 // its number is there, until it is picked.
 function placeBars() {
-  const list = S.clean ? [] : stage.bars, seen = new Set(list.map((b) => b.r));
+  const list = stage.bars, seen = new Set(list.map((b) => b.r));
   bars.forEach((bar, r) => { if (!seen.has(r)) { bar.box.remove(); bars.delete(r); } });
   list.forEach((b) => {
     const r = b.r;
     if (!bars.has(r)) bars.set(r, makeBar(r));
-    const bar = bars.get(r), name = r.item ? nameOf(r.item) : '#' + r.n + ' ' + t('Bookmark'), short = !b.on && b.size < (stage.side ? 130 : 36), pinned = r.item && pinOf(r.item);
+    const bar = bars.get(r), name = r.item ? nameOf(r.item) : '#' + r.n + ' ' + t('Bookmark'), short = !b.on && (S.clean || b.size < (stage.side ? 130 : 36)), pinned = r.item && pinOf(r.item);
     const text = short ? '#' + r.n : name, long = short ? '' : (r.t1 - r.t0).toFixed(1) + ' s', type = 'label bar' + (r.open ? ' open' : '') + (short ? ' short' : '') + (b.on ? ' on' : '');
     if (bar.name.textContent !== text) bar.name.textContent = text;
     if (bar.long.textContent !== long) bar.long.textContent = long;
@@ -1318,7 +1319,7 @@ let idle = 0;
 function wake() {
   document.body.classList.remove('idle');
   clearTimeout(idle);
-  idle = setTimeout(() => document.body.classList.add('idle'), 2500);
+  idle = setTimeout(() => { if ((document.activeElement || {}).type !== 'text') document.body.classList.add('idle'); }, 2500);
 }
 ['pointermove', 'pointerdown', 'keydown'].forEach((n) => window.addEventListener(n, wake, { capture: true, passive: true }));
 wake();

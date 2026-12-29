@@ -120,11 +120,11 @@ body.side .bar.short { padding: 0; } body.side .strip .label { height: 28px; } b
 #record i { width: 42px; height: 42px; border-radius: 21px; background: #ee4b45; transition: all .18s; }
 #record.on i { width: 22px; height: 22px; border-radius: 5px; }
 
-body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #corner .icon:not(#eye):not(#palette):not(#tune):not(#take), body.clean #offer, body.clean .tools, body.clean #bars { display: none !important; }
+body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #corner .icon:not(#eye):not(#palette):not(#tune):not(#take):not(#notes), body.clean #offer, body.clean .tools, body.clean .bar .pinning { display: none !important; }
 body.clean #corner { bottom: calc(6px + var(--bottom)); }
 /* The buttons lie on top here, and go when nobody moves. */
-body.clean #corner { z-index: 2; } body.clean #corner .icon { background: var(--panel); opacity: .8; transition: opacity .3s; }
-body.clean.idle #corner .icon:not(#take.on), body.clean.idle #live, body.clean.idle #tuner-edge, body.clean.idle #tuner-foot { opacity: 0; pointer-events: none; } body.clean.idle { cursor: none; } body.clean.idle canvas { cursor: none !important; }
+body.clean #corner { z-index: 2; } body.clean #corner .icon { background: var(--panel); opacity: .8; transition: opacity .3s; } body.clean .bar { transition: opacity .3s; }
+body.clean.idle #corner .icon:not(#take.on), body.clean.idle #live, body.clean.idle .bar, body.clean.idle #tuner-edge, body.clean.idle #tuner-foot { opacity: 0; pointer-events: none; } body.clean.idle { cursor: none; } body.clean.idle canvas { cursor: none !important; }
 
 #hint { position: absolute; left: 24px; right: 24px; top: 58%; margin: 0; text-align: center; font-size: 14px; color: rgba(var(--ink), .55); pointer-events: none; }
 
