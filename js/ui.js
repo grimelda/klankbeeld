@@ -1,6 +1,5 @@
 /* Small building blocks for sheets, buttons and messages. */
 import { t, PLAY, appName } from './i18n.js';
-import { LOOKS, owns, look, price, buy, applyLook } from './edition.js';
 import { VERSION, DEFS, settings, change, resetAll, valueOf } from './settings.js';
 import { PALETTES, getPalette, makeLut, colourAt, pitchColour, css, wheelOf } from './palettes.js';
 import { paintBlock } from './render.js';
@@ -24,7 +23,7 @@ const ICONS = {
   line: '<path d="M3 18c3 0 3-10 6-10s3 6 5.5 6S18 5 21 5"/>', delta: '<path d="M12 5.5l7.5 13h-15z"/>',
   pin: '<path d="M9 4h6l-1 6 3 3.5H7L10 10zM12 13.5V20"/>',
   save: '<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14"/>',
-  play: '<path d="M8 5.5v13l11-6.5z"/>', pause: '<path d="M9 6v12M15 6v12"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11"/>', close: '<path d="M7 7l10 10M17 7L7 17"/>',
+  play: '<path d="M8 5.5v13l11-6.5z"/>', pause: '<path d="M9 6v12M15 6v12"/>', close: '<path d="M7 7l10 10M17 7L7 17"/>',
   mic: '<path d="M12 4a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-5 0v-5A2.5 2.5 0 0 1 12 4z"/><path d="M6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3"/>'
 };
 export function icon(name) {
@@ -76,7 +75,6 @@ export function closeNote() {
   if (!note) return false;
   note.remove();
   note = null;
-  applyLook(); // it may have shown one to try
   return true;
 }
 function openNote(at, text, actions) {
@@ -170,25 +168,17 @@ $('shade').addEventListener('click', closeSheet);
 const coffee = 'https://ko-fi.com/sillysystems', code = 'https://github.com/grimelda/klankbeeld';
 const link = (href, label) => el('a', { href: href, target: '_blank', rel: 'noopener' }, [label]);
 
-// A look that is not bought yet can be seen for as long as its price is.
-function offerLook(at, id, name) {
-  openNote(at, t('Please consider unlocking {0}. You support the development, and get a simple visual upgrade :)', name), [
-    el('button', { type: 'button', class: 'offer', onclick: () => { closeNote(); buy(id); } }, [el('span', {}, [t('Unlock {0}', name)]), el('span', { class: 'cost' }, [price(id)])])]);
-  applyLook(id);
-}
-
 // Dressing up brings a word of thanks, or of what it takes to keep this going.
 function lookNote(at) {
-  // Google Play allows no link to another way to pay, so no coffee there.
-  if (PLAY) openNote(at, t('Thank you for supporting the development of silly sound systems :)'), []);
+  // Google Play allows no link that can lead to another way to pay, and GitHub leads to the coffee.
+  if (PLAY) openNote(at, t('Looking good :) {0} is free, and everyone can help it grow. Want to support it? Look for “klankbeeld” on GitHub, to share ideas, report bugs or help with the code.', appName()), []);
   else openNote(at, t('Looking good :) Please consider supporting the development of Klankbeeld.'), [link(coffee, t('Buy us a coffee')), link(code, t('Contribute on GitHub'))]);
 }
 
 function control(d, refresh) {
   const v = settings[d.id], set = (x) => { change({ [d.id]: x }); refresh(); toast(t(d.label) + ': ' + valueOf(d)); };
   if (d.id === 'look') return el('div', { class: 'tags' }, d.options.map((o) => el('button', { type: 'button', onclick: (e) => {
-    const at = e.currentTarget, plain = look() === 'off';
-    if (!owns(o[0])) { offerLook(at, o[0], t(o[1])); return; }
+    const at = e.currentTarget, plain = settings.look === 'off';
     set(o[0]);
     if (plain && o[0] !== 'off') lookNote(at);
   } }, [t(o[1])])));
@@ -223,16 +213,8 @@ export function settingsSheet(info, focusId, actions) {
   const button = (label, f) => el('button', { type: 'button', onclick: f }, [label]);
 
   if (PLAY) {
-    // Google Play allows no link to another way to pay, so no coffee here.
-    body.appendChild(el('p', { class: 'intro' }, [t('{0} is called {1} in Dutch, which means “sound image”.', 'Soundfall', 'Klankbeeld'), ' ', link(code, t('See how it is made on GitHub.')), ' ', link('https://grimelda.github.io/klankbeeld/privacy.html', t('Privacy'))]));
-    const offer = el('button', { type: 'button', class: 'offer', onclick: () => { const row = body.querySelector('.looks'); row.scrollIntoView({ block: 'center' }); row.classList.add('focus'); } }, [t('Unlock a Pro look')]), note = el('p', { class: 'intro' });
-    body.appendChild(offer);
-    body.appendChild(note);
-    updates.push(() => {
-      const bought = LOOKS.filter((l) => owns(l[0])).length;
-      offer.hidden = bought === LOOKS.length;
-      note.textContent = bought ? t('Thank you for your support.') : t('Finer finishes for the app; everything else is the same. Buying one encourages active development. Feature ideas and feedback are welcome on GitHub!');
-    });
+    body.appendChild(el('p', { class: 'intro' }, [t('{0} is called {1} in Dutch, which means “sound image”.', 'Soundfall', 'Klankbeeld'), ' ',
+      t('It is free, and made in the open: look for “klankbeeld” on GitHub.'), ' ', link('https://grimelda.github.io/klankbeeld/privacy.html', t('Privacy'))]));
   } else {
     body.appendChild(el('p', { class: 'intro' }, [t('Klankbeeld (Dutch: “sound image”) is a project by'), ' ', link('https://sillysystems.org', 'Silly Sound Systems'), '. ',
       t('It’s a tuner, BPM counter, and it does sound spectrum analysis recognising peaks and dips, all lightweight from your browser.'), ' ',
@@ -265,19 +247,12 @@ export function settingsSheet(info, focusId, actions) {
     c.setAttribute('aria-label', t(d.label));
     const row = settingRow(t(d.label), help, chips ? c : el('span', { class: 'set' + (d.toggle ? '' : ' slide') }, [value, c]));
     updates.push(() => {
-      const v = d.id === 'look' ? look() : settings[d.id];
-      if (d.id === 'look') Array.from(c.children).forEach((b, k) => {
-        const locked = !owns(d.options[k][0]);
-        if (locked === b.classList.contains('locked')) return;
-        b.classList.toggle('locked', locked);
-        if (locked) b.appendChild(icon('lock')); else b.querySelector('svg').remove();
-      });
+      const v = settings[d.id];
       if (d.many) Array.from(c.children).forEach((b, k) => b.setAttribute('aria-pressed', String(v.split(',').indexOf(d.many[k][0]) >= 0)));
       else if (chips) Array.from(c.children).forEach((b, k) => b.setAttribute('aria-pressed', String(d.options[k][0] === v)));
       else if (d.notches) { if (c.dataset.busy) return; const at = d.options.findIndex((o) => o[0] === v); c.value = at; value.textContent = t(d.options[at][1]); }
       else if (value) { if (c.dataset.busy) return; value.textContent = d.show(v); c.value = v; } else c.checked = v;
     });
-    if (d.id === 'look') row.className += ' looks';
     if (d.id === focusId) { target = row; row.className += ' focus'; }
     card.appendChild(row);
   });

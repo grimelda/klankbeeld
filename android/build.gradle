@@ -28,8 +28,8 @@ android {
     // Two apps from one source. App ids can never change once people have the app.
     flavorDimensions 'edition'
     productFlavors {
-        klankbeeld { applicationId 'io.github.grimelda.klankbeeld' } // GitHub and F-Droid: only free software
-        soundfall { applicationId 'io.github.grimelda.soundfall' }   // Google Play, with Pro as a purchase
+        klankbeeld { applicationId 'io.github.grimelda.klankbeeld' } // GitHub and F-Droid
+        soundfall { applicationId 'io.github.grimelda.soundfall' }   // Google Play
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -56,10 +56,4 @@ android {
             signingConfig keystore ? signingConfigs.own : signingConfigs.debug
         }
     }
-}
-
-dependencies {
-    // Google's payment code is not free software, so it must stay out of Klankbeeld.
-    soundfallImplementation 'com.android.billingclient:billing:9.2.1'
-    soundfallImplementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22') // its parts ask for clashing versions
 }

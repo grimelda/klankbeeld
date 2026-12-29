@@ -1,7 +1,7 @@
 /* Every setting, its explanation, and where it is kept between visits. */
-import { t } from './i18n.js';
+import { t, PLAY } from './i18n.js';
 
-export const VERSION = '2.6'; // the same as in package.json and sw.js; a test checks it
+export const VERSION = '2.9'; // the same as in package.json and sw.js; a test checks it
 
 const hz = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' Hz';
 const ms = (v) => (v >= 1000 ? (v / 1000).toFixed(1) + ' s' : Math.round(v) + ' ms');
@@ -22,7 +22,8 @@ export const DEFS = [
   { id: 'awake', label: 'Keep the screen on', def: true, toggle: true, own: true, help: 'The screen stays on while Klankbeeld listens or plays.',
     now: () => (navigator.wakeLock ? '' : t('This browser cannot do that.')) },
   { id: 'language', label: 'Language', def: 'auto', own: true, options: [['auto', 'Automatic'], ['en', 'English'], ['nl', 'Nederlands']], help: 'Automatic follows your browser.' },
-  { id: 'look', label: 'Pro look', def: 'off', own: true, options: [['off', 'Standard'], ['brass', 'Brass'], ['tube', 'Tube glow'], ['pearl', 'Pearl']], help: 'A finer finish for the menus, icons and note names. Financial support encourages active development. Feature ideas and feedback are welcome on GitHub!' },
+  { id: 'look', label: 'Pro look', def: 'off', own: true, options: [['off', 'Standard'], ['brass', 'Brass'], ['tube', 'Tube glow'], ['pearl', 'Pearl']], help: 'A finer finish for the menus, icons and note names.',
+    now: () => (PLAY ? '' : t('Financial support encourages active development. Feature ideas and feedback are welcome on GitHub!')) },
 
   { group: 'Input' },
 
