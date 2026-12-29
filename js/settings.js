@@ -22,7 +22,8 @@ export const DEFS = [
   { id: 'awake', label: 'Keep the screen on', def: true, toggle: true, own: true, help: 'The screen stays on while Klankbeeld listens or plays.',
     now: () => (navigator.wakeLock ? '' : t('This browser cannot do that.')) },
   { id: 'language', label: 'Language', def: 'auto', own: true, options: [['auto', 'Automatic'], ['en', 'English'], ['nl', 'Nederlands']], help: 'Automatic follows your browser.' },
-  { id: 'pro', label: 'Pro look', def: false, toggle: true, own: true, hidden: PLAY, help: 'A finer finish for the menus. Financial support encourages active development. Feature ideas and feedback are welcome on GitHub!' },
+  // On from the start in Soundfall, so that Pro shows as soon as it is bought: see edition.js.
+  { id: 'pro', label: 'Pro look', def: PLAY, toggle: true, own: true, help: 'A finer finish for the menus. Financial support encourages active development. Feature ideas and feedback are welcome on GitHub!' },
 
   { group: 'Input' },
 

@@ -1,6 +1,6 @@
 /* Small building blocks for sheets, buttons and messages. */
 import { t, PLAY, appName } from './i18n.js';
-import { isPro, price, upgrade } from './edition.js';
+import { isPro, ownsPro, price, upgrade } from './edition.js';
 import { VERSION, DEFS, settings, change, resetAll, valueOf } from './settings.js';
 import { PALETTES, getPalette, makeLut, colourAt, pitchColour, css, wheelOf } from './palettes.js';
 import { paintBlock } from './render.js';
@@ -67,7 +67,29 @@ function showTip(name, help) {
   tip.style.left = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, r.left - 10)) + 'px';
   tip.style.top = (above > 8 ? above : r.bottom + 5) + 'px';
 }
-$('sheet-body').addEventListener('scroll', hideTip, { passive: true });
+$('sheet-body').addEventListener('scroll', () => { hideTip(); closeNote(); }, { passive: true });
+
+/* ---------- A note beside a switch, that goes away with a tap anywhere else ---------- */
+
+let note = null;
+export function closeNote() {
+  if (!note) return false;
+  note.remove();
+  note = null;
+  return true;
+}
+function openNote(at, text, actions) {
+  closeNote();
+  hideTip();
+  note = document.body.appendChild(el('div', { id: 'note', role: 'dialog', 'aria-label': text }, [
+    el('button', { type: 'button', class: 'cross', 'aria-label': t('Close'), onclick: closeNote }, [icon('close')]), el('p', { role: 'status' }, [text.replace(' :)', '\u00a0:)')]),
+    actions.length ? el('div', { class: 'acts' }, actions) : null]));
+  const r = at.getBoundingClientRect(), above = r.top - note.offsetHeight - 6;
+  note.style.left = Math.max(8, Math.min(innerWidth - note.offsetWidth - 8, r.right - note.offsetWidth + 6)) + 'px';
+  note.style.top = (above > 8 ? above : r.bottom + 6) + 'px';
+}
+document.addEventListener('pointerdown', (e) => { if (note && !note.contains(e.target)) closeNote(); }, true);
+window.addEventListener('resize', closeNote);
 
 // One line of the settings. help() gives the explanation; below is what stands under the line.
 export function settingRow(label, help, control, below) {
@@ -95,6 +117,7 @@ export function openSheet(title, body, options) {
   const o = options || {};
   hideTip();
   closeOver();
+  closeNote();
   if (onClose) { const f = onClose; onClose = null; f(); }
   if ($('sheet').hidden) opener = document.activeElement;
   $('sheet-title').textContent = title;
@@ -113,6 +136,7 @@ export function openSheet(title, body, options) {
 export function closeSheet() {
   if ($('sheet').hidden) return;
   hideTip();
+  closeNote();
   closeOver();
   $('sheet').hidden = $('shade').hidden = true;
   document.body.classList.remove('docked');
@@ -142,8 +166,24 @@ $('shade').addEventListener('click', closeSheet);
 
 /* ---------- Settings ---------- */
 
+const coffee = 'https://ko-fi.com/sillysystems', code = 'https://github.com/grimelda/klankbeeld';
+const link = (href, label) => el('a', { href: href, target: '_blank', rel: 'noopener' }, [label]);
+const offerPro = () => el('button', { type: 'button', class: 'offer', onclick: () => { closeNote(); upgrade(); } }, [el('span', {}, [t('Upgrade to Pro')]), el('span', { class: 'cost' }, [price()])]);
+
+// Switching on the Pro look: a word of thanks, or of what it takes to keep this going.
+function proNote(at) {
+  if (!ownsPro()) openNote(at, t('Please consider upgrading. You support the development, and unlock a simple visual upgrade :)'), [offerPro()]);
+  // Google Play allows no link to another way to pay, so no coffee there.
+  else if (PLAY) openNote(at, t('Thank you for supporting the development of silly sound systems :)'), []);
+  else openNote(at, t('Looking good :) Please consider supporting the development of Klankbeeld.'), [link(coffee, t('Buy us a coffee')), link(code, t('Contribute on GitHub'))]);
+}
+
 function control(d, refresh) {
   const v = settings[d.id], set = (x) => { change({ [d.id]: x }); refresh(); toast(t(d.label) + ': ' + valueOf(d)); };
+  if (d.id === 'pro') return el('input', { type: 'checkbox', checked: isPro(), onchange: (e) => {
+    if (ownsPro()) { change({ pro: e.target.checked }); refresh(); } else { change({ pro: true }); e.target.checked = false; } // it shows once it is bought
+    if (e.target.checked || !ownsPro()) proNote(e.target); else closeNote();
+  } });
   if (d.toggle) return el('input', { type: 'checkbox', checked: v, onchange: (e) => set(e.target.checked) });
   // Steps along a scale: a slider with a notch for each. What takes work waits until it is let go.
   if (d.notches) {
@@ -174,7 +214,6 @@ export function settingsSheet(info, focusId, actions) {
   const refresh = () => { const i = info(); updates.forEach((f) => f(i)); };
   const button = (label, f) => el('button', { type: 'button', onclick: f }, [label]);
 
-  const link = (href, label) => el('a', { href: href, target: '_blank', rel: 'noopener' }, [label]), code = 'https://github.com/grimelda/klankbeeld';
   if (PLAY) {
     // Google Play allows no link to another way to pay, so no coffee here.
     body.appendChild(el('p', { class: 'intro' }, [t('{0} is called {1} in Dutch, which means “sound image”.', 'Soundfall', 'Klankbeeld'), ' ', link(code, t('See how it is made on GitHub.'))]));
@@ -182,7 +221,7 @@ export function settingsSheet(info, focusId, actions) {
     body.appendChild(offer);
     body.appendChild(note);
     updates.push(() => {
-      const pro = isPro();
+      const pro = ownsPro();
       offer.hidden = pro;
       label.textContent = t('Upgrade to Pro');
       if (!pro) cost.textContent = price();
@@ -220,7 +259,7 @@ export function settingsSheet(info, focusId, actions) {
     c.setAttribute('aria-label', t(d.label));
     const row = settingRow(t(d.label), help, chips ? c : el('span', { class: 'set' + (d.toggle ? '' : ' slide') }, [value, c]));
     updates.push(() => {
-      const v = settings[d.id];
+      const v = d.id === 'pro' ? isPro() : settings[d.id];
       if (d.many) Array.from(c.children).forEach((b, k) => b.setAttribute('aria-pressed', String(v.split(',').indexOf(d.many[k][0]) >= 0)));
       else if (chips) Array.from(c.children).forEach((b, k) => b.setAttribute('aria-pressed', String(d.options[k][0] === v)));
       else if (d.notches) { if (c.dataset.busy) return; const at = d.options.findIndex((o) => o[0] === v); c.value = at; value.textContent = t(d.options[at][1]); }

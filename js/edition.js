@@ -7,7 +7,9 @@ import { settings } from './settings.js';
 
 const shop = self.AndroidShop;
 
-export const isPro = () => (shop ? shop.isPro() : settings.pro);
+// Whether the Pro look can be switched on: always, except in Soundfall before it is bought.
+export const ownsPro = () => !shop || shop.isPro();
+export const isPro = () => ownsPro() && settings.pro;
 export const price = () => shop.price();
 export const upgrade = () => shop.buy();
 

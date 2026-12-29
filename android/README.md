@@ -9,7 +9,7 @@ side by side:
 | For | GitHub and F-Droid | Google Play |
 | App id | `io.github.grimelda.klankbeeld` | `io.github.grimelda.soundfall` |
 | Name | Klankbeeld | Soundfall, and Klankbeeld in Dutch (`res/values-nl/strings.xml`) |
-| Pro look | A switch in the settings | A one-time purchase |
+| Pro look | A switch in the settings | A one-time purchase, then a switch |
 | Settings mention | Ko-fi and GitHub | The Dutch name, GitHub and the upgrade |
 | Libraries | None | Google Play Billing |
 | Internet | No permission | Only for the purchase; the page itself stays offline |
