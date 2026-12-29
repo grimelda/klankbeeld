@@ -750,7 +750,7 @@ export class Stage {
   }
 
   // The same from low to high, for the list.
-  hums() {
+  steadyList() {
     return this.standing().filter((x) => x.kind !== 'hum' || x.times >= 3).sort((a, b) => a.f - b.f).map((x) => ({ kind: x.kind, f: x.f, gain: x.gain, q: x.q, cents: KB.note(x.f, S.a4).cents }));
   }
 

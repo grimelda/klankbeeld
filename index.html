@@ -24,8 +24,8 @@
 <div id="app">
   <header id="bar">
     <button id="route" type="button" aria-label="Sound in and out"><span id="route-dot"></span><span id="route-text">Klankbeeld</span></button>
-    <button id="sounds" type="button" class="icon" aria-label="Test sounds" title="Test sounds (T)" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.3a8 8 0 0 1 0 11.4"/></svg></button>
-    <button id="menu" type="button" class="icon" aria-label="Settings" title="Settings (M)"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+    <button id="sounds" type="button" class="icon" aria-label="Test sounds" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.3a8 8 0 0 1 0 11.4"/></svg></button>
+    <button id="menu" type="button" class="icon" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
   </header>
 
   <div id="field">
@@ -37,22 +37,22 @@
     <button id="axis-time" type="button" class="axis" aria-label="Time on screen: drag, or use the arrow keys" title="Drag to stretch time. Double-click to reset"></button>
     <button id="divider" type="button" aria-label="Drag to resize the response graph"></button>
     <button id="offer" type="button" class="pill" hidden></button>
-    <button id="live" type="button" class="pill" title="Back to live" hidden><svg viewBox="0 0 24 24"><path d="M19 12H9M13 7l-5 5 5 5M5 6v12"/></svg><span>Live</span></button>
+    <button id="live" type="button" class="pill" hidden><svg viewBox="0 0 24 24"><path d="M19 12H9M13 7l-5 5 5 5M5 6v12"/></svg><span>Live</span></button>
     <div id="bars"></div>
     <div id="corner">
-    <button id="palette" type="button" class="icon" aria-label="Colours" title="Colours (C)"><span id="palette-chip"></span></button>
-    <button id="piece" type="button" class="icon" aria-label="Bookmark: tap to start, tap again to end" title="Bookmark: tap to start, tap again to end"><svg viewBox="0 0 24 24"><path d="M8 5H5v3M16 5h3v3M8 19H5v-3M16 19h3v-3M9 12h6M12 9v6"/></svg></button>
-    <button id="notes" type="button" class="icon" aria-label="Note names on the waterfall" title="Note names on the waterfall"><svg viewBox="0 0 24 24"><ellipse cx="8.6" cy="18" rx="3.5" ry="2.6" transform="rotate(-20 8.6 18)" fill="currentColor"/><path d="M11.9 17V3.5c.5 3 5.6 3.4 4.6 8M11.9 8.3c.5 3 5.6 3.4 4.6 8"/></svg></button>
-    <button id="tune" type="button" class="icon" aria-label="Tuner" title="Tuner"><svg viewBox="0 0 24 24"><path d="M8 4v6a4 4 0 0 0 8 0V4M12 14v6"/></svg><b id="tune-kind" aria-hidden="true"></b></button>
-    <button id="hums" type="button" class="icon" aria-label="Peaks and troughs: tap to show or hide, hold for the list" title="Peaks and troughs: tap to show or hide, hold for the list"><svg viewBox="0 0 24 24"><path d="M7 4v11M12 4v11M17 4v11M5.5 19h3M10.5 19h3M15.5 19h3"/></svg></button>
-    <button id="take" type="button" class="icon" aria-label="Record" title="Record (R)"><i></i><b></b></button>
-    <button id="eye" type="button" class="icon" aria-label="Show only the waterfall" title="Only the waterfall (H)"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <button id="palette" type="button" class="icon" aria-label="Colours"><span id="palette-chip"></span></button>
+    <button id="piece" type="button" class="icon" aria-label="Bookmark: tap to start, tap again to end"><svg viewBox="0 0 24 24"><path d="M8 5H5v3M16 5h3v3M8 19H5v-3M16 19h3v-3M9 12h6M12 9v6"/></svg></button>
+    <button id="notes" type="button" class="icon" aria-label="Note names on the waterfall"><svg viewBox="0 0 24 24"><ellipse cx="8.6" cy="18" rx="3.5" ry="2.6" transform="rotate(-20 8.6 18)" fill="currentColor"/><path d="M11.9 17V3.5c.5 3 5.6 3.4 4.6 8M11.9 8.3c.5 3 5.6 3.4 4.6 8"/></svg></button>
+    <button id="tune" type="button" class="icon" aria-label="Tuner"><svg viewBox="0 0 24 24"><path d="M8 4v6a4 4 0 0 0 8 0V4M12 14v6"/></svg><b id="tune-kind" aria-hidden="true"></b></button>
+    <button id="hums" type="button" class="icon" aria-label="Peaks and troughs: tap to show or hide, hold for the list"><svg viewBox="0 0 24 24"><path d="M7 4v11M12 4v11M17 4v11M5.5 19h3M10.5 19h3M15.5 19h3"/></svg></button>
+    <button id="take" type="button" class="icon" aria-label="Record"><i></i><b></b></button>
+    <button id="eye" type="button" class="icon" aria-label="Show only the waterfall"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
     </div>
     <section id="tuner" aria-label="Tuner" hidden>
       <button id="tuner-edge" type="button" aria-label="Drag to resize the tuner" title="Drag to resize. Double-click to put it back"></button>
-      <button id="tuner-close" type="button" class="icon" aria-label="Close the tuner" title="Close the tuner"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <button id="tuner-close" type="button" class="icon" aria-label="Close the tuner"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       <canvas id="tuner-picture" aria-label="Tuner"></canvas>
-      <div id="tuner-foot"><button id="tuner-a4" type="button" title="Reference pitch" aria-expanded="false"></button><button id="tuner-kind" type="button"></button></div>
+      <div id="tuner-foot"><button id="tuner-a4" type="button" aria-expanded="false"></button><button id="tuner-kind" type="button"></button></div>
       <label id="tuner-pitch" title="Double-click for 440 Hz" hidden><input type="range" aria-label="Reference pitch"><output></output></label>
     </section>
     <p id="hint" role="status" hidden></p>
@@ -76,7 +76,7 @@
     <button id="version" type="button"></button>
     <button id="open" type="button" class="icon label"><svg viewBox="0 0 24 24"><path d="M4 18V6h6l2 2.5h8V18z"/></svg><span>Open</span></button>
     <button id="marks" type="button" class="icon label"><svg viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg><span>Library</span></button>
-    <button id="record" type="button" aria-label="Record" title="Record (R)"><i></i></button>
+    <button id="record" type="button" aria-label="Record"><i></i></button>
     <button id="freeze" type="button" class="icon label"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg><span>Freeze</span></button>
     <button id="graph" type="button" class="icon label"><svg viewBox="0 0 24 24"><path d="M3 18c3 0 3-10 6-10s3 6 5.5 6S18 5 21 5"/></svg><span>Graph</span></button>
   </footer>

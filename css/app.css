@@ -208,6 +208,9 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
 .compact .more { display: block; margin: 0 0 2px auto; padding: 5px 0; font-size: 12px; color: var(--accent); }
 /* What a setting does, beside its name for as long as it is wanted. */
 #tip { position: fixed; z-index: 5; width: max-content; max-width: min(268px, 100vw - 16px); padding: 8px 11px; border-radius: 10px; font-size: 12.5px; line-height: 1.4; white-space: pre-line; pointer-events: none; color: var(--paper); background: rgb(var(--ink)); box-shadow: 0 4px 18px rgba(0,0,0,.4); animation: come .15s; }
+/* The same for an icon, quieter. */
+#tip.quiet { max-width: min(224px, 100vw - 16px); padding: 7px 10px 8px; font-size: 12px; white-space: normal; text-wrap: pretty; color: rgba(var(--ink), .72); background: var(--panel); box-shadow: 0 0 0 1px rgba(var(--ink), .16), 0 4px 16px rgba(0,0,0,.35); }
+#tip b { font-weight: 600; color: rgb(var(--ink)); } #tip p { margin: 2px 0 0; } #tip kbd { float: right; margin-left: 12px; font: inherit; font-size: 11px; opacity: .7; } body.clean.idle #tip { display: none; }
 /* A few words with a switch that was just used. */
 .tags button.locked { display: inline-flex; align-items: center; color: rgba(var(--ink), .62); } .locked svg { width: 12px; height: 12px; margin: 0 -2px 0 5px; }
 #note { position: fixed; z-index: 5; width: min(272px, 100vw - 16px); padding: 11px 13px 12px; border-radius: 14px; font-size: 13px; line-height: 1.45; background: var(--panel); box-shadow: 0 0 0 1px rgba(var(--ink), .26), 0 8px 28px rgba(0,0,0,.5); animation: come .2s; }

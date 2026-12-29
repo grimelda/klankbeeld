@@ -61,11 +61,59 @@ function hideTip() { clearTimeout(tipTimer); tip.hidden = true; tipOf = null; }
 function showTip(name, help) {
   clearTimeout(tipTimer);
   tipOf = name;
+  tip.className = '';
   tip.textContent = help();
   tip.hidden = false;
   const r = name.getBoundingClientRect(), above = r.top - tip.offsetHeight - 5;
   tip.style.left = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, r.left - 10)) + 'px';
   tip.style.top = (above > 8 ? above : r.bottom + 5) + 'px';
+}
+
+/*
+ * Every icon says what it is and what it can do: when a mouse rests on it, or a finger holds it.
+ * help has { id: () => [name, what it does, key] }; any other button tells its title.
+ */
+export function explainIcons(help) {
+  const HOLD = 480;
+  let over = null, title = '', timer = 0, held = false;
+  const leave = () => { clearTimeout(timer); if (over && title) over.title = title; if (tipOf && tipOf === over) hideTip(); over = null; title = ''; };
+  const show = (key) => {
+    const text = help[over.id] ? help[over.id]() : [title], r = over.getBoundingClientRect();
+    if (!r.width || !text[0]) return;
+    showTip(over, () => '');
+    tip.className = 'quiet';
+    tip.appendChild(el('b', {}, [text[0]]));
+    if (key && text[2]) tip.appendChild(el('kbd', {}, [text[2]]));
+    if (text[1]) tip.appendChild(el('p', {}, [text[1]]));
+    // Clear of the icons beside it: next to a column of them, above or below a row.
+    const column = getComputedStyle(over.parentNode).flexDirection.indexOf('column') === 0 && r.left > tip.offsetWidth + 16, above = r.top - tip.offsetHeight - 7;
+    const left = column ? r.left - tip.offsetWidth - 7 : r.left + (r.width - tip.offsetWidth) / 2, top = column ? r.top + (r.height - tip.offsetHeight) / 2 : above > 8 ? above : r.bottom + 7;
+    tip.style.left = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, left)) + 'px';
+    tip.style.top = Math.max(8, Math.min(innerHeight - tip.offsetHeight - 8, top)) + 'px';
+  };
+  const enter = (b, wait, then) => {
+    leave();
+    if (!b || !help[b.id] && !b.title || b.matches('.axis, #tuner-edge')) return;
+    over = b;
+    title = b.title;
+    b.removeAttribute('title'); // or the browser shows its own as well
+    timer = setTimeout(then, wait);
+  };
+  const buttonOf = (e) => (e.target.closest ? e.target.closest('button') : null);
+  document.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse' && !e.buttons && buttonOf(e) !== over) enter(buttonOf(e), 450, () => show(true)); });
+  document.addEventListener('pointerout', (e) => { if (e.pointerType === 'mouse' && over && !over.contains(e.relatedTarget)) leave(); });
+  document.addEventListener('pointerdown', (e) => {
+    held = false;
+    if (e.pointerType === 'mouse') { clearTimeout(timer); if (tipOf === over) hideTip(); return; }
+    const b = buttonOf(e);
+    // Some buttons have another use for holding.
+    enter(b && b.dataset.hold ? null : b, HOLD, () => { held = true; show(false); tipTimer = setTimeout(leave, 6000); });
+  }, true);
+  ['pointerup', 'pointercancel'].forEach((n) => document.addEventListener(n, (e) => { if (e.pointerType !== 'mouse') { if (held) setTimeout(() => { held = false; }, 60); else leave(); } }, true));
+  // Holding only explains, it does not press.
+  document.addEventListener('click', (e) => { if (held) { held = false; e.preventDefault(); e.stopPropagation(); } }, true);
+  document.addEventListener('contextmenu', (e) => { if (held) e.preventDefault(); });
+  document.addEventListener('keydown', () => { clearTimeout(timer); if (tipOf && tipOf === over) hideTip(); }, true);
 }
 $('sheet-body').addEventListener('scroll', () => { hideTip(); closeNote(); }, { passive: true });
 
@@ -105,6 +153,7 @@ export const moreOptions = (open) => el('button', { type: 'button', class: 'more
 
 export function tapAndHold(button, tap, hold) {
   let timer = 0, held = false;
+  button.dataset.hold = 1;
   button.addEventListener('pointerdown', () => { held = false; timer = setTimeout(() => { held = true; hold(); }, 480); });
   ['pointerup', 'pointerleave', 'pointercancel'].forEach((n) => button.addEventListener(n, () => clearTimeout(timer)));
   button.addEventListener('click', () => { if (!held) tap(); held = false; });
