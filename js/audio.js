@@ -1,6 +1,6 @@
 /* The microphone, playback, and what is known about the way sound travels. */
 import { t } from './i18n.js';
-import { makeSound } from './sounds.js';
+import { SWEEPS, makeSound } from './sounds.js';
 
 const Context = window.AudioContext || window.webkitAudioContext;
 let ctx = null, ctxRate = 0;
@@ -140,7 +140,7 @@ export function setInputGain(name, db) {
 
 /* ---------- Test sounds ---------- */
 
-// Plays one test sound at a time, round and round. It fades in and out.
+// Plays one test sound at a time: noise round and round, a sweep once.
 export class TestSound {
   constructor(onChange) { this.onChange = onChange; this.kind = ''; this.volume = 0.4; }
 
@@ -158,9 +158,14 @@ export class TestSound {
     const n = this.node = c.createBufferSource(), g = this.level = c.createGain();
     this.context = c;
     n.buffer = b;
-    n.loop = true;
-    g.gain.setValueAtTime(0, c.currentTime);
-    g.gain.setTargetAtTime(this.gain, c.currentTime + 0.05, 0.4);
+    n.loop = !SWEEPS[kind];
+    // Noise fades in. A sweep is as strong at its start as at its end.
+    g.gain.setValueAtTime(n.loop ? 0 : this.gain, c.currentTime);
+    if (n.loop) g.gain.setTargetAtTime(this.gain, c.currentTime + 0.05, 0.4);
+    n.onended = () => {
+      n.disconnect(); g.disconnect();
+      if (this.node === n) { this.node = null; this.kind = ''; this.onChange(); }
+    };
     n.connect(g);
     g.connect(c.destination);
     n.start();
@@ -180,7 +185,6 @@ export class TestSound {
       g.gain.cancelScheduledValues(c.currentTime);
       g.gain.setTargetAtTime(0, c.currentTime, 0.06);
       n.stop(c.currentTime + 0.5);
-      n.onended = () => { n.disconnect(); g.disconnect(); };
     }
     this.onChange();
   }
@@ -237,34 +241,46 @@ export async function decode(arrayBuffer) {
   });
 }
 
-/* ---------- The 10-second filter check ---------- */
+/* ---------- The filter check ---------- */
 
 /*
  * Plays a steady tone, then the same tone 18 dB softer, while levelAt(f, t0, t1)
  * reads back what the microphone picked up. Noise reduction makes the steady tone
- * fade; automatic gain makes the soft tone swell.
+ * fade; automatic gain makes the soft tone swell. The first tone can not be much shorter:
+ * the noise reduction in Chrome leaves a new tone alone for more than two seconds, and has
+ * taken off about 8 dB after three and a half (measured).
  */
-export const CHECK = { f: 1000, loud: 6, soft: 4 };
+export const CHECK = { f: 1000, loud: 3.5, soft: 1 };
 
-export async function playCheckTone() {
-  const c = await audioContext(), o = c.createOscillator(), g = c.createGain(), t = c.currentTime + 0.05;
+// Beeps for as long as wanted() says so. Tells whether the tones were played to the end.
+export async function playCheckTone(wanted) {
+  const c = await audioContext(), o = c.createOscillator(), g = c.createGain(), t = c.currentTime + 0.05, end = t + CHECK.loud + CHECK.soft;
   o.frequency.value = CHECK.f;
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(0.25, t + 0.05);
   g.gain.setValueAtTime(0.25, t + CHECK.loud);
   g.gain.linearRampToValueAtTime(0.25 * Math.pow(10, -18 / 20), t + CHECK.loud + 0.05);
-  g.gain.setValueAtTime(0.25 * Math.pow(10, -18 / 20), t + CHECK.loud + CHECK.soft);
-  g.gain.linearRampToValueAtTime(0, t + CHECK.loud + CHECK.soft + 0.05);
+  g.gain.setTargetAtTime(0, end, 0.02);
   o.connect(g); g.connect(c.destination);
-  o.start(t); o.stop(t + CHECK.loud + CHECK.soft + 0.1);
-  return new Promise((r) => { o.onended = r; });
+  o.start(t); o.stop(end + 0.2);
+  while (c.currentTime < end) {
+    if (c.state === 'closed') return false;
+    if (!wanted()) {
+      g.gain.cancelScheduledValues(c.currentTime);
+      g.gain.setTargetAtTime(0, c.currentTime, 0.02);
+      o.stop(c.currentTime + 0.2);
+      return false;
+    }
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  return true;
 }
 
 export function judgeCheck(level) {
-  const L = CHECK.loud, before = level(-1.2, -0.2), early = level(0.6, 1.2), late = level(L - 1, L - 0.2);
-  const softEarly = level(L + 0.5, L + 1), softLate = level(L + CHECK.soft - 0.8, L + CHECK.soft - 0.2);
+  const L = CHECK.loud, before = level(-1.2, -0.2), early = level(0.5, 1), late = level(L - 0.4, L - 0.1);
+  const softEarly = level(L + 0.35, L + 0.55), softLate = level(L + 0.7, L + 0.95);
   if (early - before < 20) return { result: 'unheard', text: t('The microphone barely heard the tone. Turn the volume up, use the speaker instead of headphones, and try again.') };
-  if (early - late > 5) return { result: 'filtered', text: t('The steady tone faded by {0} dB. Something is reducing noise, and it treats held notes as noise.', Math.round(early - late)) };
+  if (early - late > 4) return { result: 'filtered', text: t('The steady tone faded by {0} dB. Something is reducing noise, and it treats held notes as noise.', Math.round(early - late)) };
   if (softEarly - before < 8) return { result: 'unsure', text: t('The steady tone stayed level, which is a good sign. The soft tone was too close to the background to check automatic gain.') };
   if (softLate - softEarly > 4 || late - softLate < 12) return { result: 'filtered', text: t('The soft tone came back louder than it should. Automatic gain is changing your levels.') };
   return { result: 'clean', text: t('Both tones arrived as they were sent. Nothing seems to be filtering the sound.') };
