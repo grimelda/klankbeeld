@@ -11,9 +11,19 @@ import { curve, freqAt } from './render.js';
 const KB = self.KB;
 const PARTS = 8;
 
-// Average level per bin over the seconds before t, also in eight separate parts.
-// The mean leaves out the two loudest and two softest parts of each bin, so a note
-// that sounded for a while does not pass for something that is always there.
+/*
+ * Average level per bin over the seconds before t, also in eight separate parts.
+ * The mean leaves out the loudest and softest quarter of the parts of each bin, so a note
+ * that sounded for a while does not pass for something that is always there.
+ *
+ * A trough shows no deeper than the sound around it stands above the bottom of the
+ * scale, and in silence not at all. So each moment is split in two: the level around a
+ * bin, and how far the bin stands out from that. The level is a plain average; the
+ * standing out counts more the more sound there is, and a part in silence tells nothing.
+ */
+const HEARD = [10, 40];       // dB above the bottom: from here a moment counts, from there fully
+const ENOUGH = 0.12;          // a part tells something when it counts for this much
+
 export function longAverage(take, t, seconds) {
   const s = take.segAt(t);
   if (!s || s.count <= s.first) return null;
@@ -22,23 +32,43 @@ export function longAverage(take, t, seconds) {
   // Neighbouring rows share most of their sound; one in every 60 ms is enough.
   const step = Math.max(1, Math.round(0.06 / s.dt)), bins = s.layout.bins, n = Math.floor(rows / step / PARTS);
   if (n < 2) return null;
-  const parts = [], mean = new Float32Array(bins);
+  const parts = [], heard = [], mean = new Float32Array(bins), groups = Math.ceil(bins / BAND), level = new Float32Array(groups + 4);
   for (let p = 0; p < PARTS; p++) {
-    const sum = new Float32Array(bins);
+    const sum = new Float32Array(bins), weight = new Float32Array(groups), loud = new Float32Array(groups);
     for (let j = 0; j < n; j++) {
       const r = Take.row(s, end - (p * n + j) * step), a = r[0], o = r[1];
-      for (let b = 0; b < bins; b++) sum[b] += a[o + b];
+      for (let g = 0; g < groups; g++) {
+        let v = 0;
+        for (let b = g * BAND, to = Math.min(bins, b + BAND); b < to; b++) v += a[o + b];
+        level[g + 2] = v / (Math.min(bins, (g + 1) * BAND) - g * BAND);
+      }
+      level[0] = level[1] = level[2];
+      level[groups + 2] = level[groups + 3] = level[groups + 1];
+      for (let g = 0; g < groups; g++) {
+        // In bytes, which are half a dB each.
+        const around = (level[g] + level[g + 1] + level[g + 2] + level[g + 3] + level[g + 4]) / 5;
+        const w = Math.min(1, (around / 2 - HEARD[0]) / (HEARD[1] - HEARD[0]));
+        loud[g] += around / n;
+        if (w <= 0) continue;
+        weight[g] += w;
+        for (let b = g * BAND, to = Math.min(bins, b + BAND); b < to; b++) sum[b] += w * (a[o + b] - around);
+      }
     }
-    for (let b = 0; b < bins; b++) { sum[b] = KB.toDb(sum[b] / n); }
+    for (let b = 0; b < bins; b++) { const g = b / BAND | 0; sum[b] = KB.toDb(Math.max(0, loud[g] + (weight[g] ? sum[b] / weight[g] : 0))); }
     parts.push(sum);
+    heard.push(weight.map((w) => (w >= ENOUGH * n ? 1 : 0)));
   }
   const sorted = new Float32Array(PARTS);
   for (let b = 0; b < bins; b++) {
-    for (let p = 0; p < PARTS; p++) sorted[p] = parts[p][b];
-    sorted.sort();
-    mean[b] = (sorted[2] + sorted[3] + sorted[4] + sorted[5]) / 4;
+    let m = 0, sum = 0;
+    for (let p = 0; p < PARTS; p++) if (heard[p][b / BAND | 0]) sorted[m++] = parts[p][b];
+    if (!m) { mean[b] = KB.DB_MIN; continue; }
+    sorted.subarray(0, m).sort();
+    const off = m >> 2;
+    for (let i = off; i < m - off; i++) sum += sorted[i];
+    mean[b] = sum / (m - 2 * off);
   }
-  return { layout: s.layout, noise: s.noise, mean: mean, parts: parts };
+  return { layout: s.layout, noise: s.noise, mean: mean, parts: parts, heard: heard };
 }
 
 export function asPower(average, mean) {
@@ -207,6 +237,12 @@ function fit(r, i, B, lo, hi) {
   for (let j = Math.max(lo, i - B.reach), end = Math.min(hi, i + B.reach); j <= end; j++) { const b = B.side[j < i ? i - j : j - i]; sum += r[j] * b; all += b * b; }
   return { gain: sum / all, score: sum * sum / all };
 }
+// The gain of that bell when the level as a whole may differ: louder is not another shape.
+function strength(r, i, B, lo, hi) {
+  let n = 0, b1 = 0, b2 = 0, r1 = 0, rb = 0;
+  for (let j = Math.max(lo, i - B.reach), end = Math.min(hi, i + B.reach); j <= end; j++) { const b = B.side[j < i ? i - j : j - i]; n++; b1 += b; b2 += b * b; r1 += r[j]; rb += r[j] * b; }
+  return (rb - r1 * b1 / n) / (b2 - b1 * b1 / n);
+}
 function add(r, x, sign, lo, hi) {
   for (let j = Math.max(lo, x.i - x.B.reach), end = Math.min(hi, x.i + x.B.reach); j <= end; j++) r[j] += sign * x.gain * x.B.side[j < x.i ? x.i - j : j - x.i];
 }
@@ -216,7 +252,7 @@ function add(r, x, sign, lo, hi) {
  *
  * The average is split into a slow slope and a set of equalizer bands, broad and narrow
  * ones, each the best for what the others leave over. A band counts when it is there in
- * most of the eight parts of the time, at about the same strength: a room or a
+ * most of the parts of the time that had sound there, at about the same strength: a room or a
  * microphone does the same to every moment, a melody does not. `sure` goes from 0 to 1.
  * Treble shapes are shallower and just as audible, so there a smaller gain counts. The
  * list is in order of `rank`; what is not `strong` is only worth showing for want of better.
@@ -235,12 +271,15 @@ export function findShape(average, hums) {
   const at = (j) => freqAt(view, (j + 0.5) / n), line = (mean) => curve(asPower(average, without(mean)), view, n, PER);
   const c = line(average.mean);
   let lo = 0, hi = n - 1;
-  while (lo < hi && c[lo] < -122) lo++;
-  while (hi > lo && c[hi] < -122) hi--;
+  const F = average.layout.freqs, nearest = (f) => { let k = 1; while (k < F.length - 1 && F[k] < f) k++; return F[k] - f > f - F[k - 1] ? k - 1 : k; };
+  // The parts of the time with sound at point j. It takes three to call something steady.
+  const told = (j, of) => { const g = nearest(at(j)) / BAND | 0; return of.filter((v, p) => average.heard[p][g]); };
+  while (lo < hi && told(lo, average.parts).length < 3) lo++;
+  while (hi > lo && told(hi, average.parts).length < 3) hi--;
   if (hi - lo < PER * 2) return [];
 
   // Nothing can look narrower than the analysis itself.
-  const F = average.layout.freqs, best = new Float32Array(n);
+  const best = new Float32Array(n);
   for (let j = 0, k = 1; j < n; j++) { const f = at(j); while (k < F.length - 1 && F[k] < f) k++; best[j] = f / (1.3 * average.noise * (F[k] - F[k - 1])); }
 
   const bands = [], rest = new Float32Array(n);
@@ -273,11 +312,21 @@ export function findShape(average, hums) {
 
   take(8, 1); // the shallow ones, once the clear ones are right
 
+  // A narrow one can be thinner than a point, and lopsided: its mark goes to its very tip.
+  const tipOf = (x, f) => {
+    if (x.B.q < 8) return f;
+    const sign = Math.sign(x.gain), v = (k) => sign * (average.mean[k - 1] + average.mean[k] + average.mean[k + 1]);
+    let top = nearest(f);
+    for (let k = Math.max(1, nearest(f * 0.97)), end = Math.min(F.length - 2, nearest(f * 1.03)); k <= end; k++) if (v(k) > v(top)) top = k;
+    return F[top];
+  };
+
   // The same bands in each part of the time, on the same slope.
   const parts = average.parts.map((p) => { const v = line(p); for (let j = lo; j <= hi; j++) v[j] += rest[j] - c[j]; return v; });
   const out = [];
   bands.forEach((x) => {
-    const g = parts.map((v) => { const y = fit(v, x.i, x.B, lo, hi).gain; return y + x.gain - fit(rest, x.i, x.B, lo, hi).gain; });
+    const own = strength(rest, x.i, x.B, lo, hi), g = told(x.i, parts).map((v) => strength(v, x.i, x.B, lo, hi) + x.gain - own);
+    if (g.length < 3) return;
     const mean = g.reduce((a, b) => a + b, 0) / g.length, wander = Math.sqrt(g.reduce((a, b) => a + (b - mean) * (b - mean), 0) / (g.length - 1));
     const there = g.filter((y) => y * x.gain > 0 && Math.abs(y) > 0.4 * Math.abs(x.gain)).length / g.length;
     const size = Math.abs(x.gain), sure = Math.min(1, Math.max(0, (size / (wander + 0.4) - 1.2) / 2.5)) * Math.min(1, Math.max(0, (there - 0.6) / 0.35));
@@ -285,7 +334,7 @@ export function findShape(average, hums) {
     // Between two steps: a parabola through the scores beside it.
     add(rest, x, 1, lo, hi);
     const score = (i, k) => fit(rest, Math.min(hi, Math.max(lo, i)), BELLS[k], lo, hi).score, tip = (a, b, d) => { const e = a - 2 * b + d; return e < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (a - d) / e)) : 0; };
-    const f = at(x.i + tip(score(x.i - 1, x.k), x.score, score(x.i + 1, x.k)));
+    const f = tipOf(x, at(x.i + tip(score(x.i - 1, x.k), x.score, score(x.i + 1, x.k))));
     const u = x.k > 0 && x.k < QS.length - 1 ? tip(score(x.i, x.k - 1), x.score, score(x.i, x.k + 1)) : 0;
     add(rest, x, -1, lo, hi);
     const high = Math.min(1, Math.max(0, Math.log2(f / 1000) / 2)); // from 1 to 4 kHz
