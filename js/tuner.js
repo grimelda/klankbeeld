@@ -3,7 +3,8 @@
  * note and how far it is off, with a scope of the sound itself behind it (see scope.js).
  * The other is a waterfall of all sound with the octaves on top of each other, in twelve
  * strips: on the high side of the middle is sharp, on the low side flat. The picture is what
- * was measured; what is recognised as a note only lights up in it.
+ * was measured; what is recognised as a note only lights up in it. Both keep to the live
+ * sound, also when the waterfall is frozen or shows an earlier moment.
  */
 import { t } from './i18n.js';
 import { settings as S } from './settings.js';
@@ -204,9 +205,9 @@ export class Tuner {
   // The middle is the perfect note; each row lies as far off it as the needle did.
   drawScope(ctx, dt, sound, note, r, tuned) {
     if (!sound) return;
-    const lying = this.stage.side, w = lying ? this.h : this.w, h = lying ? this.w : this.h, d = this.d, N = POINTS, scope = this.scope || (this.scope = new Scope(N)), end = Math.round(this.stage.t * sound.rate);
+    const lying = this.stage.side, w = lying ? this.h : this.w, h = lying ? this.w : this.h, d = this.d, N = POINTS, scope = this.scope || (this.scope = new Scope(N)), end = Math.round(this.stage.heard * sound.rate);
     scope.part = Math.min(0.42, 300 / w);
-    // Frozen, it rests; otherwise it shows what comes in.
+    // It rests when nothing new comes in.
     if (end !== this.heard) { this.heard = end; scope.update(dt, sound, end, note); }
     const thick = Math.round(1.5 * d), flow = FLOW * d, trace = this.trace, long = Math.ceil(h * d / thick) + 1, rows = scope.rows, now = scope.time * flow, last = Math.floor(now / thick);
     if (trace.fit(long, N, lying, [S.palette, w, Math.round(r)].join())) { this.shades = new Map(); this.traced = last - long; }
@@ -257,12 +258,12 @@ export class Tuner {
   /* ---------- all twelve notes ---------- */
 
   hear(sound) {
-    const now = this.stage.t, last = this.looks.length ? this.looks[this.looks.length - 1] : null;
+    const now = this.stage.heard, last = this.looks.length ? this.looks[this.looks.length - 1] : null;
     if (last && (now < last.t - 0.02 || now > last.t + 0.6)) { this.looks = []; this.painted = 0; this.roll.key = ''; this.keeper = new NoteKeeper(); }
     if (!sound || this.looks.length && now < last.t + LOOK) return;
     if (!this.chroma || this.chroma.rate !== sound.rate) this.chroma = new Chroma(sound.rate);
     this.chroma.hear(sound.read, Math.round(now * sound.rate));
-    const list = this.chroma.partials(), lead = this.stage.tunerNote(false, true), hum = (f, db) => this.stage.isHum(f, db) && db < -60;
+    const list = this.chroma.partials(), lead = this.stage.tunerNote(false, true), hum = (f, db) => this.stage.isLiveHum(f, db) && db < -60;
     this.keeper.update(now, withVoice(findNotes(list), list, lead && lead.f), S.a4, hum);
     const all = this.chroma.fold(S.a4);
     this.looks.push({ t: now, sound: all, tones: this.follow(this.looks.length ? last.tones : [], all, now, hum) });
@@ -363,18 +364,18 @@ export class Tuner {
     const lying = this.stage.side, d = this.d, long = lying ? this.w : this.h, wide = lying ? this.h : this.w, lane = wide / 12;
     const { size, small, top, head } = this.sizes(lane, lying);
     const strip = Math.max(3, lane * 0.13), across = (k, cents) => (k + 0.5 + cents / 100) * lane;
-    const lanes = this.keeper.lanes(this.stage.t);
+    const lanes = this.keeper.lanes(this.stage.heard);
 
     const roll = this.roll, px = SPEED * d;
     if (roll.fit(Math.max(1, Math.round((long - head + 8) * d)), Math.round(wide * d), lying, S.palette)) { this.tints = null; this.painted = 0; }
     for (this.painted = Math.max(1, this.painted); this.painted < this.looks.length; this.painted++) {
       const a = this.looks[this.painted - 1], b = this.looks[this.painted], x0 = Math.floor(a.t * px), x1 = Math.floor(b.t * px);
-      if (b.t >= this.stage.t - (long - head) / SPEED - 0.2 && x1 > x0) this.paint(a, b, x0, x1);
+      if (b.t >= this.stage.heard - (long - head) / SPEED - 0.2 && x1 > x0) this.paint(a, b, x0, x1);
     }
 
     if (this.looks.length > 1) {
       // One look behind, so that new pieces come in from outside the edge.
-      const newest = Math.floor(this.looks[this.looks.length - 1].t * px), at = Math.round(head * d + Math.min(newest, (this.stage.t - LOOK) * px) - newest);
+      const newest = Math.floor(this.looks[this.looks.length - 1].t * px), at = Math.round(head * d + Math.min(newest, (this.stage.heard - LOOK) * px) - newest);
       const clip = (from, to) => { ctx.beginPath(); if (lying) ctx.rect(head, wide - to, long - head, to - from); else ctx.rect(from, head, to - from, long - head); ctx.clip(); };
       const show = () => { ctx.setTransform(1, 0, 0, 1, 0, 0); roll.show(ctx, newest, at, 1, roll.wide); ctx.setTransform(d, 0, 0, d, 0, 0); };
       ctx.save();
