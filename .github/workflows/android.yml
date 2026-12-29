@@ -13,6 +13,10 @@ on:
 permissions:
   contents: write # to make the release
 
+# One at a time, so that the newest build is also the last one released and gets the label
+# "Latest". When more are waiting, only the newest of them is built.
+concurrency: android-${{ github.ref }}
+
 jobs:
   apk:
     runs-on: ubuntu-24.04
@@ -78,5 +82,5 @@ jobs:
         run: |
           tag="v$VERSION-build$BUILD_NUMBER"
           gh release view "$tag" > /dev/null 2>&1 ||
-            gh release create "$tag" --target "$GITHUB_SHA" --title "Klankbeeld $VERSION, build $BUILD_NUMBER" --generate-notes
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Klankbeeld $VERSION, build $BUILD_NUMBER" --generate-notes --latest
           gh release upload "$tag" "$FILE" --clobber

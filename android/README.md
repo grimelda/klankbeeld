@@ -40,7 +40,7 @@ for the Play Console and an `.apk` to try. For the upgrade to work, make a one-t
 with the id `pro` in the Play Console and give it a price; until then, and outside Google
 Play, the button says that Google Play cannot be reached.
 
-`fastlane/metadata` in the folder above holds the texts for F-Droid.
+`fastlane/metadata` in the folder above holds the texts and pictures for F-Droid.
 
 ## The signing key
 
