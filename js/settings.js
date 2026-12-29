@@ -1,7 +1,7 @@
 /* Every setting, its explanation, and where it is kept between visits. */
-import { t, PLAY } from './i18n.js';
+import { t } from './i18n.js';
 
-export const VERSION = '2.5'; // the same as in package.json and sw.js; a test checks it
+export const VERSION = '2.6'; // the same as in package.json and sw.js; a test checks it
 
 const hz = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' Hz';
 const ms = (v) => (v >= 1000 ? (v / 1000).toFixed(1) + ' s' : Math.round(v) + ' ms');
@@ -22,8 +22,7 @@ export const DEFS = [
   { id: 'awake', label: 'Keep the screen on', def: true, toggle: true, own: true, help: 'The screen stays on while Klankbeeld listens or plays.',
     now: () => (navigator.wakeLock ? '' : t('This browser cannot do that.')) },
   { id: 'language', label: 'Language', def: 'auto', own: true, options: [['auto', 'Automatic'], ['en', 'English'], ['nl', 'Nederlands']], help: 'Automatic follows your browser.' },
-  // On from the start in Soundfall, so that Pro shows as soon as it is bought: see edition.js.
-  { id: 'pro', label: 'Pro look', def: PLAY, toggle: true, own: true, help: 'A finer finish for the menus. Financial support encourages active development. Feature ideas and feedback are welcome on GitHub!' },
+  { id: 'look', label: 'Pro look', def: 'off', own: true, options: [['off', 'Standard'], ['brass', 'Brass'], ['tube', 'Tube glow'], ['pearl', 'Pearl']], help: 'A finer finish for the menus, icons and note names. Financial support encourages active development. Feature ideas and feedback are welcome on GitHub!' },
 
   { group: 'Input' },
 
@@ -91,7 +90,7 @@ export const DEFS = [
 
 const KEY = 'klankbeeld-settings-2';
 const listeners = [];
-const find = (id) => DEFS.find((d) => d.id === id);
+export const find = (id) => DEFS.find((d) => d.id === id);
 
 export const settings = {};
 DEFS.forEach((d) => { if (d.id) settings[d.id] = d.def; });
@@ -112,7 +111,9 @@ export function accept(values) {
 }
 
 try {
-  Object.assign(settings, accept(JSON.parse(localStorage.getItem(KEY) || '{}')));
+  const kept = JSON.parse(localStorage.getItem(KEY) || '{}');
+  if (kept.pro === true && !kept.look) kept.look = 'brass'; // it was a switch before there were three
+  Object.assign(settings, accept(kept));
   settings.a4 = Math.round(settings.a4); // it had halves before 2.0
 } catch (e) { /* private browsing: start with the defaults */ }
 

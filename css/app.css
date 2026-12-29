@@ -50,7 +50,7 @@ body.side .strip .head { right: auto; top: 28px !important; bottom: 0; width: 2p
 #tuner-close { position: absolute; z-index: 2; right: 0; top: 0; min-width: 26px; width: 26px; height: 22px; margin: 0; } #tuner-close svg { width: 10px; height: 10px; filter: drop-shadow(0 0 1px var(--paper)); }
 #tuner-foot { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; padding: 0 7px 7px; pointer-events: none; transition: opacity .3s; } #tuner-foot button { height: 22px; padding: 0 8px; border-radius: 9px; background: var(--veil); font-size: 11.5px; line-height: 22px; font-variant-numeric: tabular-nums; pointer-events: auto; }
 #tuner-pitch { position: absolute; z-index: 2; left: 8px; bottom: 34px; display: flex; align-items: center; gap: 10px; cursor: default; width: min(300px, 100% - 16px); height: 44px; padding: 0 14px; border-radius: 14px; background: var(--panel); box-shadow: inset 0 0 0 1px rgba(var(--ink), .16); font-size: 12.5px; font-variant-numeric: tabular-nums; } #tuner-pitch[hidden] { display: none; } #tuner-pitch input { flex: 1; min-width: 0; height: 30px; } #tuner-pitch output { min-width: 44px; text-align: right; }
-.pro #tuner-pitch input { accent-color: var(--brass); }
+.pro #tuner-pitch input { accent-color: var(--shine); }
 #tuner-picture { display: block; width: 100%; height: 100%; }
 #tuner-edge { position: absolute; z-index: 1; left: 50%; top: 0; width: 88px; height: 12px; margin-left: -44px; cursor: row-resize; touch-action: none; }
 #tuner-edge::after { content: ""; position: absolute; left: 28px; top: 3px; width: 32px; height: 3px; border-radius: 2px; background: rgba(var(--ink), .4); }
@@ -112,7 +112,7 @@ body.side .bar.short { padding: 0; } body.side .strip .label { height: 28px; } b
 #dock { flex: none; display: flex; align-items: center; justify-content: space-around; padding: 6px calc(8px + var(--right)) calc(6px + var(--bottom)) calc(8px + var(--left)); }
 #dock > * { max-width: 84px; } #dock { position: relative; }
 #dock #version { position: absolute; left: calc(10px + var(--left)); bottom: calc(4px + var(--bottom)); max-width: none; font-size: 10px; line-height: 14px; font-variant-numeric: tabular-nums; color: rgba(var(--ink), .42); } #dock #version.new { color: var(--accent); font-size: 11px; }
-.icon.label { flex: 1; height: 52px; flex-direction: column; }
+.icon.icon.label { display: flex; flex: 1; height: 52px; flex-direction: column; } /* before the labels of bookmarks, which stand upright on a wide screen */
 .icon.label span { font-size: 11px; margin-top: 3px; }
 .icon.on { color: var(--accent); }
 .icon:disabled, #record:disabled { opacity: .35; }
@@ -209,6 +209,7 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
 /* What a setting does, beside its name for as long as it is wanted. */
 #tip { position: fixed; z-index: 5; width: max-content; max-width: min(268px, 100vw - 16px); padding: 8px 11px; border-radius: 10px; font-size: 12.5px; line-height: 1.4; white-space: pre-line; pointer-events: none; color: var(--paper); background: rgb(var(--ink)); box-shadow: 0 4px 18px rgba(0,0,0,.4); animation: come .15s; }
 /* A few words with a switch that was just used. */
+.tags button.locked { display: inline-flex; align-items: center; color: rgba(var(--ink), .62); } .locked svg { width: 12px; height: 12px; margin: 0 -2px 0 5px; }
 #note { position: fixed; z-index: 5; width: min(272px, 100vw - 16px); padding: 11px 13px 12px; border-radius: 14px; font-size: 13px; line-height: 1.45; background: var(--panel); box-shadow: 0 0 0 1px rgba(var(--ink), .26), 0 8px 28px rgba(0,0,0,.5); animation: come .2s; }
 #note p { margin: 0 22px 0 0; text-wrap: balance; } #note .cross { position: absolute; right: 2px; top: 2px; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; color: rgba(var(--ink), .6); } #note .cross svg { width: 14px; height: 14px; }
 #note .acts { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 9px 0 0; } #note a { font-weight: 600; color: var(--accent); } #note .offer { margin: 0; }
@@ -250,7 +251,7 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
 }
 @media (max-height: 460px) {
   #bar { height: calc(38px + var(--top)); } #dock { padding-top: 0; padding-bottom: var(--bottom); }
-  .icon.label { height: 44px; } .icon.label span { display: none; } #record { width: 44px; height: 44px; } #record i { width: 30px; height: 30px; }
+  .icon.icon.label { height: 44px; } .icon.label span { display: none; } #record { width: 44px; height: 44px; } #record i { width: 30px; height: 30px; }
   .strip { height: 60px; } body.side .strip { height: auto; }
 }
 @media (max-width: 759px) { body.docked.docked #toast { position: fixed; bottom: calc(52% + 10px); } }
@@ -261,35 +262,81 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
 .offer .cost { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--accent); }
 
 /*
- * Pro: the same menus with a finer finish. A hairline of brass that catches the light,
- * engraved sound rings, and headings set like the face of an instrument. The picture
- * itself is left alone.
+ * The Pro looks: a finer finish for the menus, buttons and icons. What they do to the names
+ * on the picture is in js/dress.js; the picture itself is left alone.
+ * Each look sets its colour (--shine), its edge (--trim), what is chosen (--fill, with
+ * --on-fill on top) and the pattern of its panels (--weave), and then a few things of its own.
  */
-body.pro { --brass: #d6b87c; --trim: linear-gradient(115deg, #8d6f3e, #e9d3a0 22%, #a98650 46%, #f2e2bb 63%, #94753f 82%, #cfb074); --fill: linear-gradient(#ecd9ad, #c8a566); --rings: rgba(214,184,124,.05); }
-body.pro.light { --brass: #80601f; --trim: linear-gradient(115deg, #6d5120, #b8954f 22%, #7d6029 46%, #c7a661 63%, #6d5120 82%, #9b7b3c); --fill: linear-gradient(#d8b974, #b8924a); --rings: rgba(128,96,31,.07); }
-.pro #sheet, .pro #popup, .pro #note { border: 1px solid transparent; background:
-  repeating-radial-gradient(circle at 100% 0, var(--rings) 0 1px, transparent 1px 9px) padding-box,
-  linear-gradient(var(--panel), var(--panel)) padding-box, var(--trim) border-box; }
+body.brass { --shine: #d6b87c; --trim: linear-gradient(115deg, #8d6f3e, #e9d3a0 22%, #a98650 46%, #f2e2bb 63%, #94753f 82%, #cfb074); --fill: linear-gradient(#ecd9ad, #c8a566); --on-fill: #1c1407;
+  --weave: repeating-radial-gradient(circle at 100% 0, rgba(214,184,124,.05) 0 1px, transparent 1px 9px); }
+body.brass.light { --shine: #80601f; --trim: linear-gradient(115deg, #6d5120, #b8954f 22%, #7d6029 46%, #c7a661 63%, #6d5120 82%, #9b7b3c); --fill: linear-gradient(#d8b974, #b8924a);
+  --weave: repeating-radial-gradient(circle at 100% 0, rgba(128,96,31,.07) 0 1px, transparent 1px 9px); }
+body.tube { --shine: #ffa25c; --trim: linear-gradient(180deg, #ffb36b, #c4501c 30%, #4a2114 70%, #8a3a1a); --fill: radial-gradient(ellipse at 50% 60%, #ffd9a0, #ff9a48 55%, #e8702a); --on-fill: #2a0d02;
+  --weave: radial-gradient(ellipse 90% 150px at 50% 0, rgba(255,122,40,.16), transparent), radial-gradient(circle, rgba(255,170,110,.1) 1px, transparent 1.4px) 0 0 / 7px 7px; }
+body.tube.light { --shine: #a8430f; --trim: linear-gradient(180deg, #e8803c, #a8430f 40%, #6b2c10 75%, #a8430f);
+  --weave: radial-gradient(ellipse 90% 150px at 50% 0, rgba(255,140,60,.2), transparent), radial-gradient(circle, rgba(120,50,15,.13) 1px, transparent 1.4px) 0 0 / 7px 7px; }
+body.pearl { --shine: #d9cdf6; --trim: linear-gradient(115deg, #f7c5dc, #cdc6ff 24%, #b5e8ec 46%, #f6efc9 64%, #f5c3d8 82%, #c9d4ff); --fill: linear-gradient(115deg, #fbdcea, #dcd8ff 45%, #cdf1f0); --on-fill: #2a2342;
+  --scale: rgba(225,215,255,.055); --weave: radial-gradient(circle at 50% 100%, transparent 5px, var(--scale) 5px 6px, transparent 6px 9px, var(--scale) 9px 10px, transparent 10px 13px, var(--scale) 13px 14px, transparent 14px) 0 0 / 28px 14px; }
+body.pearl.light { --shine: #6a4f9e; --trim: linear-gradient(115deg, #d98bb2, #9a8ee0 24%, #6fbcc4 46%, #d6c06a 64%, #d98bb2 82%, #8fa3e6); --scale: rgba(100,70,160,.09); --fill: linear-gradient(115deg, #ecb4cf, #bdb2f2 45%, #98d8da); }
+.pro #sheet, .pro #popup, .pro #note { border: 1px solid transparent; background: linear-gradient(var(--panel), var(--panel)) padding-box, var(--trim) border-box; }
+/* The pattern lies over the panel and under what is on it. */
+.pro #sheet::before, .pro #popup::before, .pro #note::before { content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: 0; bottom: 0; border-radius: inherit; pointer-events: none; background: var(--weave); }
+.pro #sheet, .pro #popup, .pro #note { isolation: isolate; }
+body.pro { --accent: var(--shine); }
 .pro #sheet { border-bottom: 0; }
 .pro #sheet-head { position: relative; padding-top: 5px; padding-bottom: 4px; }
 .pro #sheet-head::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 0; height: 1px; background: var(--trim); opacity: .55; }
-.pro #sheet h2 { font: 500 18px/1.3 "Iowan Old Style", "Palatino Linotype", Palatino, "Noto Serif", Georgia, serif; letter-spacing: .01em; }
-.pro #sheet h3 { display: flex; align-items: center; color: var(--brass); font-size: 10.5px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; }
-.pro #sheet h3::after { content: ""; flex: 1; order: 1; height: 1px; margin-left: 12px; background: linear-gradient(90deg, var(--brass), transparent); opacity: .5; }
+.brass #sheet h2 { font: 500 18px/1.3 "Iowan Old Style", "Palatino Linotype", Palatino, "Noto Serif", Georgia, serif; letter-spacing: .01em; }
+.pro #sheet h3 { display: flex; align-items: center; color: var(--shine); font-size: 10.5px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; }
+.pro #sheet h3::after { content: ""; flex: 1; order: 1; height: 1px; margin-left: 12px; background: linear-gradient(90deg, var(--shine), transparent); opacity: .5; }
 .pro #sheet h3 > * { order: 2; letter-spacing: 0; text-transform: none; }
 .pro #sheet h3 > small { order: 0; }
 .pro .row { border-top-color: transparent; background: linear-gradient(90deg, rgba(var(--ink), .1), transparent 85%) 0 0 / 100% 1px no-repeat; }
 .pro h3 + .row { background: none; }
 .pro #sheet .row.focus { background: rgba(var(--ink), .06); }
-.pro .row output, .pro .item .act, .pro .intro a, .pro #note a { color: var(--brass); }
-.pro .tags button[aria-pressed=true], .pro .choices button.on { background: var(--fill); color: #1c1407; }
+.pro .row output, .pro .item .act, .pro .intro a, .pro #note a { color: var(--shine); }
+.pro .tags button[aria-pressed=true], .pro .choices button.on { background: var(--fill); color: var(--on-fill); }
 .pro .choices button { border-radius: 14px; padding: 4px 12px; }
-.pro .row input[type=range], .pro #seek { accent-color: var(--brass); }
+.pro .row input[type=range], .pro #seek { accent-color: var(--shine); }
 .pro .compact input.notched::-webkit-slider-thumb { background: var(--fill); }
 .pro .compact input.notched::-moz-range-thumb { background: var(--fill); }
 .pro .row input[type=checkbox]:checked { background: var(--fill); }
-.pro #popup .save { background: var(--fill); color: #1c1407; }
+.pro #popup .save { background: var(--fill); color: var(--on-fill); }
 .pro #record { border: 2.5px solid transparent; box-shadow: none; background: linear-gradient(var(--paper), var(--paper)) padding-box, var(--trim) border-box; }
-.pro #palette-chip { box-shadow: 0 0 0 1.5px var(--brass); }
-.pro .pots button[aria-pressed=true] i { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--brass); }
-.pro .swatches canvas { box-shadow: 0 0 0 1px var(--brass); }
+.pro #palette-chip { box-shadow: 0 0 0 1.5px var(--shine); }
+.pro .pots button[aria-pressed=true] i { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--shine); }
+.pro .swatches canvas { box-shadow: 0 0 0 1px var(--shine); }
+/* Around the picture: the edges of what floats on it, and the lines under and over it. */
+.pro #tuner { border: 1px solid transparent; background: linear-gradient(var(--paper), var(--paper)) padding-box, var(--trim) border-box; box-shadow: 0 8px 28px rgba(0,0,0,.4); }
+.pro #toast span, .pro #offer { border: 1px solid transparent; box-shadow: none; background: linear-gradient(var(--panel), var(--panel)) padding-box, var(--trim) border-box; }
+.pro #live { background: var(--fill); color: var(--on-fill); }
+.pro #corner .icon { border: 1px solid rgba(var(--ink), .1); }
+.pro #corner .icon.on { border-color: transparent; background: linear-gradient(var(--panel), var(--panel)) padding-box, var(--trim) border-box; }
+.pro #bar { position: relative; } .pro #bar::after, .pro #dock::before { content: ""; position: absolute; left: 0; right: 0; height: 1px; background: var(--trim); opacity: .5; pointer-events: none; }
+.pro #bar::after { bottom: 0; } .pro #dock::before { top: 0; }
+/* Icons: what can be switched shines when it is on, the rest always. */
+.brass { --stroke: url(#stroke-brass); } .brass.light { --stroke: url(#stroke-brass-light); } .pearl { --stroke: url(#stroke-pearl); } .pearl.light { --stroke: url(#stroke-pearl-light); } .tube { --stroke: var(--shine); }
+.pro :is(#menu, #open, #marks, #piece, #sounds) svg, .pro :is(#bar, #dock, #corner) .icon.on svg { stroke: var(--stroke); }
+.pro #notes.on svg ellipse { fill: var(--stroke); }
+
+/* Tube glow: headings like type on an amplifier, and whatever is on is lit from inside. */
+.tube #sheet h2 { font: 600 15px/1.4 ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace; letter-spacing: .08em; color: var(--shine); text-shadow: 0 0 14px rgba(255,130,50,.65); }
+.tube.light #sheet h2 { text-shadow: none; }
+.tube #sheet h3 { font-family: ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace; letter-spacing: .1em; }
+.tube #sheet-head::after { opacity: 1; background: linear-gradient(90deg, transparent, #ff8a3c 20%, #ffd9a0 50%, #ff8a3c 80%, transparent); box-shadow: 0 0 10px 1px rgba(255,120,40,.55); }
+.tube .tags button[aria-pressed=true], .tube .row input[type=checkbox]:checked, .tube #popup .save { box-shadow: 0 0 12px rgba(255,125,45,.5), inset 0 0 0 1px rgba(255,225,180,.55); }
+.tube :is(#bar, #dock, #corner) .icon.on svg { filter: drop-shadow(0 0 4px rgba(255,120,40,.85)); }
+.tube .icon.label span, .tube #route-text { font-family: ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace; } .tube .icon.label span { font-size: 10px; letter-spacing: .02em; } .tube #route-text { font-size: 11.5px; }
+.brass .icon.label span, .brass #route-text { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Noto Serif", Georgia, serif; } .brass .icon.label span { font-size: 12px; } .brass #route-text { font-size: 13px; }
+.pearl .icon.label span { font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", Nunito, system-ui, sans-serif; font-weight: 600; } body.pearl #corner .icon { border-radius: 22px; } .pearl #tuner { border-radius: 24px; }
+.tube #record { box-shadow: 0 0 16px rgba(255,115,40,.45); }
+/* Pearl: rounder, with the colours of the inside of a shell. */
+.pearl #sheet h2 { font: 600 18px/1.3 ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", Nunito, system-ui, sans-serif; color: transparent; background: var(--trim); -webkit-background-clip: text; background-clip: text; }
+.pearl.light #sheet h2 { background-image: linear-gradient(100deg, #a34d7c, #5f50b8 60px, #2a7f8a 140px); }
+.pearl .row input[type=checkbox]:checked::after { background: #4d4175; }
+.pearl #sheet h3 { font-size: 12.5px; letter-spacing: .01em; text-transform: none; }
+.pearl #sheet h3::after, .pearl #sheet-head::after { height: 2px; border-radius: 1px; background: var(--trim); opacity: .6; }
+.pearl .tags button, .pearl .choices button, .pearl .card { border-radius: 16px; }
+.pearl #record { border-width: 3px; }
+/* Light runs once along the edge when a sheet opens. */
+@media (prefers-reduced-motion: no-preference) { .pro #sheet-head::after { animation: glint 1.1s ease-out; } @keyframes glint { 0% { clip-path: inset(-12px 100% -12px 0); } 100% { clip-path: inset(-12px 0 -12px 0); } } }

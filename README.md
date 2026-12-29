@@ -31,7 +31,8 @@ It will not always be right. Chords and tempo are new, and dense music can still
 - **Laptop or phone**: open [the page](https://grimelda.github.io/klankbeeld/) in a current Chrome,
   Edge, Firefox or Safari, and allow the microphone. After the first visit it also works offline.
 - **iPhone and iPad**: in Safari, choose Share, then Add to Home Screen.
-- **Android**: an app is on its way. Until then, use the page.
+- **Android 10 and later**: open the `.apk` file of the
+  [latest release](https://github.com/grimelda/klankbeeld/releases/latest) on your phone.
 
 ## More
 

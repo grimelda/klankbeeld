@@ -1,9 +1,11 @@
 Klankbeeld toont het geluid om je heen als een waterval van kleur, met daarboven een scherpe grafiek.
 
-* Precieze frequenties, nootnamen en cents, en een stemapparaat
+* Precieze frequenties, nootnamen en cents, waar je ook kijkt
+* Een stemapparaat met een wijzer voor één snaar, of met alle twaalf noten voor meer tegelijk
+* Benoemt akkoorden en tempo terwijl de muziek speelt
 * Vindt vaste bromtonen, brede pieken en dalen, met de Q en gain voor een equalizer
-* Kijk minuten terug, en zet stukken vast om ze te vergelijken
+* Kijk minuten terug, zet een bladwijzer bij een moment en vergelijk het met een ander
 * Neem op naar MP3 met de waterval als albumhoes, of naar WAV met een afbeelding
 * Veertien kleurenpaletten, in het Nederlands en Engels
 
-Het werkt zonder verbinding en heeft geen toegang tot internet: wat je opneemt blijft op je telefoon.
+Het werkt zonder verbinding en heeft geen toegang tot internet: wat je opneemt blijft op je telefoon. Noten, akkoorden en tempo worden herkend door kleine algoritmes, niet door een AI-model. Ze hebben niet altijd gelijk.

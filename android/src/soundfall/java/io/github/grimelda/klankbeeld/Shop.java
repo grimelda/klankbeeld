@@ -20,19 +20,25 @@ import com.android.billingclient.api.Purchase;
 import com.android.billingclient.api.QueryProductDetailsParams;
 import com.android.billingclient.api.QueryPurchasesParams;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /**
- * Sells Pro through Google Play. The page finds this as AndroidShop, see js/edition.js.
- * In the Play Console, Pro is a one-time product with the id "pro".
+ * Sells the Pro looks through Google Play. The page finds this as AndroidShop, see js/edition.js.
+ * In the Play Console each look is a one-time product: "look_brass", "look_tube" and "look_pearl".
  */
 final class Shop {
-    private static final String PRO = "pro";
+    private static final List<String> LOOKS = List.of("brass", "tube", "pearl"); // the ids of js/settings.js
+    private static final String PRODUCT = "look_";
+    private static final String OWNED = "looks";
 
     private final Activity activity;
     private final WebView web;
     private final BillingClient client;
-    private final SharedPreferences memory; // so that Pro also works without a connection
-    private volatile ProductDetails product;
+    private final SharedPreferences memory; // so that the looks also work without a connection
+    private final Map<String, ProductDetails> products = new ConcurrentHashMap<>();
     private boolean closed;
 
     Shop(Activity activity, WebView web) {
@@ -54,35 +60,36 @@ final class Shop {
         });
     }
 
+    /** The looks that were bought, with commas between them. */
     @JavascriptInterface
-    public boolean isPro() { return memory.getBoolean(PRO, false); }
+    public String owned() { return memory.getString(OWNED, ""); }
 
     /** The price as Google shows it in this country, or nothing while it is unknown. */
     @JavascriptInterface
-    public String price() {
-        ProductDetails p = product;
+    public String price(String look) {
+        ProductDetails p = products.get(PRODUCT + look);
         return p == null || p.getOneTimePurchaseOfferDetails() == null ? "" : p.getOneTimePurchaseOfferDetails().getFormattedPrice();
     }
 
     @JavascriptInterface
-    public void buy() {
+    public void buy(String look) {
         activity.runOnUiThread(() -> {
-            ProductDetails p = product;
+            ProductDetails p = products.get(PRODUCT + look);
             if (p == null) { say(R.string.no_shop); refresh(); return; }
             client.launchBillingFlow(activity, BillingFlowParams.newBuilder()
                 .setProductDetailsParamsList(List.of(ProductDetailsParams.newBuilder().setProductDetails(p).build())).build());
         });
     }
 
-    /** Asks Google what was bought, also on another phone, and what Pro costs. */
+    /** Asks Google what was bought, also on another phone, and what the looks cost. */
     void refresh() {
         if (!client.isReady()) return;
         client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(ProductType.INAPP).build(),
             (result, purchases) -> { if (result.getResponseCode() == BillingResponseCode.OK) take(purchases, true); });
-        if (product != null) return;
-        client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(List.of(
-            QueryProductDetailsParams.Product.newBuilder().setProductId(PRO).setProductType(ProductType.INAPP).build())).build(),
-            (result, found) -> { if (!found.getProductDetailsList().isEmpty()) product = found.getProductDetailsList().get(0); });
+        if (products.size() == LOOKS.size()) return;
+        client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(LOOKS.stream().map((look) ->
+            QueryProductDetailsParams.Product.newBuilder().setProductId(PRODUCT + look).setProductType(ProductType.INAPP).build()).collect(Collectors.toList())).build(),
+            (result, found) -> { for (ProductDetails p : found.getProductDetailsList()) products.put(p.getProductId(), p); });
     }
 
     void close() {
@@ -90,19 +97,20 @@ final class Shop {
         client.endConnection();
     }
 
-    /** all: these are all purchases there are, so without Pro among them it was refunded. */
-    private void take(List<Purchase> purchases, boolean all) {
-        boolean pro = !all && isPro();
+    /** all: these are all purchases there are, so a look that is not among them was refunded. */
+    private synchronized void take(List<Purchase> purchases, boolean all) {
+        TreeSet<String> looks = new TreeSet<>();
+        if (!all) for (String look : owned().split(",")) if (!look.isEmpty()) looks.add(look);
         for (Purchase p : purchases) {
-            if (!p.getProducts().contains(PRO)) continue;
             if (p.getPurchaseState() == Purchase.PurchaseState.PENDING) { if (!all) say(R.string.pending); continue; }
             if (p.getPurchaseState() != Purchase.PurchaseState.PURCHASED) continue;
-            pro = true;
+            for (String look : LOOKS) if (p.getProducts().contains(PRODUCT + look)) looks.add(look);
             // Google gives the money back when a purchase is not confirmed within three days.
             if (!p.isAcknowledged()) client.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.getPurchaseToken()).build(), (result) -> { });
         }
-        if (pro == isPro()) return;
-        memory.edit().putBoolean(PRO, pro).apply();
+        String now = String.join(",", looks);
+        if (now.equals(owned())) return;
+        memory.edit().putString(OWNED, now).apply();
         activity.runOnUiThread(() -> { if (!closed) web.evaluateJavascript("window.dispatchEvent(new Event('shop'))", null); });
     }
 
