@@ -103,6 +103,9 @@ function isAbsence(x) {
 
 function checkPulse() {
   const now = performance.now();
+  // Another microphone behind the same stream is opened anew, for its own rate and a visible
+  // break. A recording is finished first.
+  if (mic.swapped && !recording && !starting && !away()) { listen(mic.info().deviceId); return; }
   if (away() || starting || file || !pulse.any || !mic.stream && !pulse.lost) return;
   const quiet = now - Math.max(pulse.any, pulse.back), silent = now - Math.max(pulse.sound, pulse.back);
   if (!(pulse.lost || quiet > 1000 || silent > 1500) || now < pulse.next || pulse.tries >= 8) return;
@@ -118,9 +121,10 @@ async function reviveMic() {
   pulse.lost = false;
   try {
     // Sound that is being played keeps its context, at first.
-    const anew = !player.what || pulse.tries > 2;
+    const anew = !player.what || pulse.tries > 2, before = currentContext();
     if (anew) player.stop();
     const rate = await Promise.race([mic.start(S.device, S.rate, anew), new Promise((r, no) => setTimeout(() => no(new Error('no answer')), 6000))]);
+    if (currentContext() !== before) player.stop();
     applyGain();
     pulse.any = pulse.sound = performance.now();
     if (!liveTake || rate !== liveTake.rate) {
@@ -171,7 +175,9 @@ let tidy = 0;
 let gain = 1, tooLoud = -1e9; // the input gain, as a factor
 function applyGain() { const i = mic.info(); gain = i ? Math.pow(10, inputGain(i.name) / 20) : 1; }
 function onSamples(x) {
-  if (!liveTake || isAbsence(x)) return;
+  if (!liveTake) return;
+  KB.dropGarbage(x);
+  if (isAbsence(x)) return;
   if (gain !== 1) {
     let peak = 0;
     for (let i = 0; i < x.length; i++) { x[i] *= gain; if (Math.abs(x[i]) > peak) peak = Math.abs(x[i]); }
