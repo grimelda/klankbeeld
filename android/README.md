@@ -10,7 +10,7 @@ side by side:
 | App id | `io.github.grimelda.klankbeeld` | `io.github.grimelda.soundfall` |
 | Name | Klankbeeld | Soundfall, and Klankbeeld in Dutch (`res/values-nl/strings.xml`) |
 | Pro looks | A choice in the settings | Each a one-time purchase |
-| Settings mention | Ko-fi and GitHub | The Dutch name, GitHub and the upgrade |
+| Settings mention | Ko-fi and GitHub | The Dutch name, GitHub, privacy and the upgrade |
 | Libraries | None | Google Play Billing |
 | Internet | No permission | Only for the purchase; the page itself stays offline |
 
@@ -40,6 +40,9 @@ Soundfall is on the page of each run under
 for the Play Console and an `.apk` to try. For the Pro looks to be for sale, make three
 one-time products in the Play Console, `look_brass`, `look_tube` and `look_pearl`, and give each
 a price. Until then, and outside Google Play, the buttons say that Google Play cannot be reached.
+
+Google Play asks for a privacy policy: that is `privacy.html` in the folder above. Keep it true
+when something changes in what the app stores or sends.
 
 `fastlane/metadata` in the folder above holds the texts and pictures for F-Droid.
 

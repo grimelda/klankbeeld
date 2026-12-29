@@ -153,7 +153,7 @@ export const NL = {
   'It’s a tuner, BPM counter, and it does sound spectrum analysis recognising peaks and dips, all lightweight from your browser.': 'Het is een stemapparaat en BPM-teller, en het analyseert het geluidsspectrum en herkent pieken en dalen, allemaal lichtgewicht vanuit je browser.',
   'Enjoying it? Buy us': 'Blij mee? Trakteer ons op', 'a coffee': 'een koffie', ', or contribute': ', of werk mee', 'via GitHub': 'via GitHub',
   'Pro look': 'Pro-uiterlijk', 
-  '{0} is called {1} in Dutch, which means “sound image”.': '{1} heet in andere talen {0}.', 'See how it is made on GitHub.': 'Bekijk op GitHub hoe het is gemaakt.',
+  '{0} is called {1} in Dutch, which means “sound image”.': '{1} heet in andere talen {0}.', 'See how it is made on GitHub.': 'Bekijk op GitHub hoe het is gemaakt.', 'Privacy': 'Privacy',
   'Unlock a Pro look': 'Ontgrendel een Pro-uiterlijk', 'Thank you for your support.': 'Bedankt voor je steun.',
   'Finer finishes for the app; everything else is the same. Buying one encourages active development. Feature ideas and feedback are welcome on GitHub!': 'Fijnere afwerkingen voor de app; verder is alles hetzelfde. Met je aankoop moedig je actieve ontwikkeling aan. Ideeën en feedback zijn welkom op GitHub!',
   'Picture': 'Beeld', 'Labels': 'Labels', 'Analysis': 'Analyse', 'Language': 'Taal', 'Automatic': 'Automatisch', 

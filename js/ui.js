@@ -273,7 +273,7 @@ export function settingsSheet(info, focusId, actions) {
 
   if (PLAY) {
     // Google Play allows no link to another way to pay, so no coffee here.
-    body.appendChild(el('p', { class: 'intro' }, [t('{0} is called {1} in Dutch, which means “sound image”.', 'Soundfall', 'Klankbeeld'), ' ', link(code, t('See how it is made on GitHub.'))]));
+    body.appendChild(el('p', { class: 'intro' }, [t('{0} is called {1} in Dutch, which means “sound image”.', 'Soundfall', 'Klankbeeld'), ' ', link(code, t('See how it is made on GitHub.')), ' ', link('https://grimelda.github.io/klankbeeld/privacy.html', t('Privacy'))]));
     const offer = el('button', { type: 'button', class: 'offer', onclick: () => { const row = body.querySelector('.looks'); row.scrollIntoView({ block: 'center' }); row.classList.add('focus'); } }, [t('Unlock a Pro look')]), note = el('p', { class: 'intro' });
     body.appendChild(offer);
     body.appendChild(note);
