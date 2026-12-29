@@ -120,11 +120,11 @@ body.side .bar.short { padding: 0; } body.side .strip .label { height: 28px; } b
 #record i { width: 42px; height: 42px; border-radius: 21px; background: #ee4b45; transition: all .18s; }
 #record.on i { width: 22px; height: 22px; border-radius: 5px; }
 
-body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #corner .icon:not(#eye):not(#palette):not(#tune):not(#take), body.clean #offer, body.clean .tools, body.clean #bars { display: none !important; }
+body.clean #bar, body.clean #dock, body.clean #strips, body.clean #transport, body.clean .chip, body.clean .axis, body.clean #divider, body.clean #corner .icon:not(#eye):not(#palette):not(#tune):not(#take):not(#notes), body.clean #offer, body.clean .tools, body.clean .bar .pinning { display: none !important; }
 body.clean #corner { bottom: calc(6px + var(--bottom)); }
 /* The buttons lie on top here, and go when nobody moves. */
-body.clean #corner { z-index: 2; } body.clean #corner .icon { background: var(--panel); opacity: .8; transition: opacity .3s; }
-body.clean.idle #corner .icon:not(#take.on), body.clean.idle #live, body.clean.idle #tuner-edge, body.clean.idle #tuner-foot { opacity: 0; pointer-events: none; } body.clean.idle { cursor: none; } body.clean.idle canvas { cursor: none !important; }
+body.clean #corner { z-index: 2; } body.clean #corner .icon { background: var(--panel); opacity: .8; transition: opacity .3s; } body.clean .bar { transition: opacity .3s; }
+body.clean.idle #corner .icon:not(#take.on), body.clean.idle #live, body.clean.idle .bar, body.clean.idle #tuner-edge, body.clean.idle #tuner-foot { opacity: 0; pointer-events: none; } body.clean.idle { cursor: none; } body.clean.idle canvas { cursor: none !important; }
 
 #hint { position: absolute; left: 24px; right: 24px; top: 58%; margin: 0; text-align: center; font-size: 14px; color: rgba(var(--ink), .55); pointer-events: none; }
 
@@ -208,6 +208,9 @@ input[type=range] { height: 32px; margin: 0; accent-color: var(--accent); }
 .compact .more { display: block; margin: 0 0 2px auto; padding: 5px 0; font-size: 12px; color: var(--accent); }
 /* What a setting does, beside its name for as long as it is wanted. */
 #tip { position: fixed; z-index: 5; width: max-content; max-width: min(268px, 100vw - 16px); padding: 8px 11px; border-radius: 10px; font-size: 12.5px; line-height: 1.4; white-space: pre-line; pointer-events: none; color: var(--paper); background: rgb(var(--ink)); box-shadow: 0 4px 18px rgba(0,0,0,.4); animation: come .15s; }
+/* The same for an icon, quieter. */
+#tip.quiet { max-width: min(224px, 100vw - 16px); padding: 7px 10px 8px; font-size: 12px; white-space: normal; text-wrap: pretty; color: rgba(var(--ink), .72); background: var(--panel); box-shadow: 0 0 0 1px rgba(var(--ink), .16), 0 4px 16px rgba(0,0,0,.35); }
+#tip b { font-weight: 600; color: rgb(var(--ink)); } #tip p { margin: 2px 0 0; } #tip kbd { float: right; margin-left: 12px; font: inherit; font-size: 11px; opacity: .7; } body.clean.idle #tip { display: none; }
 /* A few words with a switch that was just used. */
 .tags button.locked { display: inline-flex; align-items: center; color: rgba(var(--ink), .62); } .locked svg { width: 12px; height: 12px; margin: 0 -2px 0 5px; }
 #note { position: fixed; z-index: 5; width: min(272px, 100vw - 16px); padding: 11px 13px 12px; border-radius: 14px; font-size: 13px; line-height: 1.45; background: var(--panel); box-shadow: 0 0 0 1px rgba(var(--ink), .26), 0 8px 28px rgba(0,0,0,.5); animation: come .2s; }

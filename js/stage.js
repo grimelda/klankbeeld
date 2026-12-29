@@ -69,6 +69,7 @@ export class Stage {
     this.heldPicture = document.createElement('canvas'); // the held levels, which seldom change
     this.take = null;
     this.live = false;           // is this take still growing?
+    this.marksOn = 1;            // how clearly the bookmarks show
     this.covered = 0;            // how much of the far end lies under the tuner
     this.t = 0;                  // the moment at the top of the waterfall
     this.heard = 0;              // the newest moment of live sound, wherever the waterfall is; of a file, the same as t
@@ -244,6 +245,8 @@ export class Stage {
     this.axisH = overlay ? (this.side ? SIDE_AXIS : AXIS) : 0;
     this.wfTop = this.graphH + this.axisH;
     this.wfH = Math.max(1, this.H - this.wfTop);
+    // Only the waterfall: it runs on under a camera or status bar, the names stay clear of that.
+    this.inset = overlay ? 0 : parseFloat(getComputedStyle(document.body).getPropertyValue(this.side ? '--left' : '--top')) || 0;
     this.hooks.onLayout();
   }
 
@@ -304,7 +307,9 @@ export class Stage {
       this.waterfall.band(ctx, this.view, lut, Math.max(0, at - half), Math.min(w, at + half), 0, y0);
     }
     this.turned(ctx);
-    if (S.clean) return;
+    // Only the waterfall: bookmarks come and go with the buttons.
+    this.marksOn += ((S.clean && document.body.classList.contains('idle') ? 0 : 1) - this.marksOn) * Math.min(1, dt * 10);
+    if (S.clean) { this.names = []; if (S.notes) this.drawNotes(ctx); this.drawSelection(ctx); return; }
     this.curveNow = null;
     if (this.graphH) this.drawGraph(ctx, dt);
     this.drawAxis(ctx);
@@ -750,7 +755,7 @@ export class Stage {
   }
 
   // The same from low to high, for the list.
-  hums() {
+  steadyList() {
     return this.standing().filter((x) => x.kind !== 'hum' || x.times >= 3).sort((a, b) => a.f - b.f).map((x) => ({ kind: x.kind, f: x.f, gain: x.gain, q: x.q, cents: KB.note(x.f, S.a4).cents }));
   }
 
@@ -907,7 +912,7 @@ export class Stage {
 
   // At the front of the waterfall, beside its line.
   nameDrone(ctx, m, u, boxes) {
-    const n = KB.note(m.f, S.a4), w = this.noteText(ctx, n, 0, 0, 0, 14), p = this.spot(u, this.wfTop + (this.side ? 8 : 14));
+    const n = KB.note(m.f, S.a4), w = this.noteText(ctx, n, 0, 0, 0, 14), p = this.spot(u, this.wfTop + this.inset + (this.side ? 8 : 14));
     const x = this.side ? p.x : p.x + 9 + w > this.W ? p.x - 9 - w : p.x + 9, y = this.side ? Math.max(10, p.y - 13) : p.y, box = [x - 3, y - 9, x + w + 3, y + 9];
     if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return;
     boxes.push(box);
@@ -922,6 +927,8 @@ export class Stage {
     this.take.ranges.forEach((r) => {
       const a = this.yOf(r.t1), b = this.yOf(r.t0), on = r === this.selection;
       if (b < this.wfTop || a > this.H) return;
+      // One that runs stays in sight, faintly.
+      ctx.globalAlpha = Math.max(this.marksOn, r.open ? 0.4 : 0);
       const top = Math.max(a, this.wfTop), low = Math.min(b, this.H), line = `rgba(${this.ink},${on ? 0.9 : 0.45})`;
       // A light veil and a bracket on both sides; the sound itself keeps its colours.
       ctx.fillStyle = `rgba(${this.ink},${on ? 0.07 : 0.03})`;
@@ -932,12 +939,13 @@ export class Stage {
       ctx.fillRect(0, top, on ? 3 : 2, low - top);
       ctx.fillRect(this.W - (on ? 3 : 2), top, on ? 3 : 2, low - top);
       // Its label: at the left, or on a wide screen at the top, from its edge.
-      const p = this.side ? this.spot(this.W - 8, top) : this.spot(34, Math.max(this.wfTop + 18, Math.min(this.H - 58, (top + low) / 2)));
+      const p = this.side ? this.spot(this.W - 8, Math.max(top, this.wfTop + this.inset)) : this.spot(34, Math.max(this.wfTop + this.inset + 18, Math.min(this.H - 58, (top + low) / 2)));
       this.bars.push({ r: r, x: p.x, y: p.y, on: on, size: low - top });
       if (!on) return;
       // A grip on each edge, to drag it.
       (r.open ? [b] : [a, b]).forEach((v) => { ctx.beginPath(); ctx.arc(this.W / 2, v, 6, 0, 7); ctx.fill(); });
     });
+    ctx.globalAlpha = 1;
   }
 
   // Starts a bookmark at time t. It grows with the sound until it is ended.
@@ -972,6 +980,7 @@ export class Stage {
 
   // The range at v and which part of it: an edge, or all of it.
   grip(v, touch) {
+    if (this.marksOn < 0.5) return null; // not what cannot be seen
     const near = touch ? 20 : 9, list = this.take.ranges.slice().sort((a, b) => (b === this.selection) - (a === this.selection));
     const edge = (r) => { const a = r.open ? -1e9 : this.yOf(r.t1), b = this.yOf(r.t0); return Math.min(Math.abs(v - a), Math.abs(v - b)) < near ? (Math.abs(v - a) < Math.abs(v - b) ? 't1' : 't0') : ''; };
     const r = list.find(edge) || list.find((x) => v > this.yOf(x.t1) && v < this.yOf(x.t0));
@@ -1095,13 +1104,13 @@ export class Stage {
       if (points.size === 2) { this.drag = null; beginPinch(); return; }
       if (points.size > 2) return;
       mode = 'press';
-      const old = this.cursor, g = p.y > this.wfTop && !S.clean ? this.grip(p.y, touch) : null;
-      start = { x: p.x, y: p.y, f0: this.f0, f1: this.f1, t: this.t, at: this.timeAt(p.y), top: S.top, floor: S.floor, touch: touch, grip: g, end: this.take.end,
+      const old = this.cursor, g = p.y > this.wfTop ? this.grip(p.y, touch) : null;
+      start = { x: p.x, y: p.y, f0: this.f0, f1: this.f1, t: this.t, at: this.timeAt(p.y), top: S.top, floor: S.floor, touch: touch, grip: g, hidden: this.marksOn < 0.5, end: this.take.end,
         same: touch && old && Math.hypot(old.x - p.x, old.y - p.y) < 14 };
       if (touch) this.cursor = { x: p.x, y: p.y, touch: true };
       // Held still: on the graph its averaging, on the waterfall the start of a bookmark, or
       // the end of the one that runs.
-      if (!S.clean && (p.y > this.wfTop || p.y < this.graphH)) timer = setTimeout(() => {
+      if (p.y > this.wfTop || p.y < this.graphH) timer = setTimeout(() => {
         if (mode !== 'press') return;
         mode = 'done';
         this.cursor = null;
@@ -1188,11 +1197,11 @@ export class Stage {
 
     // A tap makes nothing: it picks a bookmark that is there. Twice shows all frequencies.
     const tap = () => {
-      const now = performance.now(), below = start.y > this.wfTop && !S.clean, twice = now - lastTap.at < 340 && below === lastTap.below;
+      const now = performance.now(), below = start.y > this.wfTop, twice = now - lastTap.at < 340 && below === lastTap.below;
       if (start.same) this.cursor = null; // tapping the cursor puts it away
       if (twice) { lastTap = { at: 0 }; this.resetRange(); if (start.touch) this.cursor = null; return; }
       lastTap = { at: now, below: below };
-      if (!below) return;
+      if (!below || start.hidden) return; // that tap brought the buttons
       const g = start.grip;
       if (g) this.selection = this.selection === g.r && !g.r.open ? null : g.r;
       else { this.selection = this.openRange || null; this.hooks.onTap(); }
@@ -1202,7 +1211,7 @@ export class Stage {
     el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !points.size) this.cursor = null; });
     el.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      if (!this.take || S.clean || e.pointerType === 'touch') return;
+      if (!this.take || e.pointerType === 'touch') return;
       const p = at(e), g = p.y > this.wfTop ? this.grip(p.y) : null;
       if (g) this.selection = g.r;
     });
