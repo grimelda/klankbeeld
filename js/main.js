@@ -1248,7 +1248,7 @@ async function loadSettings(f) {
 // The steady tones of the sound on screen, as a list from low to high.
 function humSheet() {
   const list = stage.steadyList(), body = el('div', { class: 'compact' });
-  const cells = (h) => [{ hum: t('Tone'), peak: t('Peak'), dip: t('Trough') }[h.kind], formatHz(h.f, h.kind === 'hum'), h.kind === 'hum' ? KB.note(h.f, S.a4).name + ' ' + centsMark(h.cents) : 'Q ' + h.q.toFixed(1), (h.gain > 0 ? '+' : '−') + Math.abs(Math.round(h.gain)) + ' dB'];
+  const cells = (h) => [{ hum: t('Tone'), peak: t('Peak'), dip: t('Trough') }[h.kind], formatHz(h.f), h.kind === 'hum' ? KB.note(h.f, S.a4).name + ' ' + centsMark(h.cents) : 'Q ' + h.q.toFixed(1), (h.gain > 0 ? '+' : '−') + Math.abs(Math.round(h.gain)) + ' dB'];
   body.appendChild(el('p', {}, [list.length ? t('Tones that are always there, broad peaks and troughs, in the sound now on screen. A higher Q is narrower.') : t('None found yet. It takes about ten seconds of sound.')]));
   if (list.length) {
     body.appendChild(el('table', { class: 'tones' }, [el('tr', {}, ['', 'Hz', t('Note') + ' / Q', t('Stands out')].map((s) => el('th', {}, [s])))].concat(list.map((h) => el('tr', {}, cells(h).map((s) => el('td', {}, [s])))))));
@@ -1279,11 +1279,11 @@ $('sounds').addEventListener('click', toggleSounds);
 /* ---------- Test sounds ---------- */
 
 const soundName = (kind) => ({ pink: t('Pink'), brown: t('Brown'), white: t('White'), rain: t('Rain'), sub: t('Sub'), low: t('Low'), mid: t('Mid'), high: t('High'), full: t('Full'), sine: t('Sine'), square: t('Square'), sawtooth: t('Saw') })[kind];
-const sweepRange = (kind) => t('Sweep from {0} to {1}', SWEEPS[kind][0] + ' Hz', SWEEPS[kind][1] + ' Hz');
+const sweepRange = (kind) => t('Sweep from {0} to {1}', formatHz(SWEEPS[kind][0]), formatHz(SWEEPS[kind][1]));
 // What is playing, in a few words, for the line at the top.
 function soundPlaying() {
   const k = testSound.kind;
-  return k === 'tone' ? formatHz(testSound.f, true) : SWEEPS[k] ? sweepRange(k).replace(/^./, (c) => c.toLowerCase()) : soundName(k).toLowerCase();
+  return k === 'tone' ? formatHz(testSound.f) : SWEEPS[k] ? sweepRange(k).replace(/^./, (c) => c.toLowerCase()) : soundName(k).toLowerCase();
 }
 function playSound(kind) { player.stop(); testSound.play(kind); }
 
@@ -1291,22 +1291,24 @@ function drawSounds() {
   const box = $('noise');
   $('sounds').classList.toggle('on', !!testSound.kind);
   $('sounds').setAttribute('aria-expanded', String(!box.hidden));
-  box.querySelectorAll('button[value]').forEach((b) => b.setAttribute('aria-pressed', String(b.value === testSound.kind || b.value === testSound.shape)));
+  box.querySelectorAll('button[value]').forEach((b) => b.setAttribute('aria-pressed', String(b.value === testSound.kind)));
   const slider = box.querySelector('.tone');
   if (!slider) return;
-  const note = KB.note(testSound.f, S.a4).name, hz = formatHz(testSound.f, true);
+  const note = KB.note(testSound.f, S.a4).name, hz = formatHz(testSound.f);
   slider.classList.toggle('on', testSound.kind === 'tone');
   slider.querySelector('b').style.left = toneAt(testSound.f) * 100 + '%';
   slider.setAttribute('aria-valuenow', String(Math.round(testSound.f)));
   slider.setAttribute('aria-valuetext', hz + ', ' + note);
-  slider.nextSibling.textContent = hz + ' ' + note;
+  slider.querySelector('output').textContent = hz + ' ' + note;
+  $('shape').setAttribute('aria-label', t('Shape: {0}', soundName(testSound.shape)));
+  setIcon($('shape'), testSound.shape);
 }
 
 // The tone slider: 20 Hz to 20 kHz, every octave as wide. It sounds for as long as it is held.
 const TONE = [20, 20000], toneAt = (f) => Math.log(f / TONE[0]) / Math.log(TONE[1] / TONE[0]);
 function toneSlider() {
   const slider = el('div', { class: 'tone', tabindex: '0', role: 'slider', 'aria-label': t('Tone: sounds while you hold it'), 'aria-valuemin': String(TONE[0]), 'aria-valuemax': String(TONE[1]) },
-    [el('b')].concat([['100', 100], ['1k', 1000], ['10k', 10000]].map(([name, f]) => el('i', { style: 'left:' + toneAt(f) * 100 + '%' }, [name]))));
+    [el('output'), el('b')].concat([['100', 100], ['1k', 1000], ['10k', 10000]].map(([name, f]) => el('i', { style: 'left:' + toneAt(f) * 100 + '%' }, [name]))));
   let held = false, since = 0, timer = 0;
   const to = (part) => testSound.setFrequency(TONE[0] * Math.pow(TONE[1] / TONE[0], Math.max(0, Math.min(1, part))));
   const point = (e) => { const r = slider.getBoundingClientRect(); to((e.clientX - r.left) / r.width); };
@@ -1334,12 +1336,15 @@ function toggleSounds() {
   const box = $('noise');
   if (!box.firstChild) {
     const button = (kind) => el('button', { type: 'button', value: kind, title: SWEEPS[kind] ? sweepRange(kind) : '', onclick: () => { if (testSound.kind === kind) testSound.stop(); else playSound(kind); } }, [soundName(kind)]);
-    const row = (name, parts) => box.appendChild(el('div', {}, [el('span', {}, [name])].concat(parts)));
-    row(t('Noise'), SOUNDS.map(button).concat(el('button', { type: 'button', class: 'icon', 'aria-label': t('Close'), onclick: toggleSounds }, [icon('close')])));
-    row(t('Sweep'), Object.keys(SWEEPS).map(button));
-    row(t('Shape'), Object.keys(SHAPES).map((shape) => el('button', { type: 'button', value: shape, onclick: () => testSound.setShape(shape) }, [soundName(shape)]))
-      .concat(el('input', { type: 'range', min: '0', max: '1', step: '0.01', value: String(testSound.volume), 'aria-label': t('Volume'), title: t('Volume'), oninput: (e) => testSound.setVolume(+e.target.value) })));
-    row(t('Tone'), [toneSlider(), el('output')]);
+    const row = (parts) => el('div', { class: 'keys' }, parts), names = Object.keys(SHAPES);
+    // One icon for the shape of the wave, between the two things it works on: the sweeps and the tone.
+    const shape = el('button', { type: 'button', id: 'shape', onclick: () => testSound.setShape(names[(names.indexOf(testSound.shape) + 1) % names.length]) });
+    box.appendChild(el('div', { class: 'made' }, [
+      row([el('span', {}, [t('Noise')])].concat(SOUNDS.map(button))),
+      el('div', { class: 'waves' }, [el('div', { class: 'what' }, [el('span', {}, [t('Sweep')]), shape, el('span', {}, [t('Tone')])]), el('div', {}, [row(Object.keys(SWEEPS).map(button)), toneSlider()])])]));
+    box.appendChild(el('div', { class: 'loud' }, [
+      el('button', { type: 'button', class: 'icon', 'aria-label': t('Close'), onclick: toggleSounds }, [icon('close')]),
+      el('label', { title: t('Volume') }, [el('input', { type: 'range', min: '0', max: '1', step: '0.01', value: String(testSound.volume), 'aria-label': t('Volume'), oninput: (e) => testSound.setVolume(+e.target.value) })]), icon('speaker')]));
   }
   box.hidden = !box.hidden;
   if (box.hidden && testSound.kind === 'tone') testSound.stop();
@@ -1446,6 +1451,7 @@ const recordHelp = () => (recording ? [t('Stop recording'), t('Then you can name
 explainIcons({
   route: () => [t('Sound in and out'), t('Choose the microphone and the output, and check whether the sound is unfiltered.')],
   sounds: () => [t('Test sounds'), t('Noise, sweeps and a tone, to test a speaker, a microphone or a room.'), 'T'],
+  shape: () => [t('Shape: {0}', soundName(testSound.shape)), t('For the sweeps and the tone. Tap for the next: sine, square, saw.')],
   menu: () => [t('Settings'), t('Input, picture, labels, recording, language and analysis.'), 'M'],
   live: () => [t('Back to live'), t('Returns to the sound of this moment.')],
   palette: () => [t('Colours'), t('Choose the colours of the waterfall.'), 'C'],
