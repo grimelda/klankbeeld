@@ -36,6 +36,7 @@ public final class MainActivity extends Activity {
         "wasm", "application/wasm", "webmanifest", "application/manifest+json");
 
     private WebView web;
+    private Shop shop;
     private PermissionRequest microphone;
     private ValueCallback<Uri[]> chosen;
 
@@ -46,6 +47,7 @@ public final class MainActivity extends Activity {
         web.setBackgroundColor(getColor(R.color.night));
         web.addJavascriptInterface(new Files(this), "AndroidFiles");
         web.addJavascriptInterface(new Screen(), "AndroidScreen");
+        shop = new Shop(this, web);
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Requests());
         WebSettings s = web.getSettings();
@@ -53,7 +55,7 @@ public final class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
-        s.setBlockNetworkLoads(true); // the page is in the app
+        s.setBlockNetworkLoads(true); // the page is in the app; Soundfall is online only for its shop
         s.setAllowContentAccess(true); // files picked with Open
 
         FrameLayout frame = new FrameLayout(this);
@@ -72,7 +74,14 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        shop.refresh();
+    }
+
+    @Override
     protected void onDestroy() {
+        shop.close();
         web.destroy();
         super.onDestroy();
     }
@@ -110,10 +119,6 @@ public final class MainActivity extends Activity {
     private final class Screen {
         @JavascriptInterface
         public void stayOn(boolean on) { runOnUiThread(() -> web.setKeepScreenOn(on)); }
-
-        /** Whether this is Soundfall, the app from Google Play. */
-        @JavascriptInterface
-        public boolean play() { return getPackageName().endsWith(".soundfall"); }
     }
 
     private final class Pages extends WebViewClient {
