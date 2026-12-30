@@ -37,9 +37,10 @@ const liveLook = () => ({ mid: S.middle, width: 16 });
 
 export const PIN_COLOURS = ['#ffb454', '#7fd4ff', '#ff8fb8', '#b7e36b', '#c9a6ff'];
 
-// To the hertz, everywhere: 99.8 Hz, 253 Hz, 1832 Hz.
+// Three figures at most: 99.8 Hz, 500 Hz, 14.4 kHz. Exact is for the pointer and the tuner: 1832 Hz.
 export function formatHz(f, exact) {
-  return (f < 100 || exact && f < 1000 ? f.toFixed(1) : String(Math.round(f))) + ' Hz';
+  if (exact) return (f < 1000 ? f.toFixed(1) : String(Math.round(f))) + ' Hz';
+  return f < 999.5 ? +f.toPrecision(3) + ' Hz' : +(f / 1000).toPrecision(3) + ' kHz';
 }
 // Raised beside a note: how many cents sharp (+) or flat (−). Nothing when it is in tune.
 export function centsMark(c) {
@@ -992,7 +993,7 @@ export class Stage {
   // What is under the cursor: { hz, note, db, more }.
   readout() {
     const c = this.cursor, f = freqAt(this.view, c.x / this.W);
-    const out = { hz: formatHz(f, true), note: f > 16 && f < 12600 ? KB.note(f, S.a4) : null, db: '', more: '' };
+    const out = { hz: formatHz(f, true).replace('.0 ', ' '), note: f > 16 && f < 12600 ? KB.note(f, S.a4) : null, db: '', more: '' };
     let near = null;
     if (c.y < this.graphH) {
       const v = this.curveNow && this.curveNow[Math.min(this.curveNow.length - 1, Math.max(0, Math.floor(c.x / this.W * this.curveNow.length)))];
@@ -1005,7 +1006,7 @@ export class Stage {
     if (!near) near = this.points.filter((p) => p.edge && Math.abs(p.x - c.x) < 5)[0];
     if (near) {
       const i = near.item, q = i.q < 10 ? i.q.toFixed(1) : Math.round(i.q);
-      out.more = i.kind === 'hum' ? t('Steady tone at {0}, {1}', formatHz(i.f, true), formatDb(i.gain, true))
+      out.more = i.kind === 'hum' ? t('Steady tone at {0}, {1}', formatHz(i.f), formatDb(i.gain, true))
         : i.kind === 'dip' ? t('Trough at {0}, {1}, Q {2}', formatHz(i.f), formatDb(i.gain, true), q) : t('Peak at {0}, {1}, Q {2}', formatHz(i.f), formatDb(i.gain, true), q);
     }
     return out;

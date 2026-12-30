@@ -1,6 +1,6 @@
 /* The microphone, playback, and what is known about the way sound travels. */
 import { t } from './i18n.js';
-import { SWEEPS, makeSound } from './sounds.js';
+import { SHAPES, SWEEPS, makeSound } from './sounds.js';
 
 const Context = window.AudioContext || window.webkitAudioContext;
 let ctx = null, ctxRate = 0;
@@ -151,12 +151,16 @@ export function setInputGain(name, db) {
 
 /* ---------- Test sounds ---------- */
 
-// Plays one test sound at a time: noise round and round, a sweep once.
+/*
+ * Plays one sound at a time: noise round and round, a sweep once, or a tone ('tone') until
+ * stop(). The browser's own oscillator leaves out the overtones of a square or a sawtooth
+ * that the sampling rate cannot hold, so nothing false shows up in the picture.
+ */
 export class TestSound {
-  constructor(onChange) { this.onChange = onChange; this.kind = ''; this.volume = 0.4; }
+  constructor(onChange) { this.onChange = onChange; this.kind = ''; this.volume = 0.4; this.shape = 'sine'; this.f = 440; }
 
   // The volume runs from silent to full in decibels, as the ear hears it.
-  get gain() { return this.volume > 0 ? Math.pow(10, -2.5 * (1 - this.volume)) : 0; }
+  get gain() { return this.volume > 0 ? Math.pow(10, -2.5 * (1 - this.volume)) * (this.node && this.node.frequency ? SHAPES[this.shape] : 1) : 0; }
 
   async play(kind) {
     this.stop();
@@ -164,28 +168,52 @@ export class TestSound {
     this.onChange();
     const c = await audioContext();
     if (this.kind !== kind || this.node) return; // something else was chosen meanwhile
-    const parts = makeSound(kind, c.sampleRate), b = c.createBuffer(parts.length, parts[0].length, c.sampleRate);
-    parts.forEach((x, i) => b.getChannelData(i).set(x));
-    const n = this.node = c.createBufferSource(), g = this.level = c.createGain();
+    const s = SWEEPS[kind], now = c.currentTime + 0.01, g = this.level = c.createGain(), n = this.node = s || kind === 'tone' ? c.createOscillator() : this.noise(c, kind);
     this.context = c;
-    n.buffer = b;
-    n.loop = !SWEEPS[kind];
-    // Noise fades in. A sweep is as strong at its start as at its end.
-    g.gain.setValueAtTime(n.loop ? 0 : this.gain, c.currentTime);
-    if (n.loop) g.gain.setTargetAtTime(this.gain, c.currentTime + 0.05, 0.4);
+    // Noise fades in slowly, a tone only enough not to click.
+    g.gain.setValueAtTime(0, now);
+    g.gain.setTargetAtTime(this.gain, now, n.frequency ? 0.008 : 0.4);
+    if (n.frequency) {
+      n.type = this.shape;
+      n.frequency.setValueAtTime(this.within(s ? s[0] : this.f), now);
+    }
+    if (s) {
+      n.frequency.exponentialRampToValueAtTime(s[1], now + s[2]);
+      g.gain.setTargetAtTime(0, now + s[2] - 0.04, 0.008);
+    }
     n.onended = () => {
       n.disconnect(); g.disconnect();
       if (this.node === n) { this.node = null; this.kind = ''; this.onChange(); }
     };
     n.connect(g);
     g.connect(c.destination);
-    n.start();
+    n.start(now);
+    if (s) { this.until = now + s[2]; n.stop(this.until); }
+  }
+  noise(c, kind) {
+    const parts = makeSound(kind, c.sampleRate), b = c.createBuffer(parts.length, parts[0].length, c.sampleRate), n = c.createBufferSource();
+    parts.forEach((x, i) => b.getChannelData(i).set(x));
+    n.buffer = b;
+    n.loop = true;
+    return n;
+  }
+  within(f) { return Math.min(f, 0.45 * this.context.sampleRate); }
+  setFrequency(f) {
+    this.f = f;
+    if (this.kind === 'tone' && this.node) this.node.frequency.setTargetAtTime(this.within(f), this.context.currentTime, 0.01);
+    this.onChange();
+  }
+  setShape(shape) {
+    this.shape = shape;
+    if (this.node && this.node.frequency) { this.node.type = shape; this.setVolume(this.volume); }
+    this.onChange();
   }
   setVolume(v) {
     this.volume = v;
     if (!this.node) return;
     this.level.gain.cancelScheduledValues(this.context.currentTime);
     this.level.gain.setTargetAtTime(this.gain, this.context.currentTime, 0.05);
+    if (SWEEPS[this.kind]) this.level.gain.setTargetAtTime(0, this.until - 0.04, 0.008);
   }
   stop() {
     if (!this.kind) return;
@@ -194,7 +222,7 @@ export class TestSound {
     this.node = null;
     if (n && c.state !== 'closed') {
       g.gain.cancelScheduledValues(c.currentTime);
-      g.gain.setTargetAtTime(0, c.currentTime, 0.06);
+      g.gain.setTargetAtTime(0, c.currentTime, n.frequency ? 0.015 : 0.06);
       n.stop(c.currentTime + 0.5);
     }
     this.onChange();

@@ -1,18 +1,15 @@
 /*
  * Test sounds, made here so that nothing has to be downloaded: pink, brown and white
- * noise, rain and sweeps. Knows nothing of the browser. Noise and rain are a circle: the
+ * noise and rain. Knows nothing of the browser. Noise and rain are a circle: the
  * end runs into the start without a seam, so they can go on for as long as you like.
  */
 export const SOUNDS = ['pink', 'brown', 'white', 'rain'];
 
-// Sweeps are heard once: [from Hz, to Hz, seconds].
-export const SWEEPS = { sub: [20, 80, 2], low: [80, 300, 2], mid: [300, 2500, 2], high: [2500, 20000, 2], full: [20, 20000, 5] };
+// Sweeps are played by an oscillator, once, from high to low: [from Hz, to Hz, seconds].
+export const SWEEPS = { sub: [80, 20, 2], low: [300, 80, 2], mid: [2500, 300, 2], high: [20000, 2500, 2], full: [20000, 20, 5] };
 
-// A tone that glides up, equally long in each octave and equally strong throughout.
-function sweep([from, to, seconds], rate) {
-  const n = Math.round(seconds * rate), k = Math.log(Math.min(to, rate * 0.45) / from), fade = 0.03 * rate;
-  return Float64Array.from({ length: n }, (_, i) => Math.sin(2 * Math.PI * from * seconds / k * (Math.exp(k * i / n) - 1)) * Math.sin(Math.PI / 2 * Math.min(1, i / fade, (n - 1 - i) / fade)));
-}
+// The shapes of a tone, each with the amplitude that makes it as strong as the others.
+export const SHAPES = { sine: 0.127, square: 0.09, sawtooth: 0.156 };
 
 // Real part of the inverse FFT of (re, im), in place.
 function inverse(re, im) {
@@ -76,13 +73,13 @@ function rain(rate, random) {
 
 function loudness(x) { let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i]; return Math.sqrt(s / x.length); }
 
-// One circle of a sound, or one sweep: a list of channels. No sample goes beyond full scale.
+// One circle of a sound: a list of channels. No sample goes beyond full scale.
 export function makeSound(kind, rate, random) {
   random = random || Math.random;
-  const list = SWEEPS[kind] ? [sweep(SWEEPS[kind], rate)] : kind === 'rain' ? rain(rate, random) : [shaped(1 << Math.round(Math.log2(rate * 5.5)), rate, SLOPE[kind], random)];
+  const list = kind === 'rain' ? rain(rate, random) : [shaped(1 << Math.round(Math.log2(rate * 5.5)), rate, SLOPE[kind], random)];
   let peak = 0;
   list.forEach((x) => { for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i])); });
-  // White noise, rain and sweeps sound louder at the same level, so they are made softer.
+  // White noise and rain sound louder at the same level, so they are made softer.
   const scale = Math.min(0.95 / peak, (kind === 'pink' || kind === 'brown' ? 0.18 : 0.09) / loudness(list[0]));
   return list.map((x) => Float32Array.from(x, (v) => v * scale));
 }
