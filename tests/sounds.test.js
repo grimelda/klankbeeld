@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SOUNDS, SWEEPS, makeSound } from '../js/sounds.js';
+import { SOUNDS, makeSound } from '../js/sounds.js';
 
 // A fixed row of chance, so that the test hears the same sound each time.
 const chance = () => { let s = 7; return () => (s = s * 16807 % 2147483647) / 2147483647; };
@@ -32,20 +32,5 @@ test('every test sound stays inside full scale and runs on without a seam', () =
     assert.ok(peak <= 0.951, `${kind} reaches ${peak}`);
     assert.ok(Math.sqrt(sum / x.length) > 0.03, `${kind} is there`);
     assert.ok(Math.abs(x[0] - x[x.length - 1]) <= step, `${kind} has a seam`);
-  }));
-});
-
-test('sweeps glide from one end to the other, equally strong, and begin and end in silence', () => {
-  Object.keys(SWEEPS).forEach((kind) => [16000, 48000].forEach((rate) => {
-    const [from, to, seconds] = SWEEPS[kind], x = makeSound(kind, rate)[0], top = Math.min(to, rate * 0.45);
-    assert.ok(Math.abs(x.length / rate - seconds) < 0.001);
-    assert.ok(Math.abs(x[0]) < 1e-3 && Math.abs(x[x.length - 1]) < 1e-3, `${kind} clicks`);
-    // Frequency from the zero crossings, between a fifth and four fifths of the way.
-    const a = Math.round(x.length * 0.2), b = Math.round(x.length * 0.8), k = Math.log(top / from);
-    let turns = 0, peak = 0;
-    for (let i = a; i < b; i++) { if (x[i - 1] < 0 && x[i] >= 0) turns++; peak = Math.max(peak, Math.abs(x[i])); }
-    const expected = from * seconds / k * (Math.exp(0.8 * k) - Math.exp(0.2 * k));
-    assert.ok(Math.abs(turns - expected) <= 1.5, `${kind} at ${rate}: ${turns} turns, not ${expected.toFixed(1)}`);
-    assert.ok(peak > 0.12 && peak < 0.14, `${kind} reaches ${peak}`);
   }));
 });

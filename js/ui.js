@@ -20,6 +20,8 @@ export function el(tag, props, children) {
 }
 
 const ICONS = {
+  sine: '<path d="M3 12c3-9 6-9 9 0s6 9 9 0"/>', square: '<path d="M3 16.5v-9h9v9h9v-9"/>', sawtooth: '<path d="M3 16.5l9-9v9l9-9v9"/>',
+  speaker: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6"/>',
   mark: '<path d="M7 4h10v16l-5-4-5 4z"/>', back: '<path d="M14.5 6L8.5 12l6 6"/>',
   line: '<path d="M3 18c3 0 3-10 6-10s3 6 5.5 6S18 5 21 5"/>', delta: '<path d="M12 5.5l7.5 13h-15z"/>',
   pin: '<path d="M9 4h6l-1 6 3 3.5H7L10 10zM12 13.5V20"/>',
