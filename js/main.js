@@ -1,6 +1,6 @@
 /* Klankbeeld: ties the microphone, the analysis, the picture and the files together. */
 import { t, setLanguage, translatePage } from './i18n.js';
-import { applyLook } from './edition.js';
+import { applyLook, justBought } from './edition.js';
 import { VERSION, settings as S, change, onChange, accept, exportSettings, defaultOf, needsAnalysis, needsRestart, analysisConfig, DEFS } from './settings.js';
 import { getPalette, colourAt, css, wheelOf, PALETTES } from './palettes.js';
 import { Take, Recording, analyse, newSegId, sourceFromBuffer, int16ToFloat, POWER } from './take.js';
@@ -1611,6 +1611,12 @@ window.addEventListener('resize', () => stage.resize());
 document.documentElement.lang = setLanguage(S.language);
 translatePage(document);
 applyLook();
+// A look was bought, or returned.
+window.addEventListener('shop', () => {
+  const id = justBought();
+  if (id) { change({ look: id }); toast(t('Thank you for supporting the development of silly sound systems :)'), 5000); }
+  applyLook();
+});
 applyPalette();
 openView();
 nameView();

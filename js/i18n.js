@@ -153,7 +153,9 @@ export const NL = {
   'It’s a tuner, BPM counter, and it does sound spectrum analysis recognising peaks and dips, all lightweight from your browser.': 'Het is een stemapparaat en BPM-teller, en het analyseert het geluidsspectrum en herkent pieken en dalen, allemaal lichtgewicht vanuit je browser.',
   'Enjoying it? Buy us': 'Blij mee? Trakteer ons op', 'a coffee': 'een koffie', ', or contribute': ', of werk mee', 'via GitHub': 'via GitHub',
   'Pro look': 'Pro-uiterlijk', 
-  '{0} is called {1} in Dutch, which means “sound image”.': '{1} heet in andere talen {0}.', 'It is free, and made in the open: look for “klankbeeld” on GitHub.': 'De app is gratis en openbaar gemaakt: zoek “klankbeeld” op GitHub.', 'Privacy': 'Privacy',
+  '{0} is called {1} in Dutch, which means “sound image”.': '{1} heet in andere talen {0}.', 'Made in the open: look for “klankbeeld” on GitHub.': 'Openbaar gemaakt: zoek “klankbeeld” op GitHub.', 'Privacy': 'Privacy', 'Terms': 'Voorwaarden',
+  'Unlock a Pro look': 'Ontgrendel een Pro-uiterlijk', 'Thank you for your support.': 'Bedankt voor je steun.',
+  'Finer finishes for the app; everything else is the same. Buying one encourages active development. Feature ideas and feedback are welcome on GitHub!': 'Fijnere afwerkingen voor de app; verder is alles hetzelfde. Met je aankoop moedig je actieve ontwikkeling aan. Ideeën en feedback zijn welkom op GitHub!',
   'Picture': 'Beeld', 'Labels': 'Labels', 'Analysis': 'Analyse', 'Language': 'Taal', 'Automatic': 'Automatisch', 
   'Brightness': 'Helderheid', 
   'Contrast': 'Contrast', 
@@ -174,8 +176,7 @@ export const NL = {
   'General': 'Algemeen', 'Frequency scale': 'Frequentieschaal', 'Lowest frequency': 'Laagste frequentie', 'Highest frequency': 'Hoogste frequentie', 'Peaks on the waterfall': 'Pieken op de waterval', 'Peaks on the graph': 'Pieken op de grafiek',
   'Label brightness': 'Helderheid van labels', 'Suggest the tuner': 'Stemapparaat voorstellen', 'Tuning of A4': 'Stemming van A4', 'Peak hold': 'Piekniveaus', 'Calmer long holds': 'Lange pieklijnen rustiger', 'File type': 'Bestandstype', 'on': 'aan', 'off': 'uit', 'More options': 'Meer opties',
   'The screen stays on while Klankbeeld listens or plays.': 'Het scherm blijft aan zolang Klankbeeld luistert of afspeelt.', 'This browser cannot do that.': 'Deze browser kan dat niet.',
-  'Automatic follows your browser.': 'Automatisch volgt je browser.', 'A finer finish for the menus, icons and note names.': 'Een fijnere afwerking van de menu’s, iconen en nootnamen.',
-  'Financial support encourages active development. Feature ideas and feedback are welcome on GitHub!': 'Financiële steun moedigt actieve ontwikkeling aan. Ideeën en feedback zijn welkom op GitHub!',
+  'Automatic follows your browser.': 'Automatisch volgt je browser.', 'A finer finish for the menus, icons and note names. Financial support encourages active development. Feature ideas and feedback are welcome on GitHub!': 'Een fijnere afwerking van de menu’s, iconen en nootnamen. Financiële steun moedigt actieve ontwikkeling aan. Ideeën en feedback zijn welkom op GitHub!',
   'Where the sound comes from. What is already on screen stays when you switch.': 'Waar het geluid vandaan komt. Wat al in beeld is, blijft staan als je wisselt.',
   'Makes this microphone louder or softer in this browser. It never changes by itself.': 'Maakt deze microfoon in deze browser harder of zachter. Dit verandert nooit vanzelf.',
   'Half of it is the highest frequency you can see: 48 kHz reaches 24 kHz.': 'De helft ervan is de hoogste frequentie die je kunt zien: 48 kHz reikt tot 24 kHz.',
@@ -203,9 +204,11 @@ export const NL = {
   'Flat top reads levels best, Blackman-Harris separates loud from quiet, Hann draws thinner lines. All take the same work.': 'Flat-top leest niveaus het best, Blackman-Harris scheidt hard van zacht, Hann tekent dunnere lijnen. Ze kosten allemaal evenveel werk.',
   'Time between two measurements. Longer is coarser and saves battery.': 'Tijd tussen twee metingen. Langer is grover en spaart de batterij.', '{0} times per second.': '{0} keer per seconde.',
   // ui.js: the note with the Pro look
-  'Looking good :) {0} is free, and everyone can help it grow. Want to support it? Look for “klankbeeld” on GitHub, to share ideas, report bugs or help with the code.': 'Staat goed :) {0} is gratis, en iedereen kan helpen om het te laten groeien. Wil je het steunen? Zoek “klankbeeld” op GitHub, en deel ideeën, meld fouten of help met de code.',
+  'Thank you for supporting the development of silly sound systems :)': 'Bedankt dat je de ontwikkeling van silly sound systems steunt :)',
+  'Want to help it grow? Look for “klankbeeld” on GitHub, to share ideas, report bugs or help with the code.': 'Wil je helpen om het te laten groeien? Zoek “klankbeeld” op GitHub, en deel ideeën, meld fouten of help met de code.',
   'Looking good :) Please consider supporting the development of Klankbeeld.': 'Staat goed :) Overweeg om de ontwikkeling van Klankbeeld te steunen.',
-  'Standard': 'Standaard', 'Brass': 'Messing', 'Tube glow': 'Buizengloed', 'Pearl': 'Parelmoer',
+  'Please consider unlocking {0}. You support the development, and get a simple visual upgrade :)': 'Overweeg om {0} te ontgrendelen. Je steunt de ontwikkeling, en krijgt er een simpele visuele upgrade voor :)',
+  'Unlock {0}': 'Ontgrendel {0}', 'Standard': 'Standaard', 'Brass': 'Messing', 'Tube glow': 'Buizengloed', 'Pearl': 'Parelmoer',
   'Buy us a coffee': 'Trakteer ons op een koffie', 'Contribute on GitHub': 'Werk mee op GitHub', 'Close': 'Sluit',
   // main.js: labels of bookmarks and pins
   'Bookmark': 'Bladwijzer', 'Rename': 'Hernoemen', '{0} is running. Press and hold again to end it.': '{0} loopt. Houd nog eens ingedrukt om hem te stoppen.', '{0} is in the Library': '{0} staat in het Archief',
@@ -223,7 +226,7 @@ let dutch = false;
  * The app from Google Play is called Soundfall, except in Dutch. It is told apart by the
  * shop that Android adds to the page; everywhere else this is Klankbeeld.
  */
-export const PLAY = typeof self !== 'undefined' && !!(self.AndroidScreen && self.AndroidScreen.play && self.AndroidScreen.play()); // Soundfall, the app from Google Play
+export const PLAY = typeof self !== 'undefined' && !!self.AndroidShop;
 export const appName = () => (PLAY && !dutch ? 'Soundfall' : 'Klankbeeld');
 
 // 'auto' follows the browser.
